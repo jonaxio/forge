@@ -1,4 +1,4 @@
-import type { Automation, AutomationConfig, AutomationRun } from "../types/index.js";
+import type { Automation, AutomationConfig, AutomationRun, Task } from "../types/index.js";
 import { apiUrl } from "./http.js";
 
 export type AutomationEntry = Automation & {
@@ -10,8 +10,15 @@ export type AutomationCommand =
   | { op: "save"; config: AutomationConfig; id?: string; authorize?: string }
   | { op: "enable"; id: string; enabled: boolean }
   | { op: "delete" | "read" | "run"; id: string }
+  | { op: "continue"; id: string; runId: string; key?: string }
   | { op: "decide"; id: string; runId: string; key: string;
       decision: "task" | "requirement" | "dismiss"; workflowFileId?: string };
+
+export type AutomationChangeResult = {
+  id: string;
+  taskId?: string;
+  task?: Task;
+};
 
 function path(projectId: string) {
   return "/projects/" + encodeURIComponent(projectId) + "/automations";
@@ -23,7 +30,7 @@ export async function listAutomations(projectId: string, history = false, baseUr
   return response.json();
 }
 
-export async function changeAutomation(projectId: string, command: AutomationCommand, baseUrl = ""): Promise<{ id: string }> {
+export async function changeAutomation(projectId: string, command: AutomationCommand, baseUrl = ""): Promise<AutomationChangeResult> {
   const response = await fetch(apiUrl(baseUrl, path(projectId)), {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command)
   });

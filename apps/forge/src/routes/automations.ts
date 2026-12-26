@@ -33,15 +33,38 @@ const command = z.discriminatedUnion("op", [
   z.object({ op: z.literal("delete"), id }),
   z.object({ op: z.literal("run"), id }),
   z.object({ op: z.literal("read"), id }),
+  z.object({ op: z.literal("continue"), id, runId: id, key: id.optional() }),
   z.object({
     op: z.literal("decide"), id, runId: id, key: id,
     decision: z.enum(["task", "requirement", "dismiss"]), workflowFileId: id.optional()
   })
 ]);
 
+function formatRunReportMarkdown(
+  automationName: string,
+  goal: string,
+  startedAt: string,
+  summary: string,
+  findings: Array<{ title: string; action: string }>
+) {
+  const parts = [
+    `## ${automationName}`,
+    summary.trim()
+  ];
+  if (findings.length > 0) {
+    parts.push(
+      findings
+        .map((finding) => `### ${finding.title}\n\n${finding.action}`)
+        .join("\n\n")
+    );
+  }
+  parts.push(`---\n_Scheduled run at ${startedAt} · Goal: ${goal.slice(0, 300)}_`);
+  return parts.filter(Boolean).join("\n\n");
+}
+
 export function registerAutomationRoutes(api: Hono, services: Services & ExecutorResolver,
   scheduler: ReturnType<typeof createAutomations>) {
-  const { automations, projects, executionSettings, workflowFiles, tasks, requirements } = services;
+  const { automations, projects, executionSettings, workflowFiles, workflowRuns, tasks, requirements } = services;
   const path = "/projects/:projectId/automations";
   const busy = new Set<string>();
   api.get(path, c => {
@@ -67,7 +90,7 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
     busy.add(lock);
     try {
       const history = item ? automations.history(item.id) : [];
-      if (history.some(r => r.status === "running") && !["read", "enable", "decide"].includes(input.op)) {
+      if (history.some(r => r.status === "running") && !["read", "enable", "decide", "continue"].includes(input.op)) {
         return c.json({ error: "Automation running" }, 409);
       }
       if (input.op === "save") {
@@ -113,6 +136,87 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
           case "read":
             for (const run of history) if (run.unread) automations.update({ ...run, unread: false });
             break;
+          case "continue": {
+            const run = history.find(r => r.id === input.runId);
+            if (!run || run.status === "running") {
+              return c.json({ error: "Wait for the run to finish before continuing" }, 409);
+            }
+            const finding = input.key ? run.result.findings.find(f => f.key === input.key) : undefined;
+            if (input.key && !finding) {
+              return c.json({ error: "Unknown finding" }, 404);
+            }
+            const existingTaskId = finding ? finding.targetId : run.result.taskId;
+            if (existingTaskId) {
+              const existingTask = await tasks.getTask(existingTaskId);
+              if (existingTask && !existingTask.deletedAt) {
+                return c.json({ id: item.id, taskId: existingTask.id, task: existingTask });
+              }
+            }
+            const settings = await executionSettings.getExecutionSettings();
+            const [primary] = await services.resolveTaskCollaborators(settings, undefined, item.config, project);
+            const runStamp = new Date(run.startedAt).toISOString().slice(5, 16).replace("T", " ");
+            const title = finding
+              ? finding.title
+              : `${item.config.name} · ${runStamp}`;
+            const body = finding
+              ? `${finding.title}\n\n${finding.action}\n\n---\nSource automation: ${item.config.name}\nGoal: ${item.config.goal}`
+              : item.config.goal;
+            const created = await tasks.createDirectTask({
+              projectId,
+              title: title.slice(0, 120),
+              body,
+              ...primary!.executor,
+              collaborators: [primary!.collaborator],
+              execution: {
+                strategy: "quick",
+                isolated: false,
+                pending: [],
+                ...(project.workspacePath ? { directory: project.workspacePath } : {})
+              }
+            });
+            const reportMarkdown = formatRunReportMarkdown(
+              item.config.name,
+              item.config.goal,
+              run.startedAt,
+              run.result.summary,
+              finding ? [finding] : run.result.findings
+            );
+            const { workflowRun, nodeRuns } = await workflowRuns.createWorkflowRunWithNodes({
+              taskId: created.id,
+              workflowFileId: "direct-task",
+              executorAssignments: { execute: primary!.executor },
+              nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
+            });
+            const nodeStatus = run.status === "failed" ? "failed" : "succeeded";
+            await workflowRuns.updateNodeRunStatus({
+              id: nodeRuns[0]!.id,
+              status: nodeStatus,
+              attemptCount: 1,
+              output: reportMarkdown,
+              trace: run.result.trace ?? [],
+              sessionId: run.result.sessionId ?? null,
+              startedAt: run.startedAt,
+              finishedAt: run.finishedAt ?? new Date().toISOString(),
+              errorMessage: run.status === "failed" ? run.result.summary : null
+            });
+            await workflowRuns.updateWorkflowRunStatus({
+              id: workflowRun.id,
+              status: nodeStatus
+            });
+            const finalizedTask = await tasks.updateTaskStatus({
+              id: created.id,
+              status: run.status === "failed" ? "failed" : "completed"
+            });
+            if (finding) {
+              finding.targetId = finalizedTask.id;
+            } else {
+              run.result.taskId = finalizedTask.id;
+              run.unread = false;
+            }
+            automations.update(run);
+            scheduler.changed(projectId);
+            return c.json({ id: item.id, taskId: finalizedTask.id, task: finalizedTask });
+          }
           case "decide": {
             const run = history.find(r => r.id === input.runId);
             const finding = run?.result.findings.find(f => f.key === input.key);

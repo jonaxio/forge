@@ -13,7 +13,9 @@ import {
   type AutomationCommand,
   type AutomationConfig,
   type AutomationEntry,
-  type Project
+  type AutomationRun,
+  type Project,
+  type Task
 } from "@forge/sdk";
 import type { ModelChoice } from "./task-models";
 import {
@@ -32,6 +34,7 @@ import {
 import { getMessages, type Locale } from "../../i18n";
 import { userError } from "../../shared/user-error";
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
+import { AutomationTraceBlock } from "./AutomationStageView";
 
 function createDefaultConfig(): AutomationConfig {
   const schedule: AutomationSchedule = { kind: "interval", every: 6, unit: "hour" };
@@ -117,6 +120,10 @@ type Props = {
   version: number;
   onEntriesChange?: (entries: AutomationEntry[]) => void;
   externalOpen?: { id: string; nonce: number } | null;
+  externalEdit?: { entry: AutomationEntry; nonce: number } | null;
+  externalListNonce?: number;
+  onOpenStage?: (automationId: string) => void;
+  onOpenConversation?: (task: Task) => Promise<void> | void;
 };
 
 export function Automations({
@@ -126,7 +133,11 @@ export function Automations({
   templates,
   version,
   onEntriesChange,
-  externalOpen
+  externalOpen,
+  externalEdit,
+  externalListNonce,
+  onOpenStage,
+  onOpenConversation
 }: Props) {
   const zh = locale === "zh";
   const copy = getMessages(locale).taskViews;
@@ -210,6 +221,19 @@ export function Automations({
     select(externalOpen.id);
     setOpen(true);
   }, [externalOpen]);
+
+  useEffect(() => {
+    if (!externalEdit) return;
+    startEdit(externalEdit.entry);
+    setOpen(true);
+  }, [externalEdit]);
+
+  useEffect(() => {
+    if (!externalListNonce) return;
+    reset();
+    select("");
+    setOpen(true);
+  }, [externalListNonce]);
 
   const selectedModel = useMemo(
     () =>
@@ -331,6 +355,29 @@ export function Automations({
       if (command.op === "delete") select("");
       reset();
       refresh((n) => n + 1);
+    } catch (cause) {
+      setError(userError(cause, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleContinue(run: AutomationRun, key?: string) {
+    if (!selected || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await changeAutomation(project.id, {
+        op: "continue",
+        id: selected,
+        runId: run.id,
+        ...(key ? { key } : {})
+      });
+      refresh((n) => n + 1);
+      if (result.task && onOpenConversation) {
+        setOpen(false);
+        await onOpenConversation(result.task);
+      }
     } catch (cause) {
       setError(userError(cause, locale));
     } finally {
@@ -890,6 +937,18 @@ export function Automations({
                         <p className="automation-goal-preview">{item.config.goal}</p>
 
                         <div className="automation-actions">
+                          {onOpenStage ? (
+                            <ForgeButton
+                              size="sm"
+                              variant="ember"
+                              onClick={() => {
+                                setOpen(false);
+                                onOpenStage(item.id);
+                              }}
+                            >
+                              {zh ? "打开详情" : "Open view"}
+                            </ForgeButton>
+                          ) : null}
                           <ForgeButton
                             size="sm"
                             onClick={() => {
@@ -1017,6 +1076,17 @@ export function Automations({
                     >
                       {zh ? "编辑" : "Edit"}
                     </ForgeButton>
+                    {onOpenStage ? (
+                      <ForgeButton
+                        size="sm"
+                        onClick={() => {
+                          setOpen(false);
+                          onOpenStage(current.id);
+                        }}
+                      >
+                        {zh ? "在主视图查看" : "Open full view"}
+                      </ForgeButton>
+                    ) : null}
                     <ForgeButton
                       size="sm"
                       variant="danger"
@@ -1076,33 +1146,51 @@ export function Automations({
 
                   {(pendingOnly && pending.length ? pending : current.runs).map((run) => (
                     <article key={run.id} className="automation-card automation-run-card">
-                      <div className="automation-card-title-row">
-                        <StatusBadge
-                          pulse={run.status === "running"}
-                          tone={
-                            run.status === "running"
-                              ? "info"
+                      <div className="automation-stage-run-head">
+                        <div className="automation-card-title-row">
+                          <StatusBadge
+                            pulse={run.status === "running"}
+                            tone={
+                              run.status === "running"
+                                ? "info"
+                                : run.status === "failed"
+                                  ? "danger"
+                                  : "success"
+                            }
+                          >
+                            {run.status === "running"
+                              ? copy.running
                               : run.status === "failed"
-                                ? "danger"
-                                : "success"
-                          }
-                        >
-                          {run.status === "running"
-                            ? copy.running
-                            : run.status === "failed"
-                              ? zh
-                                ? "失败"
-                                : "Failed"
-                              : zh
-                                ? "成功"
-                                : "Succeeded"}
-                        </StatusBadge>
-                        {run.unread ? (
-                          <StatusBadge showBeacon={false} tone="ember">
-                            {zh ? "未读" : "New"}
+                                ? zh
+                                  ? "失败"
+                                  : "Failed"
+                                : zh
+                                  ? "成功"
+                                  : "Succeeded"}
                           </StatusBadge>
+                          {run.unread ? (
+                            <StatusBadge showBeacon={false} tone="ember">
+                              {zh ? "未读" : "New"}
+                            </StatusBadge>
+                          ) : null}
+                          <strong className="automation-run-time">{time(run.startedAt)}</strong>
+                        </div>
+                        {run.status !== "running" && onOpenConversation ? (
+                          <ForgeButton
+                            size="xs"
+                            variant={run.result.taskId ? "secondary" : "ember"}
+                            disabled={busy}
+                            onClick={() => void handleContinue(run)}
+                          >
+                            {run.result.taskId
+                              ? zh
+                                ? "打开对话"
+                                : "Open conversation"
+                              : zh
+                                ? "继续对话"
+                                : "Continue conversation"}
+                          </ForgeButton>
                         ) : null}
-                        <strong className="automation-run-time">{time(run.startedAt)}</strong>
                       </div>
                       <small>
                         {run.result.executor}
@@ -1114,6 +1202,11 @@ export function Automations({
                             )
                           )}s`}
                       </small>
+                      <AutomationTraceBlock
+                        locale={locale}
+                        running={run.status === "running"}
+                        trace={run.result.trace}
+                      />
                       <p>
                         {run.status === "failed"
                           ? userError(run.result.summary, locale)
@@ -1140,8 +1233,8 @@ export function Automations({
                           <section key={f.key} className="automation-finding">
                             <strong>{f.title}</strong>
                             <p>{f.action}</p>
-                            {run.result.mode === "review" &&
-                              (f.decision ? (
+                            {run.result.mode === "review" ? (
+                              f.decision ? (
                                 <small>
                                   {f.decision === "task"
                                     ? zh
@@ -1202,7 +1295,24 @@ export function Automations({
                                     </div>
                                   ) : null}
                                 </div>
-                              ))}
+                              )
+                            ) : onOpenConversation ? (
+                              <div className="automation-actions">
+                                <ForgeButton
+                                  size="xs"
+                                  disabled={busy}
+                                  onClick={() => void handleContinue(run, f.key)}
+                                >
+                                  {f.targetId
+                                    ? zh
+                                      ? "打开对话"
+                                      : "Open conversation"
+                                    : zh
+                                      ? "针对此项对话"
+                                      : "Discuss this"}
+                                </ForgeButton>
+                              </div>
+                            ) : null}
                           </section>
                         );
                       })}

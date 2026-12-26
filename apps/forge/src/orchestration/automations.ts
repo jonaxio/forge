@@ -80,13 +80,35 @@ export function createAutomations(services: Services & ExecutorResolver) {
         const permissionMode = write && preset.id !== "claude" && preset.id !== "codex" && preset.supportsAutoApprove
           ? "auto-approve" : "default";
         failure = "Local CLI failed. Check login, tools and workspace access.";
-        output = (await runLocalCliPrompt({
+        let lastProgressFlush = 0;
+        const cliResult = await runLocalCliPrompt({
           presetId: preset.id, cwd: project.workspacePath, prompt, streamJson: true,
           model: effective.localCliModel || undefined,
           commandOverride: effective.localCliCommandOverride || undefined,
           permissionMode,
-          extraArgs: write ? writeArgs : readArgs, timeoutMs: 600000
-        })).stdout;
+          extraArgs: write ? writeArgs : readArgs, timeoutMs: 600000,
+          onProgress: (snapshot) => {
+            if (snapshot.trace?.length) {
+              run.result.trace = snapshot.trace.slice(-80);
+            }
+            if (snapshot.sessionId) {
+              run.result.sessionId = snapshot.sessionId;
+            }
+            const now = Date.now();
+            if (now - lastProgressFlush >= 1000) {
+              lastProgressFlush = now;
+              automations.update(run);
+              changed(projectId);
+            }
+          }
+        });
+        output = cliResult.stdout;
+        if (cliResult.trace?.length) {
+          run.result.trace = cliResult.trace.slice(-120);
+        }
+        if (cliResult.sessionId) {
+          run.result.sessionId = cliResult.sessionId;
+        }
       } else {
         if (write || !isModelConfigured(effective)) throw new Error("Check model settings.");
         failure = "Model request failed. Check model settings and connectivity.";

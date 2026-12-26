@@ -60,12 +60,13 @@ export function useTaskList(tasks: Task[], locale: "en" | "zh" = "en") {
 }
 
 export function TaskList({
-  automations, runningAutomations = [], onSelectAutomation, modelChoices, selectedModelIds = [], localCliQuotas, refreshingLocalCliQuotas,
+  automations, runningAutomations = [], selectedAutomationId = "", onSelectAutomation, modelChoices, selectedModelIds = [], localCliQuotas, refreshingLocalCliQuotas,
   onQuickSelectModel, onRefreshLocalCliQuotas, onDelete, busyTaskIds,
   isZh, list, isComposingNew, selectedTask, onNew, onSelect, onRunAll
 }: {
   automations?: React.ReactNode;
   runningAutomations?: AutomationEntry[];
+  selectedAutomationId?: string;
   onSelectAutomation?: (automationId: string) => void;
   modelChoices: ModelChoice[];
   selectedModelIds?: string[];
@@ -200,7 +201,7 @@ export function TaskList({
                 <ForgeListItem
                   className="codex-thread-item codex-thread-item--automation"
                   onSelect={() => onSelectAutomation?.(automation.id)}
-                  selected={false}
+                  selected={selectedAutomationId === automation.id}
                   leading={
                     <span
                       className="thread-harness thread-harness--automation"
@@ -222,7 +223,7 @@ export function TaskList({
               </div>
             )),
             ...items.map((task) => {
-              const isSelected = !isComposingNew && selectedTask?.id === task.id;
+              const isSelected = !selectedAutomationId && !isComposingNew && selectedTask?.id === task.id;
               const primary = task.collaborators?.[0];
               const model = choices.get(primary ? choiceId(primary) : getChoiceIdFromTask(task));
               const brand = task.localCliPreset || primary?.localCliPreset || model?.localCliPreset || model?.modelProvider;

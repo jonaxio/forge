@@ -254,4 +254,68 @@ describe("project automations", () => {
       vi.useRealTimers();
     }
   });
+
+  it("persists CLI trace and sessionId and turns a completed run into a reusable direct task conversation", async () => {
+    const repo = createSqliteAutomationRepository();
+    const app = createApp({
+      enableCronScheduler: false,
+      automationRepository: repo,
+      localCliExecutor: async (input) => {
+        input.onProgress?.({
+          output: "",
+          sessionId: "sess-123",
+          trace: [{ id: "t1", kind: "command", title: "git status", status: "succeeded", detail: "clean" }]
+        });
+        return {
+          stdout: JSON.stringify({
+            summary: "Found 1 latency spike in save flow.",
+            findings: [{ key: "lat-1", title: "Save latency spike", action: "Inspect SQL query timing" }]
+          }),
+          stderr: "",
+          exitCode: 0,
+          durationMs: 1200,
+          command: "codex",
+          args: [],
+          trace: [
+            { id: "t1", kind: "command", title: "git status", status: "succeeded", detail: "clean" },
+            { id: "t2", kind: "tool_call", title: "Read logs", status: "succeeded", detail: "24 slow ops" }
+          ],
+          sessionId: "sess-123"
+        };
+      }
+    });
+    const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+    const project = await (await post("/api/projects", {
+      name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+    })).json();
+    const path = "/api/projects/" + project.id + "/automations";
+    const { id } = await (await post(path, {
+      op: "save",
+      config: { ...config, mode: "report" }
+    })).json();
+
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
+    const run = repo.history(id)[0]!;
+    expect(run.result.sessionId).toBe("sess-123");
+    expect(run.result.trace).toHaveLength(2);
+
+    const first = await (await post(path, { op: "continue", id, runId: run.id })).json();
+    expect(first.taskId).toBeTruthy();
+    expect(first.task.mode).toBe("direct");
+    expect(first.task.status).toBe("completed");
+
+    // Seeded workflow run carries the full report, trace, and CLI sessionId for seamless follow-up
+    const { workflowRuns } = await (await app.request(`/api/tasks/${first.taskId}/workflow-runs`)).json();
+    expect(workflowRuns).toHaveLength(1);
+    expect(workflowRuns[0].workflowRun.status).toBe("succeeded");
+    expect(workflowRuns[0].nodeRuns[0].sessionId).toBe("sess-123");
+    expect(workflowRuns[0].nodeRuns[0].trace).toHaveLength(2);
+    expect(workflowRuns[0].nodeRuns[0].output).toContain("Found 1 latency spike in save flow.");
+    expect(workflowRuns[0].nodeRuns[0].output).toContain("Save latency spike");
+
+    // Repeating continue reuses the exact same task instead of creating a duplicate
+    const second = await (await post(path, { op: "continue", id, runId: run.id })).json();
+    expect(second.taskId).toBe(first.taskId);
+  });
 });

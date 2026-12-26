@@ -1,4 +1,5 @@
 import type { AutomationSchedule } from "@forge/core";
+import type { NodeRunTraceItem } from "./workflows.js";
 
 export type { AutomationSchedule };
 
@@ -43,5 +44,8 @@ export type AutomationRun = {
     findings: AutomationFinding[];
     mode: AutomationConfig["mode"];
     executor?: string;
+    trace?: NodeRunTraceItem[];
+    sessionId?: string | null;
+    taskId?: string;
   };
 };

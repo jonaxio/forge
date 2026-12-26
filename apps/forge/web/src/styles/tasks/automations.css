@@ -679,7 +679,275 @@ select.automation-clock-select,
   color: #64d2ff;
 }
 
+/* Full-stage Automation View */
+.automation-stage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.automation-stage-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex: 1;
+  padding: 32px;
+  color: var(--forge-ink-muted);
+  font-size: 13.5px;
+}
+
+.automation-stage-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 24px 14px;
+  border-bottom: 1px solid var(--forge-border-subtle);
+  background: rgba(12, 13, 18, 0.45);
+}
+
+.automation-stage-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.automation-stage-title-block h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--forge-ink-heading);
+  overflow-wrap: anywhere;
+}
+
+.automation-stage-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 24px 24px;
+}
+
+.automation-goal-disclosure {
+  padding: 10px 13px;
+  border-radius: var(--forge-radius-control);
+  border: 1px solid var(--forge-border-subtle);
+  background: var(--forge-surface-inset);
+}
+
+.automation-goal-disclosure > summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--forge-ink-secondary);
+}
+
+.automation-stage-goal-text {
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  font-size: 13px;
+  color: var(--forge-ink-secondary);
+}
+
+.automation-stage-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.automation-stage-run {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--forge-radius-card);
+  border: 1px solid var(--forge-border-subtle);
+  background: var(--forge-surface-base);
+  overflow-wrap: anywhere;
+}
+
+.automation-stage-run.is-running {
+  border-color: rgba(100, 210, 255, 0.32);
+  background: rgba(100, 210, 255, 0.04);
+}
+
+.automation-stage-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.automation-stage-summary {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.68;
+  font-size: 14px;
+  color: var(--forge-ink-primary);
+}
+
+.automation-stage-findings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Execution trace inside automation runs */
+.automation-live-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--forge-radius-control);
+  border: 1px dashed rgba(100, 210, 255, 0.28);
+  background: rgba(100, 210, 255, 0.05);
+  font-size: 12.5px;
+  color: var(--forge-ink-secondary);
+}
+
+.automation-trace-details {
+  border-radius: var(--forge-radius-control);
+  border: 1px solid var(--forge-border-subtle);
+  background: var(--forge-surface-inset);
+  overflow: hidden;
+}
+
+.automation-trace-summary {
+  padding: 9px 12px;
+  font-size: 12.5px;
+  font-weight: 580;
+  color: var(--forge-ink-secondary);
+}
+
+.automation-trace-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--forge-border-subtle);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.automation-trace-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+.automation-trace-item + .automation-trace-item {
+  border-top: 1px solid var(--forge-border-subtle);
+}
+
+.automation-trace-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.automation-trace-item-head strong {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--forge-ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.automation-trace-kind {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--forge-ink-muted);
+  font-size: 10.5px;
+  font-weight: 620;
+}
+
+.automation-trace-kind.is-command {
+  background: rgba(100, 210, 255, 0.14);
+  color: #64d2ff;
+}
+
+.automation-trace-kind.is-tool_call {
+  background: rgba(255, 107, 26, 0.14);
+  color: #ffb07d;
+}
+
+.automation-trace-kind.is-file_change {
+  background: rgba(48, 209, 88, 0.16);
+  color: #30d158;
+}
+
+.automation-trace-detail {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.34);
+  color: var(--forge-ink-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 180px;
+}
+
+/* Bottom follow-up composer inside AutomationStageView */
+.automation-stage-composer {
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--forge-border-subtle);
+  background: rgba(10, 11, 16, 0.72);
+}
+
+.automation-followup-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+textarea.automation-followup-input {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  min-height: 44px;
+  resize: none;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+textarea.automation-followup-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.automation-followup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.automation-followup-bar small {
+  font-size: 11.5px;
+  color: var(--forge-ink-subtle);
+}
+
 @media (max-width: 640px) {
+  .automation-stage-header,
+  .automation-stage-body,
+  .automation-stage-composer {
+    padding-inline: 14px;
+  }
   .automation-mode-grid {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -93,12 +93,16 @@ test("a scheduled proposal stays out of task history until accepted", async t =>
   assert.deepEqual(errors, []);
 });
 
-test("a running automation appears in the left task list and opens its detail view on click", async t => {
+test("a running automation opens full-stage view from the sidebar and continues into a conversation", async t => {
   let releaseRun;
   const runBlocked = new Promise(resolve => { releaseRun = resolve; });
   const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined, async () => {
     await runBlocked;
-    return { stdout: JSON.stringify({ summary: "All green", findings: [] }) };
+    return {
+      stdout: JSON.stringify({ summary: "All green after checking 42 routes.", findings: [] }),
+      trace: [{ id: "step-1", kind: "command", title: "curl /health", status: "succeeded", detail: "200 OK" }],
+      sessionId: "sess-e2e-1"
+    };
   });
   const updated = await context.request.patch("/api/projects/" + project.id, {
     data: { workspacePath: "/tmp", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex" }
@@ -120,13 +124,22 @@ test("a running automation appears in the left task list and opens its detail vi
   await sidebar.getByText("Nightly watch").waitFor();
   await sidebar.getByText("Scheduled").waitFor();
   await sidebar.getByText("Nightly watch").click();
-  await dialog.getByRole("heading", { name: "Nightly watch" }).waitFor();
+
+  // Opens directly in the main right-hand stage without a modal popup
+  assert.equal(await dialog.count(), 0);
+  const stage = page.getByTestId("automation-stage-view");
+  await stage.getByRole("heading", { name: "Nightly watch" }).waitFor();
 
   releaseRun();
-  await dialog.getByText("All green").waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
+  await stage.getByText("All green after checking 42 routes.").waitFor();
+  await stage.getByText(/View execution steps/).waitFor();
   await sidebar.getByText("Nightly watch").waitFor({ state: "detached" });
+
+  // Clicking Continue conversation opens a full direct task thread with the seeded report
+  await stage.getByRole("button", { name: "Continue conversation", exact: true }).click();
+  await stage.waitFor({ state: "detached" });
+  await page.locator(".codex-stage").getByText("All green after checking 42 routes.").waitFor();
+  await sidebar.getByText(/Nightly watch/).first().waitFor();
   assert.deepEqual(errors, []);
 });
 

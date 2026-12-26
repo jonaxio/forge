@@ -77,6 +77,9 @@ export type AutomationRun = {
     findings: AutomationFinding[];
     mode: AutomationConfig["mode"];
     executor?: string;
+    trace?: NodeRunTraceItem[];
+    sessionId?: string | null;
+    taskId?: string;
   };
 };
 

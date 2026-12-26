@@ -27,6 +27,7 @@ import { useTaskImages } from "./TaskImages";
 import { TaskFollowUp } from "./TaskFollowUp";
 import { useTaskModels, type ModelChoice } from "./task-models";
 import { Automations } from "./Automations";
+import { AutomationStageView } from "./AutomationStageView";
 import { TaskList, useTaskList } from "./TaskList";
 import { readLocal, saveLocal, useDraft } from "./task-drafts";
 import { TaskConversation, type OptimisticConversationTurn } from "./TaskConversation";
@@ -155,11 +156,14 @@ export function TaskModeWorkspace({
   const [notice, setNotice] = useState<TaskNotice>(null);
   const [review, setReview] = useState<(AcceptanceReview & { id: string; refreshed: boolean }) | null>(null);
   const [automationEntries, setAutomationEntries] = useState<AutomationEntry[]>([]);
-  const [openAutomation, setOpenAutomation] = useState<{ id: string; nonce: number } | null>(null);
+  const [selectedAutomationId, setSelectedAutomationId] = useState("");
+  const [editAutomation, setEditAutomation] = useState<{ entry: AutomationEntry; nonce: number } | null>(null);
+  const [automationListNonce, setAutomationListNonce] = useState(0);
   const labels = getMessages(locale).taskViews;
 
   useEffect(() => {
     setAutomationEntries([]);
+    setSelectedAutomationId("");
   }, [project?.id]);
 
   const runningAutomations = useMemo(
@@ -171,7 +175,17 @@ export function TaskModeWorkspace({
   );
 
   const handleSelectRunningAutomation = useCallback((id: string) => {
-    setOpenAutomation((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
+    setSelectedAutomationId(id);
+    setIsComposingNew(false);
+    setNotice(null);
+  }, []);
+
+  const handleEditAutomationFromStage = useCallback((entry: AutomationEntry) => {
+    setEditAutomation((prev) => ({ entry, nonce: (prev?.nonce ?? 0) + 1 }));
+  }, []);
+
+  const handleOpenAutomationsListModal = useCallback(() => {
+    setAutomationListNonce((n) => n + 1);
   }, []);
 
   // Workspace directory, Files & Git Changes state
@@ -208,6 +222,36 @@ export function TaskModeWorkspace({
   const draft = useTaskComposerDraft(project, scope, modelChoices, executionSettings, localClis.length);
 
   const list = useTaskList(tasks, locale);
+
+  const handleOpenAutomationConversation = useCallback(
+    async (task: Task, followUp?: string) => {
+      onTaskCreated(task);
+      setSelectedAutomationId("");
+      setIsComposingNew(false);
+      setSelectedTaskId(task.id);
+      list.setSearch("");
+      list.setFilter("all");
+      try {
+        const runs = await listTaskWorkflowRuns(task.id);
+        onWorkflowRunsUpdated(task.id, runs);
+      } catch {
+        // SSE/polling will reconcile runs if initial fetch races.
+      }
+      if (followUp?.trim()) {
+        try {
+          const result = await submitTaskFeedback(task.id, {
+            feedback: followUp.trim()
+          });
+          onTaskUpdated(result.task);
+          const refreshed = await listTaskWorkflowRuns(task.id);
+          onWorkflowRunsUpdated(task.id, refreshed);
+        } catch (cause) {
+          setNotice({ tone: "danger", text: userError(cause, locale) });
+        }
+      }
+    },
+    [list, locale, onTaskCreated, onTaskUpdated, onWorkflowRunsUpdated]
+  );
   const { sortedTasks, filteredTasks, readyInitTasks } = list;
 
   useEffect(() => {
@@ -728,6 +772,7 @@ export function TaskModeWorkspace({
         busyTaskIds={busyTaskIds}
         onDelete={handleDeleteTask}
         runningAutomations={runningAutomations}
+        selectedAutomationId={selectedAutomationId}
         onSelectAutomation={handleSelectRunningAutomation}
         automations={
           <Automations
@@ -737,15 +782,24 @@ export function TaskModeWorkspace({
             version={automationVersion + (reconnectVersion ?? 0)}
             models={modelChoices}
             onEntriesChange={setAutomationEntries}
-            externalOpen={openAutomation}
+            externalEdit={editAutomation}
+            externalListNonce={automationListNonce}
+            onOpenStage={handleSelectRunningAutomation}
+            onOpenConversation={(task) => handleOpenAutomationConversation(task)}
           />
         }
         isZh={isZh}
         list={list}
-        isComposingNew={isComposingNew}
+        isComposingNew={isComposingNew && !selectedAutomationId}
         selectedTask={selectedTask}
-        onNew={handleOpenNewTaskCanvas}
-        onSelect={handleSelectTaskThread}
+        onNew={() => {
+          setSelectedAutomationId("");
+          handleOpenNewTaskCanvas();
+        }}
+        onSelect={(taskId) => {
+          setSelectedAutomationId("");
+          handleSelectTaskThread(taskId);
+        }}
         onRunAll={handleRunAllReady}
       />
 
@@ -779,7 +833,19 @@ export function TaskModeWorkspace({
 
         <div className="codex-stage-split">
           <div className="codex-stage-primary" ref={taskViewRef}>
-            {isComposingNew || !selectedTask ? (
+            {selectedAutomationId ? (
+              <AutomationStageView
+                project={project}
+                automationId={selectedAutomationId}
+                locale={locale}
+                templates={templates}
+                version={automationVersion + (reconnectVersion ?? 0)}
+                onEditAutomation={handleEditAutomationFromStage}
+                onOpenAutomationsModal={handleOpenAutomationsListModal}
+                onOpenConversation={handleOpenAutomationConversation}
+                onDeleted={() => setSelectedAutomationId("")}
+              />
+            ) : isComposingNew || !selectedTask ? (
               <TaskComposer
                 hasRunningTasks={sortedTasks.some(task => task.status === "running")}
                 baselines={sortedTasks.filter(task => task.projectId === project.id && task.status !== "running" &&
