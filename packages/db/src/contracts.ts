@@ -70,7 +70,7 @@ export type AutomationRun = {
   automationId: string;
   startedAt: string;
   finishedAt: string | null;
-  status: "running" | "succeeded" | "failed";
+  status: "running" | "succeeded" | "failed" | "cancelled";
   unread: boolean;
   result: {
     summary: string;
@@ -78,6 +78,8 @@ export type AutomationRun = {
     mode: AutomationConfig["mode"];
     executor?: string;
     trace?: NodeRunTraceItem[];
+    liveOutput?: string;
+    errorDetail?: string;
     sessionId?: string | null;
     taskId?: string;
   };

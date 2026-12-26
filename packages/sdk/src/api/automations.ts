@@ -7,9 +7,10 @@ export type AutomationEntry = Automation & {
   running?: boolean;
 };
 export type AutomationCommand =
-  | { op: "save"; config: AutomationConfig; id?: string; authorize?: string }
+  | { op: "save"; config: AutomationConfig; id?: string; authorize?: string; runNow?: boolean }
   | { op: "enable"; id: string; enabled: boolean }
-  | { op: "delete" | "read" | "run"; id: string }
+  | { op: "delete" | "run" | "cancel"; id: string }
+  | { op: "read"; id: string; runId?: string }
   | { op: "continue"; id: string; runId: string; key?: string }
   | { op: "decide"; id: string; runId: string; key: string;
       decision: "task" | "requirement" | "dismiss"; workflowFileId?: string };

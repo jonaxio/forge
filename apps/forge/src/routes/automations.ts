@@ -16,7 +16,7 @@ import { nextAt, type createAutomations } from "../orchestration/automations.js"
 const id = z.string().trim().min(1);
 const command = z.discriminatedUnion("op", [
   z.object({
-    op: z.literal("save"), id: id.optional(), authorize: id.optional(),
+    op: z.literal("save"), id: id.optional(), authorize: id.optional(), runNow: z.boolean().optional(),
     config: z.object({
       executorType: z.enum(["local-cli", "model-api"]).optional(),
       localCliPreset: z.enum(localCliPresetIds).nullable().optional(),
@@ -32,7 +32,8 @@ const command = z.discriminatedUnion("op", [
   z.object({ op: z.literal("enable"), id, enabled: z.boolean() }),
   z.object({ op: z.literal("delete"), id }),
   z.object({ op: z.literal("run"), id }),
-  z.object({ op: z.literal("read"), id }),
+  z.object({ op: z.literal("cancel"), id }),
+  z.object({ op: z.literal("read"), id, runId: id.optional() }),
   z.object({ op: z.literal("continue"), id, runId: id, key: id.optional() }),
   z.object({
     op: z.literal("decide"), id, runId: id, key: id,
@@ -90,7 +91,7 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
     busy.add(lock);
     try {
       const history = item ? automations.history(item.id) : [];
-      if (history.some(r => r.status === "running") && !["read", "enable", "decide", "continue"].includes(input.op)) {
+      if (history.some(r => r.status === "running") && !["read", "enable", "decide", "continue", "cancel"].includes(input.op)) {
         return c.json({ error: "Automation running" }, 409);
       }
       if (input.op === "save") {
@@ -120,10 +121,16 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         };
         const scheduleUnchanged = item &&
           automationSchedulesEqual(normalizeAutomationSchedule(item.config), normalizedSchedule);
-        automations.save({ id: lock, projectId,
+        const savedItem = {
+          id: lock, projectId,
           config: savedConfig,
           enabled: item?.enabled ?? true,
-          nextAt: scheduleUnchanged ? item.nextAt : nextAt(savedConfig) });
+          nextAt: scheduleUnchanged ? item.nextAt : nextAt(savedConfig)
+        };
+        automations.save(savedItem);
+        if (input.runNow) {
+          scheduler.start(savedItem);
+        }
       } else if (item) {
         switch (input.op) {
           case "delete": automations.remove(item.id); break;
@@ -133,8 +140,15 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
           case "run":
             if (!scheduler.start(item)) return c.json({ error: "Already running" }, 409);
             return c.json({ id: item.id }, 202);
+          case "cancel":
+            if (!scheduler.cancel(item)) return c.json({ error: "Not running" }, 409);
+            return c.json({ id: item.id });
           case "read":
-            for (const run of history) if (run.unread) automations.update({ ...run, unread: false });
+            for (const run of history) {
+              if (run.unread && (!input.runId || run.id === input.runId)) {
+                automations.update({ ...run, unread: false });
+              }
+            }
             break;
           case "continue": {
             const run = history.find(r => r.id === input.runId);

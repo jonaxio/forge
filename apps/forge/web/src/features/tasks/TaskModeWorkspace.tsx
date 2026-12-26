@@ -158,6 +158,7 @@ export function TaskModeWorkspace({
   const [automationEntries, setAutomationEntries] = useState<AutomationEntry[]>([]);
   const [selectedAutomationId, setSelectedAutomationId] = useState("");
   const [editAutomation, setEditAutomation] = useState<{ entry: AutomationEntry; nonce: number } | null>(null);
+  const [duplicateAutomation, setDuplicateAutomation] = useState<{ entry: AutomationEntry; nonce: number } | null>(null);
   const [automationListNonce, setAutomationListNonce] = useState(0);
   const labels = getMessages(locale).taskViews;
 
@@ -182,6 +183,10 @@ export function TaskModeWorkspace({
 
   const handleEditAutomationFromStage = useCallback((entry: AutomationEntry) => {
     setEditAutomation((prev) => ({ entry, nonce: (prev?.nonce ?? 0) + 1 }));
+  }, []);
+
+  const handleDuplicateAutomationFromStage = useCallback((entry: AutomationEntry) => {
+    setDuplicateAutomation((prev) => ({ entry, nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
 
   const handleOpenAutomationsListModal = useCallback(() => {
@@ -772,6 +777,7 @@ export function TaskModeWorkspace({
         busyTaskIds={busyTaskIds}
         onDelete={handleDeleteTask}
         runningAutomations={runningAutomations}
+        scheduledAutomations={automationEntries}
         selectedAutomationId={selectedAutomationId}
         onSelectAutomation={handleSelectRunningAutomation}
         automations={
@@ -783,6 +789,7 @@ export function TaskModeWorkspace({
             models={modelChoices}
             onEntriesChange={setAutomationEntries}
             externalEdit={editAutomation}
+            externalDuplicate={duplicateAutomation}
             externalListNonce={automationListNonce}
             onOpenStage={handleSelectRunningAutomation}
             onOpenConversation={(task) => handleOpenAutomationConversation(task)}
@@ -841,6 +848,7 @@ export function TaskModeWorkspace({
                 templates={templates}
                 version={automationVersion + (reconnectVersion ?? 0)}
                 onEditAutomation={handleEditAutomationFromStage}
+                onDuplicateAutomation={handleDuplicateAutomationFromStage}
                 onOpenAutomationsModal={handleOpenAutomationsListModal}
                 onOpenConversation={handleOpenAutomationConversation}
                 onDeleted={() => setSelectedAutomationId("")}

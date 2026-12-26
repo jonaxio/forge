@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { formatAutomationSchedule, normalizeAutomationSchedule } from "@forge/core";
 import type { AutomationEntry, LocalCliQuotaMap, Task } from "@forge/sdk";
 import {
   IconButton,
@@ -60,12 +61,13 @@ export function useTaskList(tasks: Task[], locale: "en" | "zh" = "en") {
 }
 
 export function TaskList({
-  automations, runningAutomations = [], selectedAutomationId = "", onSelectAutomation, modelChoices, selectedModelIds = [], localCliQuotas, refreshingLocalCliQuotas,
+  automations, runningAutomations = [], scheduledAutomations = [], selectedAutomationId = "", onSelectAutomation, modelChoices, selectedModelIds = [], localCliQuotas, refreshingLocalCliQuotas,
   onQuickSelectModel, onRefreshLocalCliQuotas, onDelete, busyTaskIds,
   isZh, list, isComposingNew, selectedTask, onNew, onSelect, onRunAll
 }: {
   automations?: React.ReactNode;
   runningAutomations?: AutomationEntry[];
+  scheduledAutomations?: AutomationEntry[];
   selectedAutomationId?: string;
   onSelectAutomation?: (automationId: string) => void;
   modelChoices: ModelChoice[];
@@ -105,6 +107,30 @@ export function TaskList({
     );
   }, [filter, search, runningAutomations, isZh]);
 
+  const idleScheduledAutomations = useMemo(() => {
+    if (filter !== "all") return [];
+    const runningIds = new Set(runningAutomations.map((item) => item.id));
+    const query = search.trim().toLowerCase();
+    return scheduledAutomations
+      .filter((item) => !runningIds.has(item.id))
+      .filter((item) => {
+        if (!query) return true;
+        return [
+          item.config.name,
+          item.config.goal,
+          formatAutomationSchedule(normalizeAutomationSchedule(item.config), isZh ? "zh" : "en"),
+          item.unread > 0 ? (isZh ? "未读 提醒" : "unread new") : "",
+          item.enabled ? "" : (isZh ? "已暂停" : "paused"),
+          isZh ? "定时 自动化" : "scheduled automation"
+        ].some((value) => value.toLowerCase().includes(query));
+      })
+      .sort((a, b) => {
+        if (a.unread !== b.unread) return b.unread - a.unread;
+        if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+        return a.config.name.localeCompare(b.config.name);
+      });
+  }, [filter, search, scheduledAutomations, runningAutomations, isZh]);
+
   const groups = (["attention", "running", "completed", "cancelled"] as const)
     .map(key => ({
       key,
@@ -113,10 +139,12 @@ export function TaskList({
     }))
     .filter(group => group.items.length > 0 || group.automations.length > 0);
   const totalCount = sortedTasks.length + runningAutomations.length;
-  const visibleCount = filteredTasks.length + visibleRunningAutomations.length;
+  const sidebarHasContent = sortedTasks.length + scheduledAutomations.length > 0;
+  const visibleCount =
+    filteredTasks.length + visibleRunningAutomations.length + idleScheduledAutomations.length;
   return (
     <aside
-      className={`codex-sidebar${totalCount === 0 ? " is-empty" : ""}`}
+      className={`codex-sidebar${!sidebarHasContent ? " is-empty" : ""}`}
       aria-label={isZh ? "任务列表" : "Task Threads"}
     >
       <div className="codex-sidebar-top">
@@ -137,7 +165,7 @@ export function TaskList({
         </ForgeButton>
 
         {automations}
-        <div className={`codex-sidebar-filters${totalCount === 0 ? " is-empty" : ""}`}>
+        <div className={`codex-sidebar-filters${!sidebarHasContent ? " is-empty" : ""}`}>
           <ForgeSearch
             aria-label={isZh ? "搜索任务" : "Search tasks"}
             className="task-search"
@@ -191,8 +219,8 @@ export function TaskList({
                     : (isZh ? "还没有任务。点击「新建任务」开始。" : "No tasks yet. Select New Task to begin.")}
             </p>
           </div>
-        ) : (
-          groups.flatMap(({ key, items, automations: groupAutomations }) => [
+        ) : [
+          ...groups.flatMap(({ key, items, automations: groupAutomations }) => [
             <h3 className="thread-group-heading" key={key}>
               {groupLabels[key]}<span>{items.length + groupAutomations.length}</span>
             </h3>,
@@ -258,8 +286,58 @@ export function TaskList({
                 </div>
               );
             })
-          ])
-        )}
+          ]),
+          ...(idleScheduledAutomations.length > 0
+            ? [
+                <h3 className="thread-group-heading" key="scheduled">
+                  {isZh ? "定时任务" : "Scheduled"}
+                  <span>{idleScheduledAutomations.length}</span>
+                </h3>,
+                ...idleScheduledAutomations.map((automation) => {
+                  const cadence = formatAutomationSchedule(
+                    normalizeAutomationSchedule(automation.config),
+                    isZh ? "zh" : "en"
+                  );
+                  return (
+                    <div className="thread-row" key={`scheduled:${automation.id}`}>
+                      <ForgeListItem
+                        className="codex-thread-item codex-thread-item--automation"
+                        onSelect={() => onSelectAutomation?.(automation.id)}
+                        selected={selectedAutomationId === automation.id}
+                        leading={
+                          <span
+                            className={`thread-harness thread-harness--scheduled${
+                              automation.unread > 0 ? " has-unread" : ""
+                            }`}
+                            role="img"
+                            aria-label={isZh ? "定时任务" : "Scheduled"}
+                          >
+                            <WorkspaceIcon name="history" />
+                          </span>
+                        }
+                        title={automation.config.name}
+                        titleTooltip={`${automation.config.name} · ${cadence}`}
+                        trailing={
+                          automation.unread > 0 ? (
+                            <span className="thread-state thread-state--unread">
+                              <StatusBeacon size="sm" tone="ember" />
+                              {isZh ? `${automation.unread} 未读` : `${automation.unread} new`}
+                            </span>
+                          ) : !automation.enabled ? (
+                            <span className="thread-state">
+                              {isZh ? "已暂停" : "Paused"}
+                            </span>
+                          ) : (
+                            <span className="thread-state">{cadence}</span>
+                          )
+                        }
+                      />
+                    </div>
+                  );
+                })
+              ]
+            : [])
+        ]}
       </ForgeList>
       {visibleCount > 0 && (
         <div className="thread-summary" role="status" aria-label={labels.statusSummary}>

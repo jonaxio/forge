@@ -81,7 +81,7 @@ test("a scheduled proposal stays out of task history until accepted", async t =>
   await dialog.getByText("New automation").click();
   await dialog.getByLabel("Name", { exact: true }).fill("Watch");
   await dialog.getByLabel("Recurring goal").fill("Review issues");
-  await dialog.getByRole("button", { name: "Save" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await dialog.getByText("Run now", { exact: true }).click();
   await dialog.getByText("One new issue").waitFor();
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
@@ -114,7 +114,7 @@ test("a running automation opens full-stage view from the sidebar and continues 
   await dialog.getByText("New automation").click();
   await dialog.getByLabel("Name", { exact: true }).fill("Nightly watch");
   await dialog.getByLabel("Recurring goal").fill("Check tests");
-  await dialog.getByRole("button", { name: "Save" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await dialog.getByText("Run now", { exact: true }).click();
   await dialog.getByText("Running").first().waitFor();
   await page.keyboard.press("Escape");
@@ -129,11 +129,14 @@ test("a running automation opens full-stage view from the sidebar and continues 
   assert.equal(await dialog.count(), 0);
   const stage = page.getByTestId("automation-stage-view");
   await stage.getByRole("heading", { name: "Nightly watch" }).waitFor();
+  await stage.getByRole("button", { name: "Stop run" }).first().waitFor();
 
   releaseRun();
   await stage.getByText("All green after checking 42 routes.").waitFor();
   await stage.getByText(/View execution steps/).waitFor();
-  await sidebar.getByText("Nightly watch").waitFor({ state: "detached" });
+  await stage.getByRole("button", { name: "Copy report", exact: true }).waitFor();
+  // Stays accessible in the sidebar under Scheduled instead of disappearing after finish
+  await sidebar.getByText("Nightly watch").waitFor();
 
   // Clicking Continue conversation opens a full direct task thread with the seeded report
   await stage.getByRole("button", { name: "Continue conversation", exact: true }).click();
@@ -165,7 +168,7 @@ test("automation creation, pause, history and dismissal work at both widths", as
       await dialog.getByText("Daily at 18:00").waitFor();
     }
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
-    await dialog.getByRole("button", { name: "Save" }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
     if (width === 1400) {
       await dialog.getByText("Weekdays at 09:00").waitFor();
     } else {

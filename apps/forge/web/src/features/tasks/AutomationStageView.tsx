@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { formatAutomationSchedule, normalizeAutomationSchedule } from "@forge/core";
 import {
   changeAutomation,
@@ -17,11 +17,15 @@ import {
   ForgeSelect,
   ForgeSummary,
   ForgeTextarea,
+  SegmentedControl,
   StatusBadge,
   StatusBeacon
 } from "@forge/ui";
 import { getMessages, type Locale } from "../../i18n";
 import { userError } from "../../shared/user-error";
+import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
+
+type RunFilter = "all" | "findings" | "failed" | "unread";
 
 type Props = {
   project: Project;
@@ -30,6 +34,7 @@ type Props = {
   templates: { id: string; name: string }[];
   version: number;
   onEditAutomation: (entry: AutomationEntry) => void;
+  onDuplicateAutomation: (entry: AutomationEntry) => void;
   onOpenAutomationsModal: () => void;
   onOpenConversation: (task: Task, followUp?: string) => Promise<void> | void;
   onDeleted: () => void;
@@ -43,18 +48,47 @@ function traceKindLabel(kind: NodeRunTraceItem["kind"], zh: boolean): string {
   return zh ? "状态" : "Status";
 }
 
+function formatElapsed(startedAt: string, finishedAt: string | null, nowMs: number): string {
+  const start = Date.parse(startedAt);
+  if (Number.isNaN(start)) return "";
+  const end = finishedAt ? Date.parse(finishedAt) : nowMs;
+  const totalSec = Math.max(0, Math.floor((end - start) / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  if (mins === 0) return `${secs}s`;
+  const hours = Math.floor(mins / 60);
+  if (hours === 0) return `${mins}m ${String(secs).padStart(2, "0")}s`;
+  return `${hours}h ${String(mins % 60).padStart(2, "0")}m`;
+}
+
+function buildCopyMarkdown(item: AutomationEntry, run: AutomationRun): string {
+  const parts = [`# ${item.config.name} (${run.startedAt})`, run.result.summary];
+  if (run.result.findings.length > 0) {
+    parts.push(
+      run.result.findings
+        .map((f, index) => `## ${index + 1}. ${f.title}\n\n${f.action}`)
+        .join("\n\n")
+    );
+  }
+  return parts.filter(Boolean).join("\n\n");
+}
+
 export function AutomationTraceBlock({
   trace,
+  liveOutput,
   running,
   locale
 }: {
   trace?: NodeRunTraceItem[];
+  liveOutput?: string;
   running: boolean;
   locale: Locale;
 }) {
   const zh = locale === "zh";
   const items = trace ?? [];
-  if (items.length === 0) {
+  const hasLiveOutput = running && Boolean(liveOutput?.trim());
+
+  if (items.length === 0 && !hasLiveOutput) {
     return running ? (
       <div className="automation-live-empty">
         <StatusBeacon size="sm" pulse tone="info" />
@@ -68,39 +102,52 @@ export function AutomationTraceBlock({
   }
 
   return (
-    <ForgeDetails className="automation-trace-details" open={running}>
-      <ForgeSummary className="automation-trace-summary">
-        <StatusBeacon
-          size="sm"
-          pulse={running}
-          tone={running ? "info" : "neutral"}
-        />
-        <span>
-          {running
-            ? zh
-              ? `正在执行 · 已记录 ${items.length} 个步骤`
-              : `Running · ${items.length} steps`
-            : zh
-              ? `查看完整执行步骤 · 共 ${items.length} 步`
-              : `View execution steps · ${items.length} steps`}
-        </span>
-      </ForgeSummary>
-      <div className="automation-trace-list">
-        {items.map((step, index) => (
-          <div className="automation-trace-item" key={step.id || index}>
-            <div className="automation-trace-item-head">
-              <span className={`automation-trace-kind is-${step.kind}`}>
-                {traceKindLabel(step.kind, zh)}
-              </span>
-              <strong>{step.title}</strong>
-            </div>
-            {step.detail ? (
-              <pre className="automation-trace-detail">{step.detail}</pre>
-            ) : null}
+    <div className="automation-trace-wrap">
+      {items.length > 0 ? (
+        <ForgeDetails className="automation-trace-details" open={running}>
+          <ForgeSummary className="automation-trace-summary">
+            <StatusBeacon
+              size="sm"
+              pulse={running}
+              tone={running ? "info" : "neutral"}
+            />
+            <span>
+              {running
+                ? zh
+                  ? `正在执行 · 已记录 ${items.length} 个步骤`
+                  : `Running · ${items.length} steps`
+                : zh
+                  ? `查看完整执行步骤 · 共 ${items.length} 步`
+                  : `View execution steps · ${items.length} steps`}
+            </span>
+          </ForgeSummary>
+          <div className="automation-trace-list">
+            {items.map((step, index) => (
+              <div className="automation-trace-item" key={step.id || index}>
+                <div className="automation-trace-item-head">
+                  <span className={`automation-trace-kind is-${step.kind}`}>
+                    {traceKindLabel(step.kind, zh)}
+                  </span>
+                  <strong>{step.title}</strong>
+                </div>
+                {step.detail ? (
+                  <pre className="automation-trace-detail">{step.detail}</pre>
+                ) : null}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-    </ForgeDetails>
+        </ForgeDetails>
+      ) : null}
+
+      {hasLiveOutput ? (
+        <div className="automation-live-output">
+          <span className="automation-live-output-label">
+            {zh ? "实时输出预览" : "Live output"}
+          </span>
+          <pre>{liveOutput}</pre>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -111,6 +158,7 @@ export function AutomationStageView({
   templates,
   version,
   onEditAutomation,
+  onDuplicateAutomation,
   onOpenAutomationsModal,
   onOpenConversation,
   onDeleted
@@ -121,11 +169,22 @@ export function AutomationStageView({
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [continuingRunId, setContinuingRunId] = useState("");
+  const [copiedRunId, setCopiedRunId] = useState("");
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
   const [template, setTemplate] = useState("");
   const [removing, setRemoving] = useState(false);
   const [followUp, setFollowUp] = useState("");
+  const [runFilter, setRunFilter] = useState<RunFilter>("all");
+  const [selectedRunId, setSelectedRunId] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setSelectedRunId("");
+    setRunFilter("all");
+    setRemoving(false);
+    setError("");
+  }, [automationId]);
 
   useEffect(() => {
     let active = true;
@@ -146,6 +205,37 @@ export function AutomationStageView({
       active = false;
     };
   }, [project.id, automationId, version, revision, locale]);
+
+  const running = Boolean(item?.running) || Boolean(item?.runs.some((r) => r.status === "running"));
+
+  useEffect(() => {
+    if (!running) return undefined;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  const filteredRuns = useMemo(() => {
+    const all = item?.runs ?? [];
+    if (runFilter === "findings") return all.filter((r) => r.result.findings.length > 0);
+    if (runFilter === "failed") return all.filter((r) => r.status === "failed");
+    if (runFilter === "unread") return all.filter((r) => r.unread);
+    return all;
+  }, [item?.runs, runFilter]);
+
+  const activeRun = useMemo(() => {
+    const source = filteredRuns.length > 0 ? filteredRuns : (item?.runs ?? []);
+    if (selectedRunId) {
+      const exact = source.find((r) => r.id === selectedRunId);
+      if (exact) return exact;
+    }
+    return source[0] ?? null;
+  }, [filteredRuns, item?.runs, selectedRunId]);
+
+  const followUpTargetRun = useMemo(() => {
+    if (activeRun && activeRun.status !== "running") return activeRun;
+    return item?.runs.find((r) => r.status !== "running") ?? null;
+  }, [activeRun, item?.runs]);
 
   const time = (iso: string) =>
     new Date(iso).toLocaleString(zh ? "zh-CN" : "en-US", {
@@ -169,6 +259,30 @@ export function AutomationStageView({
           ? "直接自动改"
           : "Auto-edit";
 
+  const statusText = (status: AutomationRun["status"]) =>
+    status === "running"
+      ? copy.running
+      : status === "failed"
+        ? zh
+          ? "失败"
+          : "Failed"
+        : status === "cancelled"
+          ? zh
+            ? "已停止"
+            : "Stopped"
+          : zh
+            ? "成功"
+            : "Succeeded";
+
+  const statusTone = (status: AutomationRun["status"]) =>
+    status === "running"
+      ? "info"
+      : status === "failed"
+        ? "danger"
+        : status === "cancelled"
+          ? "neutral"
+          : "success";
+
   async function submit(command: AutomationCommand) {
     setBusy(true);
     setError("");
@@ -177,6 +291,10 @@ export function AutomationStageView({
       if (command.op === "delete") {
         onDeleted();
         return result;
+      }
+      if (command.op === "run") {
+        setSelectedRunId("");
+        setRunFilter("all");
       }
       setRemoving(false);
       refresh((n) => n + 1);
@@ -213,11 +331,24 @@ export function AutomationStageView({
     }
   }
 
+  async function handleCopyReport(run: AutomationRun) {
+    if (!item || typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(buildCopyMarkdown(item, run));
+      setCopiedRunId(run.id);
+      window.setTimeout(() => {
+        setCopiedRunId((prev) => (prev === run.id ? "" : prev));
+      }, 1800);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts.
+    }
+  }
+
   async function handleFollowUpSubmit() {
     const trimmed = followUp.trim();
-    if (!trimmed || !latestFinishedRun || busy) return;
+    if (!trimmed || !followUpTargetRun || busy) return;
     setFollowUp("");
-    await handleContinue(latestFinishedRun, undefined, trimmed);
+    await handleContinue(followUpTargetRun, undefined, trimmed);
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -230,9 +361,6 @@ export function AutomationStageView({
       void handleFollowUpSubmit();
     }
   }
-
-  const running = Boolean(item?.running) || Boolean(item?.runs.some((r) => r.status === "running"));
-  const latestFinishedRun = item?.runs.find((r) => r.status !== "running") ?? null;
 
   if (!loaded) {
     return (
@@ -257,6 +385,11 @@ export function AutomationStageView({
       </div>
     );
   }
+
+  const totalRuns = item.runs.length;
+  const runNumberById = new Map(item.runs.map((r, index) => [r.id, totalRuns - index]));
+  const hasFindings = item.runs.some((r) => r.result.findings.length > 0);
+  const hasFailed = item.runs.some((r) => r.status === "failed");
 
   return (
     <div className="automation-stage" data-testid="automation-stage-view">
@@ -296,14 +429,25 @@ export function AutomationStageView({
         </div>
 
         <div className="automation-actions">
-          <ForgeButton
-            size="sm"
-            variant="ember"
-            disabled={busy || running}
-            onClick={() => void submit({ op: "run", id: item.id })}
-          >
-            {running ? copy.running : zh ? "立即执行" : "Run now"}
-          </ForgeButton>
+          {running ? (
+            <ForgeButton
+              size="sm"
+              variant="danger"
+              disabled={busy}
+              onClick={() => void submit({ op: "cancel", id: item.id })}
+            >
+              {zh ? "停止运行" : "Stop run"}
+            </ForgeButton>
+          ) : (
+            <ForgeButton
+              size="sm"
+              variant="ember"
+              disabled={busy}
+              onClick={() => void submit({ op: "run", id: item.id })}
+            >
+              {zh ? "立即执行" : "Run now"}
+            </ForgeButton>
+          )}
           <ForgeButton
             size="sm"
             disabled={busy}
@@ -320,8 +464,15 @@ export function AutomationStageView({
           >
             {zh ? "编辑" : "Edit"}
           </ForgeButton>
+          <ForgeButton
+            size="sm"
+            disabled={busy}
+            onClick={() => onDuplicateAutomation(item)}
+          >
+            {zh ? "复制配置" : "Duplicate"}
+          </ForgeButton>
           <ForgeButton size="sm" variant="ghost" onClick={onOpenAutomationsModal}>
-            {zh ? "全部定时任务" : "All automations"}
+            {zh ? "管理全部" : "Manage all"}
           </ForgeButton>
           <ForgeButton
             size="sm"
@@ -365,10 +516,29 @@ export function AutomationStageView({
           <p className="automation-stage-goal-text">{item.config.goal}</p>
         </ForgeDetails>
 
-        <div className="automation-history-head">
-          <strong>
-            {copy.runHistory} · {item.runs.length}
-          </strong>
+        <div className="automation-history-toolbar">
+          <div className="automation-history-head-left">
+            <strong>
+              {copy.runHistory} · {totalRuns}
+            </strong>
+            {totalRuns > 1 ? (
+              <SegmentedControl
+                aria-label={zh ? "筛选执行历史" : "Filter run history"}
+                onChange={(next) => {
+                  setRunFilter(next);
+                  setSelectedRunId("");
+                }}
+                options={[
+                  { value: "all", label: zh ? "全部" : "All" },
+                  ...(hasFindings ? [{ value: "findings" as const, label: zh ? "有发现" : "Findings" }] : []),
+                  ...(hasFailed ? [{ value: "failed" as const, label: zh ? "失败" : "Failed" }] : []),
+                  ...(item.unread > 0 ? [{ value: "unread" as const, label: zh ? `未读 (${item.unread})` : `Unread (${item.unread})` }] : [])
+                ]}
+                size="sm"
+                value={runFilter}
+              />
+            ) : null}
+          </div>
           {item.unread > 0 ? (
             <ForgeButton
               size="xs"
@@ -380,245 +550,338 @@ export function AutomationStageView({
           ) : null}
         </div>
 
-        {item.runs.length === 0 ? (
+        {totalRuns === 0 ? (
           <div className="automation-empty">
             <strong>{zh ? "还没有执行记录" : "No runs yet"}</strong>
             <p>
               {zh
-                ? "点击上方「立即执行」可马上跑一次，实时步骤与完整报告会显示在这里。"
+                ? "点击上方「立即执行」可马上跑一次，实时步骤、输出与完整报告会显示在这里。"
                 : "Click Run now above to trigger a run and inspect live steps and full results here."}
             </p>
           </div>
         ) : (
-          <div className="automation-stage-runs">
-            {item.runs.map((run) => {
-              const isRunActive = run.status === "running";
-              const isContinuing = continuingRunId === run.id;
-              return (
-                <article
-                  key={run.id}
-                  className={`automation-stage-run${isRunActive ? " is-running" : ""}`}
-                >
-                  <div className="automation-stage-run-head">
-                    <div className="automation-card-title-row">
-                      <StatusBadge
-                        pulse={isRunActive}
-                        tone={
-                          isRunActive
-                            ? "info"
-                            : run.status === "failed"
-                              ? "danger"
-                              : "success"
-                        }
-                      >
-                        {isRunActive
-                          ? copy.running
-                          : run.status === "failed"
-                            ? zh
-                              ? "失败"
-                              : "Failed"
-                            : zh
-                              ? "成功"
-                              : "Succeeded"}
-                      </StatusBadge>
-                      {run.unread ? (
-                        <StatusBadge showBeacon={false} tone="ember">
-                          {zh ? "未读" : "New"}
-                        </StatusBadge>
-                      ) : null}
-                      <strong className="automation-run-time">{time(run.startedAt)}</strong>
-                      <small>
-                        {run.result.executor}
-                        {run.finishedAt &&
-                          ` · ${Math.max(
-                            0,
-                            Math.round(
-                              (Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000
-                            )
-                          )}s`}
-                      </small>
-                    </div>
-
-                    {!isRunActive ? (
-                      <ForgeButton
+          <>
+            {filteredRuns.length > 1 ? (
+              <div
+                aria-label={zh ? "切换历史执行轮次" : "Select run"}
+                className="automation-run-timeline"
+                role="tablist"
+              >
+                {filteredRuns.map((run) => {
+                  const selected = activeRun?.id === run.id;
+                  const num = runNumberById.get(run.id) ?? 0;
+                  return (
+                    <ForgeButton
+                      aria-selected={selected}
+                      className={`automation-run-pill${selected ? " is-selected" : ""}`}
+                      key={run.id}
+                      onClick={() => setSelectedRunId(run.id)}
+                      role="tab"
+                      variant="custom"
+                    >
+                      <StatusBeacon
                         size="sm"
-                        variant={run.result.taskId ? "secondary" : "ember"}
-                        disabled={busy}
-                        onClick={() => void handleContinue(run)}
-                      >
-                        {isContinuing
-                          ? zh
-                            ? "正在打开…"
-                            : "Opening…"
-                          : run.result.taskId
-                            ? zh
-                              ? "打开完整对话"
-                              : "Open conversation"
-                            : zh
-                              ? "继续对话"
-                              : "Continue conversation"}
-                      </ForgeButton>
+                        pulse={run.status === "running"}
+                        tone={statusTone(run.status)}
+                      />
+                      <span className="automation-run-pill-num">#{num}</span>
+                      <span>{time(run.startedAt)}</span>
+                      {run.result.findings.length > 0 ? (
+                        <span className="automation-run-pill-badge">
+                          {zh ? `${run.result.findings.length} 项` : `${run.result.findings.length}`}
+                        </span>
+                      ) : null}
+                      {run.unread ? (
+                        <span className="automation-run-pill-unread" aria-label={zh ? "未读" : "Unread"} />
+                      ) : null}
+                    </ForgeButton>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {filteredRuns.length === 0 ? (
+              <div className="automation-empty">
+                <p>{zh ? "当前筛选条件下没有执行记录。" : "No runs match this filter."}</p>
+              </div>
+            ) : activeRun ? (
+              <article
+                key={activeRun.id}
+                className={`automation-stage-run${activeRun.status === "running" ? " is-running" : ""}`}
+              >
+                <div className="automation-stage-run-head">
+                  <div className="automation-card-title-row">
+                    <StatusBadge
+                      pulse={activeRun.status === "running"}
+                      tone={statusTone(activeRun.status)}
+                    >
+                      {statusText(activeRun.status)}
+                    </StatusBadge>
+                    {activeRun.unread ? (
+                      <StatusBadge showBeacon={false} tone="ember">
+                        {zh ? "未读" : "New"}
+                      </StatusBadge>
                     ) : null}
+                    <strong className="automation-run-time">
+                      #{runNumberById.get(activeRun.id)} · {time(activeRun.startedAt)}
+                    </strong>
+                    <small className="automation-run-duration">
+                      {activeRun.result.executor ? `${activeRun.result.executor} · ` : ""}
+                      {activeRun.status === "running"
+                        ? (zh ? "已运行 " : "Elapsed ") + formatElapsed(activeRun.startedAt, null, nowMs)
+                        : formatElapsed(activeRun.startedAt, activeRun.finishedAt, nowMs)}
+                    </small>
                   </div>
 
-                  <AutomationTraceBlock
-                    locale={locale}
-                    running={isRunActive}
-                    trace={run.result.trace}
-                  />
+                  <div className="automation-actions">
+                    {activeRun.unread ? (
+                      <ForgeButton
+                        size="xs"
+                        disabled={busy}
+                        onClick={() => void submit({ op: "read", id: item.id, runId: activeRun.id })}
+                      >
+                        {zh ? "标为已读" : "Mark read"}
+                      </ForgeButton>
+                    ) : null}
+                    {activeRun.status === "running" ? (
+                      <ForgeButton
+                        size="sm"
+                        variant="danger"
+                        disabled={busy}
+                        onClick={() => void submit({ op: "cancel", id: item.id })}
+                      >
+                        {zh ? "停止运行" : "Stop run"}
+                      </ForgeButton>
+                    ) : (
+                      <>
+                        {activeRun.result.summary ? (
+                          <ForgeButton
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => void handleCopyReport(activeRun)}
+                          >
+                            {copiedRunId === activeRun.id
+                              ? zh
+                                ? "已复制"
+                                : "Copied"
+                              : zh
+                                ? "复制报告"
+                                : "Copy report"}
+                          </ForgeButton>
+                        ) : null}
+                        {(activeRun.status === "failed" || activeRun.status === "cancelled") && !running ? (
+                          <ForgeButton
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => void submit({ op: "run", id: item.id })}
+                          >
+                            {zh ? "重新运行" : "Retry"}
+                          </ForgeButton>
+                        ) : null}
+                        <ForgeButton
+                          size="sm"
+                          variant={activeRun.result.taskId ? "secondary" : "ember"}
+                          disabled={busy}
+                          onClick={() => void handleContinue(activeRun)}
+                        >
+                          {continuingRunId === activeRun.id
+                            ? zh
+                              ? "正在打开…"
+                              : "Opening…"
+                            : activeRun.result.taskId
+                              ? zh
+                                ? "打开完整对话"
+                                : "Open conversation"
+                              : zh
+                                ? "继续对话"
+                                : "Continue conversation"}
+                        </ForgeButton>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-                  {run.result.summary ? (
-                    <p className="automation-stage-summary">
-                      {run.status === "failed"
-                        ? userError(run.result.summary, locale)
-                        : run.result.summary}
-                    </p>
-                  ) : null}
+                <AutomationTraceBlock
+                  liveOutput={activeRun.result.liveOutput}
+                  locale={locale}
+                  running={activeRun.status === "running"}
+                  trace={activeRun.result.trace}
+                />
 
-                  {run.status === "failed" && run.result.mode === "execute" ? (
-                    <small>
-                      {zh
-                        ? "重试前请检查工作区是否已有变更。"
-                        : "Check for workspace changes before retrying."}
-                    </small>
-                  ) : null}
+                {activeRun.result.summary ? (
+                  <div className="automation-stage-markdown">
+                    <MarkdownMessage
+                      content={
+                        activeRun.status === "failed"
+                          ? userError(activeRun.result.summary, locale)
+                          : activeRun.status === "cancelled"
+                            ? zh
+                              ? "已手动停止本次执行。"
+                              : "Run stopped by user."
+                            : activeRun.result.summary
+                      }
+                      locale={locale}
+                    />
+                  </div>
+                ) : null}
 
-                  {run.result.findings.length > 0 ? (
-                    <div className="automation-stage-findings">
-                      {run.result.findings.map((finding) => {
-                        const decide = (decision: "task" | "requirement" | "dismiss") =>
-                          void submit({
-                            op: "decide",
-                            id: item.id,
-                            runId: run.id,
-                            key: finding.key,
-                            decision,
-                            workflowFileId: template || undefined
-                          });
-                        const findingContinuing =
-                          continuingRunId === `${run.id}:${finding.key}`;
-                        return (
-                          <section className="automation-finding" key={finding.key}>
-                            <strong>{finding.title}</strong>
-                            <p>{finding.action}</p>
-                            <div className="automation-finding-actions">
-                              <div className="automation-actions">
-                                <ForgeButton
-                                  size="sm"
-                                  disabled={busy}
-                                  onClick={() => void handleContinue(run, finding.key)}
-                                >
-                                  {findingContinuing
+                {activeRun.status === "failed" && activeRun.result.errorDetail ? (
+                  <ForgeDetails className="automation-trace-details automation-error-details">
+                    <ForgeSummary className="automation-trace-summary">
+                      <StatusBeacon size="sm" tone="danger" />
+                      <span>{zh ? "查看错误详情" : "View error details"}</span>
+                    </ForgeSummary>
+                    <pre className="automation-trace-detail automation-error-pre">
+                      {activeRun.result.errorDetail}
+                    </pre>
+                  </ForgeDetails>
+                ) : null}
+
+                {activeRun.status === "failed" && activeRun.result.mode === "execute" ? (
+                  <small>
+                    {zh
+                      ? "重试前请检查工作区是否已有变更。"
+                      : "Check for workspace changes before retrying."}
+                  </small>
+                ) : null}
+
+                {activeRun.result.findings.length > 0 ? (
+                  <div className="automation-stage-findings">
+                    {activeRun.result.findings.map((finding) => {
+                      const decide = (decision: "task" | "requirement" | "dismiss") =>
+                        void submit({
+                          op: "decide",
+                          id: item.id,
+                          runId: activeRun.id,
+                          key: finding.key,
+                          decision,
+                          workflowFileId: template || undefined
+                        });
+                      const findingContinuing =
+                        continuingRunId === `${activeRun.id}:${finding.key}`;
+                      return (
+                        <section className="automation-finding" key={finding.key}>
+                          <strong>{finding.title}</strong>
+                          <div className="automation-finding-body">
+                            <MarkdownMessage content={finding.action} locale={locale} />
+                          </div>
+                          <div className="automation-finding-actions">
+                            <div className="automation-actions">
+                              <ForgeButton
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => void handleContinue(activeRun, finding.key)}
+                              >
+                                {findingContinuing
+                                  ? zh
+                                    ? "正在打开…"
+                                    : "Opening…"
+                                  : finding.targetId
                                     ? zh
-                                      ? "正在打开…"
-                                      : "Opening…"
-                                    : finding.targetId
+                                      ? "打开对话"
+                                      : "Open conversation"
+                                    : zh
+                                      ? "针对此项对话"
+                                      : "Discuss this"}
+                              </ForgeButton>
+
+                              {activeRun.result.mode === "review" ? (
+                                finding.decision ? (
+                                  <small>
+                                    {finding.decision === "task"
                                       ? zh
-                                        ? "打开对话"
-                                        : "Open conversation"
-                                      : zh
-                                        ? "针对此项对话"
-                                        : "Discuss this"}
-                                </ForgeButton>
-
-                                {run.result.mode === "review" ? (
-                                  finding.decision ? (
-                                    <small>
-                                      {finding.decision === "task"
+                                        ? "已创建任务"
+                                        : "Task created"
+                                      : finding.decision === "requirement"
                                         ? zh
-                                          ? "已创建任务"
-                                          : "Task created"
-                                        : finding.decision === "requirement"
-                                          ? zh
-                                            ? "已创建需求"
-                                            : "Requirement created"
-                                          : zh
-                                            ? "已忽略"
-                                            : "Dismissed"}
-                                    </small>
-                                  ) : (
-                                    <>
-                                      <ForgeButton
-                                        size="sm"
-                                        disabled={busy}
-                                        onClick={() => decide("task")}
-                                      >
-                                        {zh ? "创建任务" : "Create task"}
-                                      </ForgeButton>
-                                      <ForgeButton
-                                        size="sm"
-                                        disabled={busy}
-                                        onClick={() => decide("dismiss")}
-                                      >
-                                        {zh ? "忽略" : "Dismiss"}
-                                      </ForgeButton>
-                                    </>
-                                  )
-                                ) : null}
-                              </div>
-
-                              {run.result.mode === "review" &&
-                              !finding.decision &&
-                              templates.length > 0 ? (
-                                <div className="automation-finding-req">
-                                  <label>
-                                    {zh ? "工作流模板" : "Workflow template"}
-                                    <ForgeSelect
-                                      value={template}
-                                      onChange={(e) => setTemplate(e.target.value)}
+                                          ? "已创建需求"
+                                          : "Requirement created"
+                                        : zh
+                                          ? "已忽略"
+                                          : "Dismissed"}
+                                  </small>
+                                ) : (
+                                  <>
+                                    <ForgeButton
+                                      size="sm"
+                                      disabled={busy}
+                                      onClick={() => decide("task")}
                                     >
-                                      <option value="">
-                                        {zh ? "选择模板" : "Choose template"}
-                                      </option>
-                                      {templates.map((t) => (
-                                        <option key={t.id} value={t.id}>
-                                          {t.name}
-                                        </option>
-                                      ))}
-                                    </ForgeSelect>
-                                  </label>
-                                  <ForgeButton
-                                    size="sm"
-                                    disabled={busy || !template}
-                                    onClick={() => decide("requirement")}
-                                  >
-                                    {zh ? "创建需求" : "Create requirement"}
-                                  </ForgeButton>
-                                </div>
+                                      {zh ? "创建任务" : "Create task"}
+                                    </ForgeButton>
+                                    <ForgeButton
+                                      size="sm"
+                                      disabled={busy}
+                                      onClick={() => decide("dismiss")}
+                                    >
+                                      {zh ? "忽略" : "Dismiss"}
+                                    </ForgeButton>
+                                  </>
+                                )
                               ) : null}
                             </div>
-                          </section>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })}
-          </div>
+
+                            {activeRun.result.mode === "review" &&
+                            !finding.decision &&
+                            templates.length > 0 ? (
+                              <div className="automation-finding-req">
+                                <label>
+                                  {zh ? "工作流模板" : "Workflow template"}
+                                  <ForgeSelect
+                                    value={template}
+                                    onChange={(e) => setTemplate(e.target.value)}
+                                  >
+                                    <option value="">
+                                      {zh ? "选择模板" : "Choose template"}
+                                    </option>
+                                    {templates.map((t) => (
+                                      <option key={t.id} value={t.id}>
+                                        {t.name}
+                                      </option>
+                                    ))}
+                                  </ForgeSelect>
+                                </label>
+                                <ForgeButton
+                                  size="sm"
+                                  disabled={busy || !template}
+                                  onClick={() => decide("requirement")}
+                                >
+                                  {zh ? "创建需求" : "Create requirement"}
+                                </ForgeButton>
+                              </div>
+                            ) : null}
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </article>
+            ) : null}
+          </>
         )}
       </div>
 
-      {latestFinishedRun ? (
+      {followUpTargetRun ? (
         <div className="automation-stage-composer">
           <div className="codex-chat-composer-box automation-followup-box">
             <ForgeTextarea
-              aria-label={zh ? "针对本次巡检继续对话" : "Follow up on latest run"}
+              aria-label={zh ? "针对本次巡检继续对话" : "Follow up on selected run"}
               className="automation-followup-input"
               disabled={busy}
               onChange={(event) => setFollowUp(event.target.value)}
               onKeyDown={handleComposerKeyDown}
               placeholder={
                 zh
-                  ? `针对「${item.config.name}」最新一次结果继续追问或下达下一步指令…（Enter 发送）`
-                  : `Ask a follow-up or give next instructions for "${item.config.name}"… (Enter to send)`
+                  ? `针对 #${runNumberById.get(followUpTargetRun.id)}（${time(followUpTargetRun.startedAt)}）的结果继续追问或下达指令…（Enter 发送）`
+                  : `Follow up on run #${runNumberById.get(followUpTargetRun.id)} (${time(followUpTargetRun.startedAt)})… (Enter to send)`
               }
               rows={2}
               value={followUp}
             />
             <div className="automation-followup-bar">
               <small>
-                {latestFinishedRun.result.sessionId
+                {followUpTargetRun.result.sessionId
                   ? zh
                     ? "将带入本次完整报告、执行步骤与 CLI 会话上下文，转入多轮对话"
                     : "Opens a full conversation thread with the report, steps, and CLI session context"

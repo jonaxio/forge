@@ -318,4 +318,63 @@ describe("project automations", () => {
     const second = await (await post(path, { op: "continue", id, runId: run.id })).json();
     expect(second.taskId).toBe(first.taskId);
   });
+
+  it("supports cancelling a running automation, save+runNow, prose-wrapped JSON reports, and single-run read", async () => {
+    const repo = createSqliteAutomationRepository();
+    let callCount = 0;
+    const app = createApp({
+      enableCronScheduler: false,
+      automationRepository: repo,
+      localCliExecutor: async (input) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return await new Promise((_, reject) => {
+            input.signal?.addEventListener("abort", () => reject(new Error("Aborted")), { once: true });
+          });
+        }
+        if (callCount === 2) {
+          return {
+            stdout: "巡检完成，结果如下：\n```json\n" + JSON.stringify({
+              summary: "Parsed even with prose wrapper",
+              findings: [{ key: "f1", title: "Wrapped finding", action: "Details" }]
+            }) + "\n```\n以上。",
+            stderr: "", exitCode: 0, durationMs: 50, command: "codex", args: [], trace: [], sessionId: null
+          };
+        }
+        throw new Error("CLI exited with code 1: rate limit exceeded");
+      }
+    });
+    const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+    const project = await (await post("/api/projects", {
+      name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+    })).json();
+    const path = "/api/projects/" + project.id + "/automations";
+
+    // Save & runNow immediately starts run #1, then cancel aborts it cleanly
+    const { id } = await (await post(path, {
+      op: "save", runNow: true,
+      config: { ...config, mode: "report", notify: "always" }
+    })).json();
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(true));
+    expect((await post(path, { op: "cancel", id })).status).toBe(200);
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("cancelled"));
+    expect(repo.history(id)[0]?.unread).toBe(false);
+
+    // Run #2 parses JSON wrapped in prose
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id).find(r => r.status === "succeeded")).toBeTruthy());
+    const succeededRun = repo.history(id).find(r => r.status === "succeeded")!;
+    expect(succeededRun.result.summary).toBe("Parsed even with prose wrapper");
+
+    // Run #3 fails and records errorDetail
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id).find(r => r.status === "failed")).toBeTruthy());
+    const failedRun = repo.history(id).find(r => r.status === "failed")!;
+    expect(failedRun.result.errorDetail).toContain("rate limit exceeded");
+
+    // Mark only the succeeded run as read; failed run stays unread
+    expect(repo.unread(id)).toBe(2);
+    await post(path, { op: "read", id, runId: succeededRun.id });
+    expect(repo.unread(id)).toBe(1);
+  });
 });

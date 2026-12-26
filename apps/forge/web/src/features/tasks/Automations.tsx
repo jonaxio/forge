@@ -121,6 +121,7 @@ type Props = {
   onEntriesChange?: (entries: AutomationEntry[]) => void;
   externalOpen?: { id: string; nonce: number } | null;
   externalEdit?: { entry: AutomationEntry; nonce: number } | null;
+  externalDuplicate?: { entry: AutomationEntry; nonce: number } | null;
   externalListNonce?: number;
   onOpenStage?: (automationId: string) => void;
   onOpenConversation?: (task: Task) => Promise<void> | void;
@@ -135,6 +136,7 @@ export function Automations({
   onEntriesChange,
   externalOpen,
   externalEdit,
+  externalDuplicate,
   externalListNonce,
   onOpenStage,
   onOpenConversation
@@ -154,6 +156,7 @@ export function Automations({
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [closeAfterDraft, setCloseAfterDraft] = useState(false);
 
   const current = items.find((a) => a.id === selected);
   const unread = items.reduce((n, a) => n + a.unread, 0);
@@ -224,12 +227,28 @@ export function Automations({
 
   useEffect(() => {
     if (!externalEdit) return;
+    setCloseAfterDraft(true);
     startEdit(externalEdit.entry);
     setOpen(true);
   }, [externalEdit]);
 
   useEffect(() => {
+    if (!externalDuplicate) return;
+    setCloseAfterDraft(true);
+    reset();
+    select("");
+    const suffix = zh ? "（副本）" : " (copy)";
+    edit({
+      ...externalDuplicate.entry.config,
+      name: (externalDuplicate.entry.config.name + suffix).slice(0, 120),
+      schedule: normalizeAutomationSchedule(externalDuplicate.entry.config)
+    });
+    setOpen(true);
+  }, [externalDuplicate, zh]);
+
+  useEffect(() => {
     if (!externalListNonce) return;
+    setCloseAfterDraft(false);
     reset();
     select("");
     setOpen(true);
@@ -351,7 +370,17 @@ export function Automations({
     setError("");
     try {
       const result = await changeAutomation(project.id, command);
-      if (command.op === "save") select(result.id);
+      if (command.op === "save") {
+        select(result.id);
+        if ((closeAfterDraft || command.runNow) && onOpenStage) {
+          setCloseAfterDraft(false);
+          reset();
+          setOpen(false);
+          refresh((n) => n + 1);
+          onOpenStage(result.id);
+          return;
+        }
+      }
       if (command.op === "delete") select("");
       reset();
       refresh((n) => n + 1);
@@ -505,9 +534,41 @@ export function Automations({
                     </span>
                   )}
                   <div className="forge-dialog__footer-actions">
-                    <ForgeButton disabled={busy} onClick={reset}>
+                    <ForgeButton
+                      disabled={busy}
+                      onClick={() => {
+                        reset();
+                        if (closeAfterDraft) {
+                          setCloseAfterDraft(false);
+                          setOpen(false);
+                        }
+                      }}
+                    >
                       {copy.cancel}
                     </ForgeButton>
+                    {!selected && onOpenStage ? (
+                      <ForgeButton
+                        disabled={busy || !save}
+                        onClick={() => {
+                          if (!draft || !save || busy) return;
+                          void submit({
+                            op: "save",
+                            runNow: true,
+                            config: {
+                              ...draft,
+                              schedule: draftSchedule,
+                              intervalMinutes: automationScheduleIntervalMinutes(draftSchedule)
+                            },
+                            authorize:
+                              draft.mode === "execute"
+                                ? project.workspacePath ?? undefined
+                                : undefined
+                          });
+                        }}
+                      >
+                        {zh ? "保存并立即运行" : "Save & run now"}
+                      </ForgeButton>
+                    ) : null}
                     <ForgeButton
                       variant="ember"
                       type="submit"
@@ -1046,14 +1107,25 @@ export function Automations({
                   </div>
 
                   <div className="automation-actions">
-                    <ForgeButton
-                      size="sm"
-                      variant="ember"
-                      disabled={busy || running}
-                      onClick={() => submit({ op: "run", id: selected })}
-                    >
-                      {running ? copy.running : zh ? "立即执行" : "Run now"}
-                    </ForgeButton>
+                    {running ? (
+                      <ForgeButton
+                        size="sm"
+                        variant="danger"
+                        disabled={busy}
+                        onClick={() => submit({ op: "cancel", id: selected })}
+                      >
+                        {zh ? "停止运行" : "Stop run"}
+                      </ForgeButton>
+                    ) : (
+                      <ForgeButton
+                        size="sm"
+                        variant="ember"
+                        disabled={busy}
+                        onClick={() => submit({ op: "run", id: selected })}
+                      >
+                        {zh ? "立即执行" : "Run now"}
+                      </ForgeButton>
+                    )}
                     <ForgeButton
                       size="sm"
                       disabled={busy}
@@ -1155,7 +1227,9 @@ export function Automations({
                                 ? "info"
                                 : run.status === "failed"
                                   ? "danger"
-                                  : "success"
+                                  : run.status === "cancelled"
+                                    ? "neutral"
+                                    : "success"
                             }
                           >
                             {run.status === "running"
@@ -1164,9 +1238,13 @@ export function Automations({
                                 ? zh
                                   ? "失败"
                                   : "Failed"
-                                : zh
-                                  ? "成功"
-                                  : "Succeeded"}
+                                : run.status === "cancelled"
+                                  ? zh
+                                    ? "已停止"
+                                    : "Stopped"
+                                  : zh
+                                    ? "成功"
+                                    : "Succeeded"}
                           </StatusBadge>
                           {run.unread ? (
                             <StatusBadge showBeacon={false} tone="ember">
