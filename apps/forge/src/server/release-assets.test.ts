@@ -31,4 +31,17 @@ describe("resolveReleaseAssetsRoot", () => {
     });
     expect((await stat(releaseRoot)).isDirectory()).toBe(true);
   });
+
+  it("uses ~/.forge/releases instead of writing inside global node_modules", async () => {
+    const home = await mkdtemp(join(tmpdir(), "forge-release-home-"));
+    temporaryDirectories.push(home);
+
+    const resolved = resolveReleaseAssetsRoot({
+      currentDirectory: "/usr/local/lib/node_modules/@jonaxliang/forge/dist",
+      home
+    });
+
+    expect(resolved).toBe(join(home, ".forge", "releases"));
+    expect((await stat(resolved)).isDirectory()).toBe(true);
+  });
 });

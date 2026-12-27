@@ -76,6 +76,25 @@ pnpm install
 3. 在**任务模式**发起日常任务，或在**工作流模式**创建一个目标体验完整拆解与验收。
 
 <details>
+<summary><strong>全局 CLI 安装（<code>npm install -g</code>）</strong></summary>
+
+将 `forge` 与 `forgecli` 安装到全局 npm `bin` 目录（状态与 SQLite 默认保存在 `~/.forge/`，后续升级不会丢失数据）：
+
+```bash
+pnpm install:global            # 构建、打包 release/*.tgz 并自动执行 npm install -g
+# 也可直接安装打包产物（若开启了 npm strict-allow-scripts，请附加 --allow-scripts=better-sqlite3）：
+# npm install -g ./release/jonaxliang-forge-0.1.0.tgz
+
+forge doctor                   # 检查 Node、SQLite 路径、Web 静态资源与本机 Agent CLI
+forge --daemon                 # 后台启动 Forge（默认 http://127.0.0.1:8666）
+forge status                   # 查看运行状态与 PID
+forge logs                     # 查看最近日志
+forge stop                     # 空闲时安全停止服务
+```
+
+</details>
+
+<details>
 <summary><strong>常用 <code>./forge.sh</code> 命令与多实例管理</strong></summary>
 
 ```bash
@@ -229,7 +248,7 @@ flowchart LR
 | `PORT` | API 与内置 Web 控制台端口 | `8666` |
 | `FORGE_HOST` | 服务监听地址（默认仅本机回环） | `127.0.0.1` |
 | `FORGE_AUTH_TOKEN` | 访问令牌（非回环监听时强制校验） | `~/.forge/auth-token` |
-| `FORGE_SQLITE_PATH` | SQLite 数据库文件路径 | `apps/forge/.forge/forge.sqlite` |
+| `FORGE_SQLITE_PATH` | SQLite 数据库文件路径 | `~/.forge/forge.sqlite`（全局/发布包）或 `apps/forge/.forge/forge.sqlite`（源码） |
 | `FORGE_WORKFLOWS_ROOT` | 全局 `.wf` 工作流模板目录 | `~/.forge/workflows` |
 | `FORGE_WEB_ASSETS_ROOT` | 自定义已构建 Web 静态资源目录 | 应用内置静态资源 |
 

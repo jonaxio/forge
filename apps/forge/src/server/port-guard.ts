@@ -57,7 +57,9 @@ export function isForgeServerProcess(occupant: PortOccupant): boolean {
     combined.includes("node") &&
     (combined.includes("apps/forge/dist/index.js") ||
       combined.includes("apps/forge/src/index.ts") ||
-      combined.includes("dist/index.js"))
+      combined.includes("dist/index.js") ||
+      combined.includes("dist/cli.js") ||
+      /(?:^|[\s/\\])bin[\\/]forge(?:\s|$)/.test(combined))
   );
 }
 

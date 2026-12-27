@@ -76,6 +76,25 @@ Open **[http://localhost:8666](http://localhost:8666)** — both the React Web c
 3. Start a thread in **Task Mode** or draft a goal in **Workflow Mode**.
 
 <details>
+<summary><strong>Global CLI install (<code>npm install -g</code>)</strong></summary>
+
+Pack and install `forge` + `forgecli` into your global npm prefix (persistent SQLite data lives under `~/.forge/`, surviving upgrades):
+
+```bash
+pnpm install:global            # builds, packs release/*.tgz, and runs npm install -g
+# Or install a release tarball directly (if npm strict-allow-scripts is enabled, add --allow-scripts=better-sqlite3):
+# npm install -g ./release/jonaxliang-forge-0.1.0.tgz
+
+forge doctor                   # inspect Node, SQLite path, Web assets & local Agent CLIs
+forge --daemon                 # start Forge in background on http://127.0.0.1:8666
+forge status                   # check health and PID
+forge logs                     # view recent logs
+forge stop                     # safely stop when no tasks/workflows are running
+```
+
+</details>
+
+<details>
 <summary><strong>Everyday <code>./forge.sh</code> commands &amp; instance management</strong></summary>
 
 ```bash
@@ -229,7 +248,7 @@ Deep dives: [ARCHITECTURE.md](./ARCHITECTURE.md) · [Docs Index](./docs/README.m
 | `PORT` | API and bundled Web server port | `8666` |
 | `FORGE_HOST` | Listen address (loopback by default) | `127.0.0.1` |
 | `FORGE_AUTH_TOKEN` | Auth token (required for non-loopback) | `~/.forge/auth-token` |
-| `FORGE_SQLITE_PATH` | Path to SQLite database file | `apps/forge/.forge/forge.sqlite` |
+| `FORGE_SQLITE_PATH` | Path to SQLite database file | `~/.forge/forge.sqlite` (global/release) or `apps/forge/.forge/forge.sqlite` (source) |
 | `FORGE_WORKFLOWS_ROOT` | Global `.wf` templates directory | `~/.forge/workflows` |
 | `FORGE_WEB_ASSETS_ROOT` | Override built Web assets directory | bundled app assets |
 

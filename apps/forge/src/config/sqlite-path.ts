@@ -8,6 +8,10 @@ type ResolveForgeSqlitePathInput = {
   home?: string;
 };
 
+export function isInstalledInNodeModules(directory: string) {
+  return /(?:^|[\\/])node_modules(?:[\\/]|$)/.test(directory);
+}
+
 export function resolveForgeSqlitePath({
   configuredPath,
   currentDirectory,
@@ -19,5 +23,8 @@ export function resolveForgeSqlitePath({
 
   const shared = join(home, ".forge/workspace.sqlite");
   if (lstatSync(shared, { throwIfNoEntry: false })) return realpathSync(shared);
+  if (isInstalledInNodeModules(currentDirectory)) {
+    return join(home, ".forge", "forge.sqlite");
+  }
   return join(currentDirectory, "..", ".forge", "forge.sqlite");
 }

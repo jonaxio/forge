@@ -4,6 +4,32 @@ This guide covers multi-instance lifecycle management with `./forge.sh`, shared 
 
 For installation and an overview of Forge, see the [README](../README.md).
 
+## Global CLI installation (`npm install -g`)
+
+To install `forge` and `forgecli` globally into your npm prefix (similar to global agent CLIs such as `dsh` or `codex`):
+
+```sh
+pnpm install:global            # builds, packs release/*.tgz, and installs globally via npm
+pnpm pack:npm                  # builds and writes release/jonaxliang-forge-<version>.tgz only
+```
+
+If you install the `.tgz` manually on npm 11 with `strict-allow-scripts=true` in `~/.npmrc`, pass `--allow-scripts=better-sqlite3`:
+
+```sh
+npm install -g ./release/jonaxliang-forge-0.1.0.tgz --allow-scripts=better-sqlite3
+```
+
+When running from a global `node_modules` installation, Forge automatically uses `~/.forge/workspace.sqlite` (if shared mode is configured) or `~/.forge/forge.sqlite` so global `npm install -g` upgrades never overwrite user data:
+
+```sh
+forge                          # run in foreground on http://127.0.0.1:8666
+forge start --daemon --port 8666
+forge status --port 8666
+forge logs --port 8666 --lines 100
+forge stop --port 8666         # refuses to interrupt active running Tasks or Workflow Runs
+forge doctor
+```
+
 ## Managing Forge instances
 
 Run `./forge.sh` with no arguments for the interactive menu. Enter an instance number to manage it, or type `r1` to restart the first instance directly. If a restart, upgrade, or rollback fails, the menu prints the cause and refreshed service status above the prompt.

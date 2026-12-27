@@ -44,10 +44,14 @@ jobs:
           mkdir -p dist-release
           tar -czf "dist-release/forge-${VERSION}-${PLATFORM}.tar.gz" -C release "forge-${PLATFORM}"
           tar -czf "dist-release/forgecli-${VERSION}-${PLATFORM}.tar.gz" -C release "forgecli-${PLATFORM}"
+          if [ "$PLATFORM" = "linux-x64" ]; then
+            node scripts/pack-npm.mjs --skip-build
+            cp release/*.tgz dist-release/
+          fi
           (
             cd dist-release
             if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum *.tar.gz > "SHA256SUMS-${PLATFORM}.txt"
+              sha256sum *.tar.gz *.tgz 2>/dev/null > "SHA256SUMS-${PLATFORM}.txt" || sha256sum *.tar.gz > "SHA256SUMS-${PLATFORM}.txt"
             else
               shasum -a 256 *.tar.gz > "SHA256SUMS-${PLATFORM}.txt"
             fi

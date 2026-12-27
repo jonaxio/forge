@@ -34,6 +34,13 @@ describe("port-guard", () => {
     ).toBe(true);
     expect(
       isForgeServerProcess({
+        args: "node /home/user/.local/npm-global/bin/forge start",
+        command: "node",
+        pid: 102
+      })
+    ).toBe(true);
+    expect(
+      isForgeServerProcess({
         args: "python3 -m http.server 8666",
         command: "python3",
         pid: 101

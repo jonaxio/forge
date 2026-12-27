@@ -49,7 +49,8 @@ async function pruneDeployDirectory(appDirectory) {
     [
       ".forge",
       ".turbo",
-      "scripts",
+      "scripts/bundle-web-assets.mjs",
+      "scripts/efficiency.mjs",
       "src",
       "tests",
       "tsconfig.json",

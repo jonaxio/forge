@@ -45,4 +45,18 @@ describe("resolveForgeSqlitePath", () => {
       })
     ).toBe(expectedPath);
   });
+
+  it("stores sqlite under ~/.forge when running from a global node_modules install", () => {
+    const home = mkdtempSync(join(tmpdir(), "forge-global-home-"));
+    try {
+      expect(
+        resolveForgeSqlitePath({
+          currentDirectory: "/home/user/.local/npm-global/lib/node_modules/@jonaxliang/forge/dist",
+          home
+        })
+      ).toBe(join(home, ".forge", "forge.sqlite"));
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });

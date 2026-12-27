@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { cliPresetSpecs, discoverLocalCliPresets } from "./connectors.js";
@@ -193,5 +194,14 @@ if (isDirectRun()) {
 }
 
 function isDirectRun() {
-  return process.argv[1] === fileURLToPath(import.meta.url);
+  if (!process.argv[1]) {
+    return false;
+  }
+
+  const modulePath = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(modulePath);
+  } catch {
+    return process.argv[1] === modulePath;
+  }
 }

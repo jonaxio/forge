@@ -1,5 +1,6 @@
 {
   "name": "forge",
+  "version": "0.1.0",
   "description": "Self-hosted AI work orchestration control plane for Claude Code, Codex CLI & 10+ coding agents — give Forge a goal and come back to review verified results.",
   "private": true,
   "license": "Apache-2.0",
@@ -38,7 +39,9 @@
     "dev": "turbo dev",
     "build": "turbo build",
     "build:forgecli": "pnpm --filter @forge/forgecli... build",
+    "install:global": "node scripts/pack-npm.mjs --install",
     "lint": "node --test eslint.config.test.js && turbo lint",
+    "pack:npm": "node scripts/pack-npm.mjs",
     "release": "node scripts/release-packages.mjs",
     "test": "node --test scripts/*.test.mjs && turbo test",
     "typecheck": "turbo typecheck"
