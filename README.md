@@ -35,31 +35,76 @@
 
 ## Why Forge?
 
-Running coding agents in scattered terminal tabs works for one-off prompts, but breaks down as soon as you manage multi-step requirements, parallel tasks, verification loops, quota limits, and code reviews.
+Scattered terminal tabs work for one-off prompts, but break down as soon as you manage multi-step goals, parallel agents, verification loops, quota limits, and code reviews. **Forge** runs above your existing CLIs and model APIs as a **single-port, self-hosted control plane**:
 
-**Forge** sits above your existing coding CLIs and model APIs as a **single-port, self-hosted control plane**:
+- **Two Modes, One Workspace** — Use **Task Mode** for fast day-to-day threads (up to 4 image attachments, read-only exploration, mid-thread agent switching) or **Workflow Mode** for structured multi-step delivery with optional **Auto-Loop**.
+- **Bounded Self-Repair, Not Runaway Loops** — Feed failed verification commands back to the agent within explicit retry limits and budgets, while keeping execution completion strictly separate from human acceptance.
+- **Git Worktree Isolation & Safe 3-Way Merge** — Develop in isolated Git worktrees without touching your working tree, inspect diffs, merge cleanly against the starting snapshot, and optionally open GitHub PRs.
+- **Declarative `.wf` Workflows & Auto-Discovered Skills** — Version sequential or parallel (`∥`) DAG pipelines in Git with 6 built-in templates, review gates, and automatic Skill discovery (`.forge/skills`, `.agents/skills`, `.claude/skills`).
+- **Every Agent You Already Use, Plus Quotas & Recovery** — Orchestrate **10+ local CLIs** and **10 Model API providers** with live CLI quota bars, scheduled automations, cost/quality analytics, and crash-safe resumption from SQLite.
 
-- **Goal → Plan → Verified Deliverable** — Describe a short Requirement, review the editable Decomposition Result, execute Tasks across agents, and accept final Artifacts backed by test and check evidence.
-- **Bounded Self-Repair, Not Runaway Loops** — Feed failed verification commands and unmet Exit Criteria back to the agent within explicit retry limits and budgets. Execution completion and human acceptance stay strictly separate.
-- **Git Worktree Isolation & Safe 3-Way Merge** — Run tasks in isolated Git worktrees without touching your working tree. Inspect diffs, merge cleanly against the task's starting snapshot, surface conflicts safely, and optionally open GitHub PRs on acceptance.
-- **Bring Every Agent You Already Use** — Orchestrate **10+ local Agent CLIs** (Claude Code, Codex CLI, Antigravity CLI, Gemini CLI, OpenCode, Cursor Agent, and more) alongside **10 Model API providers** from one workspace — with live CLI plan quota bars, session resumption, and multimodal image attachments.
+```mermaid
+flowchart LR
+  classDef goal fill:#fff7ed,stroke:#ff7b29,stroke-width:2px,color:#7c2d12
+  classDef step fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+  classDef check fill:#fefce8,stroke:#ca8a04,stroke-width:1.5px,color:#713f12
+  classDef gate fill:#f0fdf4,stroke:#16a34a,stroke-width:2px,color:#14532d
 
-## Key Capabilities
+  G["1. Goal"]:::goal --> P["2. Plan or .wf DAG"]:::step
+  P --> E["3. Isolated Worktree Run"]:::step
+  E --> V{"4. Checks Pass?"}:::check
+  V -->|"Retry within budget"| E
+  V -->|"Verified evidence"| A["5. Human Review & Merge / PR"]:::gate
+```
 
-### 1. Two Modes, One Workspace
-- **Task Mode** — Fast, thread-based execution for day-to-day engineering: attach up to 4 images per message, inspect codebases in read-only mode, track prioritized checklists across turns, switch agents mid-thread, and apply verified worktree patches in one click.
-- **Workflow Mode** — Structured delivery for larger goals (`Requirement → Decomposition Result → Tasks → Workflow Runs → Node Runs → Artifacts`). Start with **Smart workflow** planning or pin a reusable **Predefined workflow** template, and opt into **Auto-Loop** when you want unattended end-to-end execution.
+## Quick Start
 
-<p align="center">
-  <img src="./docs/assets/forge-control-room-en.webp" alt="Forge Workflow Mode overview showing Requirements and Linked Tasks" width="100%" />
-</p>
+**Prerequisites:** Node.js 22+ · pnpm 9+ · Git (`lsof` on macOS/Linux for `./forge.sh`)
 
-### 2. Declarative `.wf` DAG Workflows
-Define multi-step pipelines with sequential or parallel (`∥`) branches, Skill bindings, Agent roles, typed Artifacts, Exit Criteria, retry instructions, and model or human review gates. Forge ships with **6 built-in system templates** covering software changes, bug fixes, research & writing, creative writing, option comparisons, and release notes — plus a visual DAG previewer.
+```bash
+git clone https://github.com/jonaxliang/forge.git
+cd forge
+pnpm install
+./forge.sh doctor
+./forge.sh start
+```
 
-<p align="center">
-  <img src="./docs/assets/forge-workflows-en.webp" alt="Forge visual DAG Workflow Preview for the Software Change template" width="100%" />
-</p>
+Open **[http://localhost:8666](http://localhost:8666)** — both the React Web console and Hono API share one port (health check: `/api/health`).
+
+1. Open **Settings → Model settings** to enable an installed Local Agent CLI or add a Model API key.
+2. Create a **Project** (bind an existing Git repo or let Forge create a workspace under `~/.forge/workspaces/`).
+3. Start a thread in **Task Mode** or draft a goal in **Workflow Mode**.
+
+<details>
+<summary><strong>Everyday <code>./forge.sh</code> commands &amp; instance management</strong></summary>
+
+```bash
+./forge.sh                     # interactive instance manager menu
+./forge.sh status              # inspect all configured instances
+./forge.sh start main --watch  # run in foreground watch mode
+./forge.sh restart main        # rebuild and restart local checkout
+./forge.sh logs main           # tail recent server logs
+./forge.sh stop main           # safely stop when idle
+```
+
+For multi-instance setup (`main` + managed `launchd`/`systemd` `dev` instance), shared SQLite migration, diagnostic logs, and `forgecli`, see the **[Operations Guide](./docs/operations.md)** (Chinese).
+
+</details>
+
+## Visual Tour & `.wf` Workflows
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/forge-control-room-en.webp" alt="Forge Workflow Mode overview showing Requirements and Linked Tasks" width="100%" />
+      <p align="center"><sub><strong>Workflow Mode</strong> — Turn goals into editable plans, parallel tasks, and verifiable deliverables.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/forge-workflows-en.webp" alt="Forge visual DAG Workflow Preview for the Software Change template" width="100%" />
+      <p align="center"><sub><strong>Declarative <code>.wf</code> DAGs</strong> — 6 built-in templates with visual DAG preview, Skills, and review gates.</sub></p>
+    </td>
+  </tr>
+</table>
 
 <details>
 <summary><strong>See an example <code>.wf</code> workflow definition</strong></summary>
@@ -74,12 +119,10 @@ skills:
   - { id: planning, ref: "skill:implementation-planning" }
   - { id: coding, ref: "skill:code-change" }
   - { id: verification, ref: "skill:verification" }
-  - { id: review, ref: "skill:code-review" }
 artifacts:
   - { id: plan, type: markdown, path: plan.md }
   - { id: patch, type: patch, path: diff.patch }
   - { id: verification, type: report, path: verification.md }
-  - { id: review, type: markdown, path: review.md }
 nodes:
   - id: plan
     type: implementation-plan
@@ -117,84 +160,55 @@ nodes:
 
 </details>
 
-### 3. Skills, Automations, Routing & Observability
-- **Auto-Discovered Skills Library** — Import Skills from URLs or ZIP archives, or automatically discover workspace Skills from `.forge/skills`, `.agents/skills`, and `.claude/skills` with `Workspace > Project > Global` precedence.
-- **Scheduled Automations** — Schedule recurring project goals at fixed intervals with overlap protection, missed-run coalescing, read-only proposal mode by default, and optional Feishu alerts.
-- **Smart Routing & Cost/Quality Analytics** — Track first-pass verification rates and reported tokens per verified run (including repair attempts) to choose the smallest capable model or team.
-- **Live Local CLI Quotas** — Monitor remaining Codex CLI and Antigravity CLI plan quota windows right in the Task Mode sidebar so you never hit a rate limit blindly.
-- **Resume Safely After Interruptions** — Resume failed sequential tasks from the failed step without replaying completed steps, and continue active Auto-Loops after server restarts from persisted SQLite state.
-
 ## Supported Agents & Providers
 
 | Local Agent CLIs (10 presets + Custom) | Model API Providers (10 built-in) |
 | --- | --- |
-| **Claude Code** (`claude`) — streaming + session resume | **OpenAI** |
-| **Codex CLI** (`codex`) — streaming + session resume + quota | **Anthropic** |
-| **Antigravity CLI** (`agy`) — streaming + session resume + quota | **Google Gemini** |
-| **Gemini CLI** (`gemini`) | **DeepSeek** |
-| **OpenCode** (`opencode`) | **Mistral** |
-| **Cursor Agent** (`cursor`) | **Groq** |
-| **DeepSeek Harness** (`dsh`) — streaming + session resume | **OpenRouter** |
-| **Pi Coding Agent** (`pi`) | **Ollama** (local) |
-| **TRAE CLI** (`traecli`) | **LM Studio** (local) |
-| **GitHub Copilot CLI** (`copilot`) + **Custom CLI** | **OpenAI-compatible** endpoints |
-
-## Quick Start
-
-### Prerequisites
-- **Node.js 22+**
-- **pnpm 9+**
-- **Git** (and `lsof` on macOS/Linux for `./forge.sh`)
-
-### Run locally in 60 seconds
-
-```bash
-git clone https://github.com/jonaxliang/forge.git
-cd forge
-pnpm install
-./forge.sh doctor
-./forge.sh start
-```
-
-Open **[http://localhost:8666](http://localhost:8666)** — both the React Web console and Hono API run on the same port (health check: `http://localhost:8666/api/health`).
-
-Next:
-1. Open **Settings → Model settings** to connect an installed Local Agent CLI or add a Model API key.
-2. Create a Project (bind an existing Git repo or let Forge create a default folder under `~/.forge/workspaces/`).
-3. Start a thread in **Task Mode** or draft a **Requirement** in **Workflow Mode**.
-
-### Everyday `./forge.sh` commands
-
-```bash
-./forge.sh                  # interactive instance manager menu
-./forge.sh status           # inspect all configured instances
-./forge.sh start main --watch  # run in foreground watch mode
-./forge.sh restart main     # rebuild and restart local checkout
-./forge.sh logs main        # tail recent server logs
-./forge.sh stop main        # safely stop when idle
-```
-
-For multi-instance setup (`main` + managed `launchd`/`systemd` `dev` instance), shared SQLite workspace migration, diagnostic log exports, and `forgecli` usage, read the **[Operations & Instance Management Guide](./docs/operations.md)** (Chinese).
+| **Claude Code** (`claude`) — streaming + session resume | **OpenAI** · **Anthropic** · **Google Gemini** |
+| **Codex CLI** (`codex`) — streaming + session resume + quota | **DeepSeek** · **Mistral** · **Groq** |
+| **Antigravity CLI** (`agy`) — streaming + session resume + quota | **OpenRouter** |
+| **DeepSeek Harness** (`dsh`) — streaming + session resume | **Ollama** (local) · **LM Studio** (local) |
+| **Gemini CLI** · **OpenCode** · **Cursor Agent** · **Pi** · **TRAE CLI** · **GitHub Copilot CLI** + **Custom CLI** | **OpenAI-compatible** endpoints |
 
 ## Architecture
 
-Forge bundles the React frontend and Hono HTTP/SSE server into a single self-hosted origin backed by local SQLite.
+Forge bundles the React Web console and Hono HTTP/SSE server into a single self-hosted origin backed by local SQLite.
 
 ```mermaid
 flowchart LR
-  Web["React Web Console"] --> UI["@forge/ui"]
-  Web --> SDK["@forge/sdk"]
-  SDK -->|HTTP| Routes["Hono Routes"]
-  Routes --> Orchestration["Orchestration Engine"]
-  Orchestration --> Core["@forge/core (.wf & DAG)"]
-  Orchestration --> DB["@forge/db (Drizzle)"]
-  DB --> SQLite[(SQLite)]
-  Orchestration --> Execution["Execution Plane"]
-  Execution --> CLI["Local Agent CLIs"]
-  Execution --> API["Model APIs"]
-  Orchestration --> Realtime["Event Stream"]
-  Realtime -->|SSE| Web
+  classDef ui fill:#fff7ed,stroke:#ff7b29,stroke-width:2px,color:#7c2d12
+  classDef engine fill:#eff6ff,stroke:#3b82f6,stroke-width:2px,color:#1e3a8a
+  classDef exec fill:#f0fdf4,stroke:#16a34a,stroke-width:2px,color:#14532d
+  classDef store fill:#f8fafc,stroke:#475569,stroke-width:2px,color:#0f172a
+
+  subgraph Client["Web Console (:8666)"]
+    Web["React UI · Task & Workflow Modes"]:::ui
+  end
+
+  subgraph ControlPlane["Forge Control Plane (Hono)"]
+    API["HTTP API & SSE Stream"]:::engine
+    Orch["DAG Runner & Bounded Repair Loop"]:::engine
+    DB[("Local SQLite")]:::store
+  end
+
+  subgraph Execution["Execution Plane"]
+    WT["Git Worktrees & 3-Way Merge"]:::exec
+    CLI["10+ Local Agent CLIs"]:::exec
+    LLM["10 Model API Providers"]:::exec
+  end
+
+  Web <-->|"HTTP / SSE"| API
+  API --> Orch
+  Orch <--> DB
+  Orch --> WT
+  Orch --> CLI
+  Orch --> LLM
 ```
+
+Deep dives: [ARCHITECTURE.md](./ARCHITECTURE.md) · [Docs Index](./docs/README.md) · [Operations](./docs/operations.md) (Chinese) · [Efficiency Benchmark](./docs/efficiency.md) (Chinese) · [ADRs](./docs/adr/README.md) (Chinese)
+
+<details>
+<summary><strong>Repository layout</strong></summary>
 
 | Path | Responsibility |
 | --- | --- |
@@ -204,48 +218,36 @@ flowchart LR
 | `packages/db` | SQLite schema, migrations, and Drizzle repositories |
 | `packages/sdk` | Typed TypeScript API client |
 | `packages/ui` | Shared React design system components |
-| `skills` | Built-in Forge Skills (`forge-workflow`, `loop-development`) |
-| `examples` | Minimal sample workspaces (e.g. `dogfood-calculator`) for smoke-testing tasks |
-| `docs` | [Architecture](./ARCHITECTURE.md), [Operations](./docs/operations.md) (Chinese), [Efficiency Benchmark](./docs/efficiency.md) (Chinese), [ADRs](./docs/adr/README.md) (Chinese) |
+| `skills` / `examples` | Built-in Forge Skills and sample workspaces (`dogfood-calculator`) |
+
+</details>
 
 ## Configuration & Security
 
 | Environment Variable | Description | Default |
 | --- | --- | --- |
 | `PORT` | API and bundled Web server port | `8666` |
-| `FORGE_HOST` | Server listen address (loopback by default) | `127.0.0.1` |
-| `FORGE_AUTH_TOKEN` | Server auth token (required for non-loopback) | auto-generated in `~/.forge/auth-token` |
+| `FORGE_HOST` | Listen address (loopback by default) | `127.0.0.1` |
+| `FORGE_AUTH_TOKEN` | Auth token (required for non-loopback) | `~/.forge/auth-token` |
 | `FORGE_SQLITE_PATH` | Path to SQLite database file | `apps/forge/.forge/forge.sqlite` |
-| `FORGE_WORKFLOWS_ROOT` | Override global `.wf` workflow templates directory | `~/.forge/workflows` |
+| `FORGE_WORKFLOWS_ROOT` | Global `.wf` templates directory | `~/.forge/workflows` |
 | `FORGE_WEB_ASSETS_ROOT` | Override built Web assets directory | bundled app assets |
 
-> **Status & Security Boundary**: Forge is an actively evolving, single-user self-hosted platform backed by local SQLite (cloud artifact storage and alternative SQL backends are not implemented yet, and APIs/schemas may evolve). Always place TLS and access controls in front of non-loopback deployments and protect your SQLite file and host account. See [SECURITY.md](./SECURITY.md) for details and private vulnerability reporting.
+> **Security Boundary**: Forge is an actively evolving, single-user self-hosted platform backed by local SQLite. Always place TLS and access controls in front of non-loopback deployments and protect your SQLite file and host account. See [SECURITY.md](./SECURITY.md) for vulnerability reporting.
 
-## Development
+## Development & Contributing
 
 ```bash
 pnpm test          # unit & script tests
-pnpm typecheck     # TypeScript type checks across the monorepo
+pnpm typecheck     # TypeScript checks across the monorepo
 pnpm lint          # ESLint + module boundary rules
 pnpm build         # full Turborepo build
 ```
 
-Run end-to-end Playwright browser tests against a fresh build:
+See [CONTRIBUTING.md](./CONTRIBUTING.md) (including Playwright E2E setup) and [CHANGELOG.md](./CHANGELOG.md).
 
-```bash
-pnpm --filter @forge/forge exec playwright install chromium
-pnpm --filter @forge/forge... build
-pnpm --filter @forge/forge test:e2e
-```
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [CHANGELOG.md](./CHANGELOG.md) to get started with contributions.
-
-## Star & Community
-
-If Forge helps you spend less time babysitting agents and more time shipping verified work, please consider **starring the repository** — it helps other builders discover the project!
-
-Issues, workflow templates, Skill integrations, and pull requests are always welcome.
+If Forge helps you spend less time babysitting agents and more time shipping verified work, consider **starring the repository** — issues, `.wf` templates, Skills, and PRs are always welcome.
 
 ## License
 
-Forge is open-source software licensed under the [Apache License 2.0](./LICENSE).
+Licensed under the [Apache License 2.0](./LICENSE).
