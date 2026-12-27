@@ -24,7 +24,7 @@ export type AutomationSchedule =
     };
 
 export const MAX_AUTOMATION_INTERVAL_MINUTES = 525600;
-export const MIN_AUTOMATION_INTERVAL_MINUTES = 5;
+export const MIN_AUTOMATION_INTERVAL_MINUTES = 1;
 
 const weekdayOrder = [1, 2, 3, 4, 5, 6, 0] as const;
 

@@ -47,6 +47,7 @@ export type AutomationConfig = {
   modelConfigId: string | null;
   mode: "report" | "review" | "execute";
   notify: "changes" | "always" | "never";
+  timeoutMinutes?: number;
 };
 
 export type Automation = {

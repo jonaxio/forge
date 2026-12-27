@@ -21,7 +21,7 @@ async function setup(enableCronScheduler = false) {
       expect(input.permissionMode).toBe("default");
       expect(input.extraArgs).toContain("read-only");
       return {
-        stdout: prompts.length === 3 ? "invalid" : JSON.stringify({
+        stdout: prompts.length === 3 ? JSON.stringify({ error: "Access denied" }) : JSON.stringify({
           summary: "Report", findings: [{ key: "issue-1", title: "Fix", action: "Add tests", decision: "task" }]
         }),
         stderr: "", exitCode: 0, durationMs: 0, command: "", args: [], trace: [], sessionId: null
@@ -57,11 +57,14 @@ describe("project automations", () => {
     }
   });
 
-  it("requires explicit authorization for the exact workspace and blocks changes of directory", async () => {
+  it("requires initial workspace authorization, allows project-default CLI execute, keeps authorization across edits, and blocks directory drift", async () => {
     const { app, id, project, repo, prompts, send } = await setup();
-    const save = { op: "save", id, config: { ...config, mode: "execute", executorType: "local-cli", localCliPreset: "codex" } };
+    const save = { op: "save", id, config: { ...config, mode: "execute" } };
     expect((await send({ ...save, authorize: "/another" })).status).toBe(400);
+    // Project default is already a Local CLI (codex), so no explicit preset override is required.
     expect((await send({ ...save, authorize: project.workspacePath })).status).toBe(200);
+    // Subsequent edits to the same authorized workspace keep authorization without re-sending authorize.
+    expect((await send({ op: "save", id, config: { ...config, mode: "execute", goal: "Updated patrol goal" } })).status).toBe(200);
     const response = await app.request("/api/projects/" + project.id, {
       method: "PATCH", body: JSON.stringify({ workspacePath: null })
     });
@@ -101,7 +104,7 @@ describe("project automations", () => {
     expect(repo.history(id)[0]?.result.findings[0]?.targetId).toBeTruthy();
     await send({ op: "run", id });
     await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
-    expect(prompts[1]).toContain('["issue-1","task"]');
+    expect(prompts[1]).toContain('["issue-1","Fix","task"]');
     expect(repo.history(id)[0]).toMatchObject({ unread: false, result: { findings: [] } });
     await send({ op: "run", id });
     await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
@@ -123,14 +126,19 @@ describe("project automations", () => {
     expect(repo.due("9999")).toHaveLength(1);
   });
 
-  it("supports any read-only capable Local CLI and rejects presets without read-only support", async () => {
+  it("supports all Local CLI presets, grants auto-approve in execute mode, and respects custom timeoutMinutes", async () => {
     const repo = createSqliteAutomationRepository();
-    const calls: Array<{ presetId: string; permissionMode?: string; extraArgs?: string }> = [];
+    const calls: Array<{ presetId: string; permissionMode?: string; extraArgs?: string; timeoutMs?: number }> = [];
     const app = createApp({
       enableCronScheduler: false,
       automationRepository: repo,
       localCliExecutor: async input => {
-        calls.push({ presetId: input.presetId, permissionMode: input.permissionMode, extraArgs: input.extraArgs });
+        calls.push({
+          presetId: input.presetId,
+          permissionMode: input.permissionMode,
+          extraArgs: input.extraArgs,
+          timeoutMs: input.timeoutMs
+        });
         return {
           stdout: JSON.stringify({ summary: "OK", findings: [] }),
           stderr: "", exitCode: 0, durationMs: 0, command: "", args: [], trace: [], sessionId: null
@@ -143,31 +151,154 @@ describe("project automations", () => {
     })).json();
     const path = "/api/projects/" + project.id + "/automations";
 
-    const unsupported = await post(path, {
+    // Presets without readOnlyArgs (e.g. agy) are allowed instead of hard-blocked.
+    const agyRes = await post(path, {
       op: "save",
       config: { ...config, executorType: "local-cli", localCliPreset: "agy" }
     });
-    expect(unsupported.status).toBe(400);
-    expect(await unsupported.json()).toEqual({ error: "Choose a Local CLI with read-only support and a project workspace" });
+    expect(agyRes.status).toBe(200);
+    const { id: agyId } = await agyRes.json();
+    await post(path, { op: "run", id: agyId });
+    await vi.waitFor(() => expect(repo.history(agyId)[0]?.status).toBe("succeeded"));
+    expect(calls[0]).toEqual({ presetId: "agy", permissionMode: "default", extraArgs: undefined, timeoutMs: 1_800_000 });
 
     const created = await post(path, {
       op: "save",
-      config: { ...config, executorType: "local-cli", localCliPreset: "trae" }
+      config: { ...config, executorType: "local-cli", localCliPreset: "codex", timeoutMinutes: 45 }
     });
     expect(created.status).toBe(200);
     const { id } = await created.json();
     await post(path, { op: "run", id });
     await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
-    expect(calls[0]).toEqual({ presetId: "trae", permissionMode: "default", extraArgs: "--sandbox read-only" });
+    expect(calls[1]).toEqual({
+      presetId: "codex",
+      permissionMode: "default",
+      extraArgs: '--sandbox read-only -c approval_policy="never" -c web_search=live',
+      timeoutMs: 2_700_000
+    });
 
     const updated = await post(path, {
       op: "save", id, authorize: "/tmp",
-      config: { ...config, mode: "execute", executorType: "local-cli", localCliPreset: "trae" }
+      config: { ...config, mode: "execute", executorType: "local-cli", localCliPreset: "codex", timeoutMinutes: 45 }
     });
     expect(updated.status).toBe(200);
     await post(path, { op: "run", id });
-    await vi.waitFor(() => expect(calls).toHaveLength(2));
-    expect(calls[1]).toEqual({ presetId: "trae", permissionMode: "auto-approve", extraArgs: undefined });
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2]).toEqual({
+      presetId: "codex",
+      permissionMode: "auto-approve",
+      extraArgs: "-c web_search=live",
+      timeoutMs: 2_700_000
+    });
+
+    const claudeUpdated = await post(path, {
+      op: "save", id,
+      config: { ...config, mode: "execute", executorType: "local-cli", localCliPreset: "claude" }
+    });
+    expect(claudeUpdated.status).toBe(200);
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls[3]).toEqual({
+      presetId: "claude",
+      permissionMode: "auto-approve",
+      extraArgs: undefined,
+      timeoutMs: 1_800_000
+    });
+  });
+
+  it("accepts freeform Markdown output, surfaces regressed/updated findings on reused keys, and preserves future nextAt on re-enable", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse("2026-04-06T00:00:00.000Z"));
+      const repo = createSqliteAutomationRepository();
+      let step = 0;
+      const app = createApp({
+        enableCronScheduler: false,
+        automationRepository: repo,
+        localCliExecutor: async () => {
+          step += 1;
+          if (step === 1) {
+            return {
+              stdout: "## Patrol OK\nChecked 12 routes, fixed latency in trpg.go and verified tests.",
+              stderr: "", exitCode: 0, durationMs: 10, command: "codex", args: [], trace: [], sessionId: null
+            };
+          }
+          if (step === 2) {
+            return {
+              stdout: JSON.stringify({
+                summary: "Found slow save",
+                findings: [{ key: "catcrown.slow", title: "Slow save", action: "24 slow ops (max 828ms)" }]
+              }),
+              stderr: "", exitCode: 0, durationMs: 10, command: "codex", args: [], trace: [], sessionId: null
+            };
+          }
+          if (step === 3) {
+            // Identical finding should be suppressed
+            return {
+              stdout: JSON.stringify({
+                summary: "No change",
+                findings: [{ key: "catcrown.slow", title: "Slow save", action: "24 slow ops (max 828ms)" }]
+              }),
+              stderr: "", exitCode: 0, durationMs: 10, command: "codex", args: [], trace: [], sessionId: null
+            };
+          }
+          // Same key with new regression/details must resurface
+          return {
+            stdout: JSON.stringify({
+              summary: "Regressed",
+              findings: [{ key: "catcrown.slow", title: "Slow save regressed", action: "80 slow ops (max 2100ms)" }]
+            }),
+            stderr: "", exitCode: 0, durationMs: 10, command: "codex", args: [], trace: [], sessionId: null
+          };
+        }
+      });
+      const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+      const project = await (await post("/api/projects", {
+        name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+      })).json();
+      const path = "/api/projects/" + project.id + "/automations";
+      const { id } = await (await post(path, { op: "save", config })).json();
+
+      // Pause and resume 1 hour later preserves original nextAt (06:00 UTC) instead of pushing to 07:00 UTC
+      const [beforePause] = await (await app.request(path)).json();
+      expect(beforePause.nextAt).toBe("2026-04-06T06:00:00.000Z");
+      await post(path, { op: "enable", id, enabled: false });
+      vi.setSystemTime(Date.parse("2026-04-06T01:00:00.000Z"));
+      await post(path, { op: "enable", id, enabled: true });
+      const [afterResume] = await (await app.request(path)).json();
+      expect(afterResume.nextAt).toBe("2026-04-06T06:00:00.000Z");
+
+      // Step 1: freeform Markdown succeeds instead of failing
+      await post(path, { op: "run", id });
+      await vi.waitFor(() => expect(repo.history(id)).toHaveLength(1));
+      await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
+      expect(repo.history(id)[0]?.result.summary).toContain("Checked 12 routes");
+
+      // Step 2: initial finding recorded
+      vi.advanceTimersByTime(1000);
+      await post(path, { op: "run", id });
+      await vi.waitFor(() => expect(repo.history(id)).toHaveLength(2));
+      await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
+      expect(repo.history(id)[0]?.result.findings).toHaveLength(1);
+
+      // Step 3: identical finding suppressed
+      vi.advanceTimersByTime(1000);
+      await post(path, { op: "run", id });
+      await vi.waitFor(() => expect(repo.history(id)).toHaveLength(3));
+      await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
+      expect(repo.history(id)[0]?.result.findings).toEqual([]);
+
+      // Step 4: updated/regressed finding on the same stable key resurfaces
+      vi.advanceTimersByTime(1000);
+      await post(path, { op: "run", id });
+      await vi.waitFor(() => expect(repo.history(id)).toHaveLength(4));
+      await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
+      expect(repo.history(id)[0]?.result.findings).toHaveLength(1);
+      expect(repo.history(id)[0]?.result.findings[0]?.title).toBe("Slow save regressed");
+      expect(repo.history(id)[0]?.unread).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("supports daily and weekly schedules, preserves nextAt on non-schedule edits, and rejects invalid schedules", async () => {
@@ -231,7 +362,7 @@ describe("project automations", () => {
       expect(item.config.schedule.days).toEqual([3, 5]);
 
       for (const badSchedule of [
-        { kind: "interval", every: 2, unit: "minute" },
+        { kind: "interval", every: 0, unit: "minute" },
         { kind: "weekly", days: [], hour: 9, minute: 0 },
         { kind: "daily", hour: 25, minute: 0 },
         { kind: "daily", hour: 9, minute: 0, timeZone: "Mars/Olympus" }

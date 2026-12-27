@@ -148,6 +148,7 @@ export function Automations({
   const [items, setItems] = useState<AutomationEntry[]>([]);
   const [selected, select] = useState("");
   const [draft, edit] = useState<AutomationConfig | null>(null);
+  const [rawTimeout, setRawTimeout] = useState("");
   const [scheduleValid, setScheduleValid] = useState(true);
   const [authorized, authorize] = useState(false);
   const [template, setTemplate] = useState("");
@@ -245,6 +246,11 @@ export function Automations({
       name: (externalDuplicate.entry.config.name + suffix).slice(0, 120),
       schedule: normalizeAutomationSchedule(externalDuplicate.entry.config)
     });
+    setRawTimeout(
+      externalDuplicate.entry.config.timeoutMinutes
+        ? String(externalDuplicate.entry.config.timeoutMinutes)
+        : ""
+    );
     setOpen(true);
   }, [externalDuplicate, zh]);
 
@@ -285,8 +291,7 @@ export function Automations({
       models.filter(
         (m) =>
           (m.ready || m.id === selectedModel?.id) &&
-          (m.executorType === "model-api" ||
-            Boolean(getLocalCliPreset(m.localCliPreset)?.readOnlyArgs))
+          (m.executorType === "model-api" || Boolean(getLocalCliPreset(m.localCliPreset)))
       ),
     [models, selectedModel?.id]
   );
@@ -297,7 +302,7 @@ export function Automations({
         m &&
           m.executorType === "local-cli" &&
           m.ready &&
-          getLocalCliPreset(m.localCliPreset)?.readOnlyArgs
+          getLocalCliPreset(m.localCliPreset)
       );
     if (isEligibleReadyCli(projectDefaultModel)) return projectDefaultModel;
     return eligibleModels.find(isEligibleReadyCli);
@@ -305,6 +310,9 @@ export function Automations({
 
   const resolvedExecutorType =
     selectedModel?.executorType ?? project.defaultExecutorType;
+  const resolvedLocalCliPreset =
+    selectedModel?.localCliPreset ??
+    (selectedModel ? null : project.defaultLocalCliPreset);
   const cli = resolvedExecutorType === "local-cli";
 
   const draftSchedule = useMemo(
@@ -316,24 +324,40 @@ export function Automations({
   );
 
   const executeReady =
-    selectedModel?.executorType === "local-cli" && Boolean(project.workspacePath);
+    resolvedExecutorType === "local-cli" &&
+    Boolean(getLocalCliPreset(resolvedLocalCliPreset)) &&
+    Boolean(project.workspacePath);
+
+  const timeoutValidationError = useMemo(() => {
+    const trimmed = rawTimeout.trim();
+    if (!trimmed) return "";
+    const parsed = Number(trimmed);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 180) {
+      return zh ? "请输入 1–180 之间的整数分钟" : "Enter a whole number from 1 to 180";
+    }
+    return "";
+  }, [rawTimeout, zh]);
+
+  const timeoutValid = !timeoutValidationError;
 
   const save = Boolean(
     draft &&
       draft.name.trim() &&
       draft.goal.trim() &&
       scheduleValid &&
+      timeoutValid &&
       (draft.mode !== "execute" || (authorized && executeReady))
   );
 
   const saveBlockerHint = useMemo(() => {
     if (!draft || save) return "";
     if (!scheduleValid) return zh ? "请先修正执行时间" : "Fix the schedule first";
+    if (!timeoutValid) return zh ? "请修正超时时间" : "Fix the timeout first";
     if (draft.mode === "execute") {
       if (!project.workspacePath) {
         return zh ? "需先绑定项目目录" : "Bind a project workspace first";
       }
-      if (selectedModel?.executorType !== "local-cli") {
+      if (!executeReady) {
         return zh ? "需指定本地 CLI 执行模型" : "Choose a Local CLI executor";
       }
       if (!authorized) {
@@ -341,12 +365,13 @@ export function Automations({
       }
     }
     return "";
-  }, [draft, save, scheduleValid, project.workspacePath, selectedModel, authorized, zh]);
+  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, authorized, zh]);
 
   function reset() {
     remove(false);
     setPendingOnly(false);
     edit(null);
+    setRawTimeout("");
     setScheduleValid(true);
     authorize(false);
     setError("");
@@ -365,6 +390,12 @@ export function Automations({
       ...item.config,
       schedule: normalizeAutomationSchedule(item.config)
     });
+    setRawTimeout(item.config.timeoutMinutes ? String(item.config.timeoutMinutes) : "");
+    authorize(
+      item.config.mode === "execute" &&
+        Boolean(project.workspacePath) &&
+        item.config.authorizedWorkspace === project.workspacePath
+    );
   }
 
   async function submit(command: AutomationCommand) {
@@ -427,9 +458,21 @@ export function Automations({
 
   function handleModeChange(nextMode: AutomationConfig["mode"]) {
     if (!draft) return;
-    authorize(false);
-    // When switching to auto-execute while using project default, auto-pick a ready Local CLI if available.
-    if (nextMode === "execute" && !selectedModel && firstReadyLocalCli) {
+    if (nextMode !== "execute") {
+      authorize(false);
+    } else if (
+      draft.authorizedWorkspace &&
+      draft.authorizedWorkspace === project.workspacePath
+    ) {
+      authorize(true);
+    }
+    // When switching to auto-execute while project default is not a Local CLI, auto-pick a ready Local CLI if available.
+    if (
+      nextMode === "execute" &&
+      !selectedModel &&
+      resolvedExecutorType !== "local-cli" &&
+      firstReadyLocalCli
+    ) {
       edit({
         ...draft,
         mode: nextMode,
@@ -697,7 +740,6 @@ export function Automations({
                             : "What should be checked, reported or acted on?"
                         }
                         onChange={(e) => {
-                          authorize(false);
                           edit({ ...draft, goal: e.target.value });
                         }}
                       />
@@ -747,7 +789,6 @@ export function Automations({
                         value={selectedModel?.id ?? ""}
                         onChange={(e) => {
                           const model = models.find((m) => m.id === e.target.value);
-                          authorize(false);
                           edit({
                             ...draft,
                             modelConfigId: model?.modelConfigId ?? null,
@@ -868,12 +909,11 @@ export function Automations({
                               </span>
                             </div>
                             {project.workspacePath &&
-                            selectedModel?.executorType !== "local-cli" &&
+                            !executeReady &&
                             firstReadyLocalCli ? (
                               <ForgeButton
                                 size="xs"
                                 onClick={() => {
-                                  authorize(false);
                                   edit({
                                     ...draft,
                                     modelConfigId: firstReadyLocalCli.modelConfigId ?? null,
@@ -903,13 +943,9 @@ export function Automations({
                               </span>
                             </div>
                             <p className="automation-auth-desc">
-                              {selectedModel?.localCliPreset === "claude"
-                                ? zh
-                                  ? "到点触发时会自动修改下面目录中的文件，执行前不会再弹窗询问："
-                                  : "Scheduled runs will edit files in this folder without asking each time:"
-                                : zh
-                                  ? "到点触发时会自动修改下面目录中的文件并运行命令，执行前不会再弹窗询问："
-                                  : "Scheduled runs will edit files and run commands in this folder without asking each time:"}
+                              {zh
+                                ? "到点触发时会在下面目录中按目标自主检查、修改文件并运行所需命令，执行前不再逐次询问："
+                                : "Scheduled runs can inspect, edit files, and run commands in this folder end-to-end without asking each time:"}
                             </p>
                             <div className="automation-auth-path">
                               <strong>{workspaceFolderName}</strong>
@@ -955,6 +991,59 @@ export function Automations({
                           ? "会在左侧任务栏提示；如需飞书推送，可在「设置 → 项目自动化」开启。"
                           : "Alerts appear in the sidebar. Subscribe in Settings → Project automation for Feishu."}
                       </small>
+                    </div>
+
+                    <div className="automation-control-group">
+                      <span className="automation-control-label">
+                        {zh ? "单次超时上限（可选）" : "Run timeout (optional)"}
+                      </span>
+                      <div className="automation-interval-custom">
+                        <ForgeInput
+                          aria-invalid={Boolean(timeoutValidationError) || undefined}
+                          aria-label={zh ? "单次超时分钟数" : "Timeout in minutes"}
+                          className="automation-interval-number"
+                          inputMode="numeric"
+                          max={180}
+                          min={1}
+                          placeholder={cli ? "30" : "5"}
+                          step={1}
+                          type="number"
+                          value={rawTimeout}
+                          onChange={(e) => {
+                            const nextRaw = e.target.value;
+                            setRawTimeout(nextRaw);
+                            const trimmed = nextRaw.trim();
+                            if (!trimmed) {
+                              const next = { ...draft };
+                              delete next.timeoutMinutes;
+                              edit(next);
+                              return;
+                            }
+                            const parsed = Number(trimmed);
+                            if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 180) {
+                              edit({ ...draft, timeoutMinutes: parsed });
+                            }
+                          }}
+                        />
+                        <span className="automation-inline-label">
+                          {zh ? "分钟" : "minutes"}
+                        </span>
+                        {timeoutValidationError ? (
+                          <span className="automation-field-error" role="alert">
+                            {timeoutValidationError}
+                          </span>
+                        ) : (
+                          <span className="automation-inline-hint">
+                            {cli
+                              ? zh
+                                ? "留空默认 30 分钟，最高 180 分钟"
+                                : "Defaults to 30 min (max 180)"
+                              : zh
+                                ? "留空默认 5 分钟，最高 180 分钟"
+                                : "Defaults to 5 min (max 180)"}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </ForgeForm>

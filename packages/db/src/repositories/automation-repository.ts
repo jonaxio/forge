@@ -50,9 +50,6 @@ export function createAutomationRepository(sqlite: Database.Database) {
       for (const run of db.select().from(automationRuns).where(running).all()) {
         if (!shouldRecover(run.automationId)) continue;
         const item = db.select().from(automations).where(eq(automations.id, run.automationId)).get();
-        if (run.result.mode === "execute") {
-          db.update(automations).set({ enabled: false }).where(eq(automations.id, run.automationId)).run();
-        }
         db.update(automationRuns).set({
           finishedAt: new Date().toISOString(), status: "failed", unread: item?.config.notify !== "never",
           result: { ...run.result, summary: "Server stopped during execution. Check before retrying." }

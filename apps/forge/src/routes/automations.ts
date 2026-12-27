@@ -21,10 +21,11 @@ const command = z.discriminatedUnion("op", [
       executorType: z.enum(["local-cli", "model-api"]).optional(),
       localCliPreset: z.enum(localCliPresetIds).nullable().optional(),
       name: id.max(120), goal: id.max(12000),
-      intervalMinutes: z.number().int().min(5).max(525600).optional(),
+      intervalMinutes: z.number().int().min(1).max(525600).optional(),
       schedule: automationScheduleSchema.optional(),
       modelConfigId: id.nullable(), mode: z.enum(["report", "review", "execute"]),
-      notify: z.enum(["always", "changes", "never"])
+      notify: z.enum(["always", "changes", "never"]),
+      timeoutMinutes: z.number().int().min(1).max(180).optional()
     }).refine(value => value.schedule !== undefined || value.intervalMinutes !== undefined, {
       message: "Schedule or intervalMinutes is required"
     })
@@ -99,15 +100,23 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         const settings = await executionSettings.getExecutionSettings();
         const model = settings.modelConfigs.find(m => m.id === config.modelConfigId);
         if (config.modelConfigId && !model) return c.json({ error: "Unknown model" }, 400);
-        const kind = model?.kind ?? config.executorType;
-        if (config.mode === "execute" && (input.authorize !== project.workspacePath || !project.workspacePath ||
-          kind !== "local-cli" || !(model?.localCliPreset ?? config.localCliPreset))) {
+        const effectiveKind = model?.kind ?? config.executorType ?? project.defaultExecutorType;
+        const effectivePreset = model
+          ? model.localCliPreset
+          : config.localCliPreset ?? project.defaultLocalCliPreset ?? settings.defaultLocalCliPreset;
+        const alreadyAuthorized =
+          Boolean(project.workspacePath) &&
+          item?.config.mode === "execute" &&
+          item.config.authorizedWorkspace === project.workspacePath;
+        const hasValidAuthorization =
+          alreadyAuthorized || (Boolean(project.workspacePath) && input.authorize === project.workspacePath);
+        if (config.mode === "execute" && (!hasValidAuthorization || !project.workspacePath ||
+          effectiveKind !== "local-cli" || !getLocalCliPreset(effectivePreset))) {
           return c.json({ error: "Select a local CLI, workspace and authorize execution" }, 400);
         }
-        const preset = model ? model.localCliPreset : config.localCliPreset ?? project.defaultLocalCliPreset ?? settings.defaultLocalCliPreset;
-        if ((kind ?? project.defaultExecutorType) === "local-cli" &&
-            (!project.workspacePath || !getLocalCliPreset(preset)?.readOnlyArgs)) {
-          return c.json({ error: "Choose a Local CLI with read-only support and a project workspace" }, 400);
+        if (effectiveKind === "local-cli" &&
+            (!project.workspacePath || !getLocalCliPreset(effectivePreset))) {
+          return c.json({ error: "Choose an available Local CLI and a project workspace" }, 400);
         }
         const normalizedSchedule = normalizeAutomationSchedule({
           schedule: config.schedule,
@@ -134,9 +143,15 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
       } else if (item) {
         switch (input.op) {
           case "delete": automations.remove(item.id); break;
-          case "enable":
-            automations.save({ ...item, enabled: input.enabled, nextAt: nextAt(item.config) });
+          case "enable": {
+            const existingNextMs = Date.parse(item.nextAt);
+            const preservedNextAt =
+              input.enabled && !Number.isNaN(existingNextMs) && existingNextMs > Date.now()
+                ? item.nextAt
+                : nextAt(item.config);
+            automations.save({ ...item, enabled: input.enabled, nextAt: preservedNextAt });
             break;
+          }
           case "run":
             if (!scheduler.start(item)) return c.json({ error: "Already running" }, 409);
             return c.json({ id: item.id }, 202);

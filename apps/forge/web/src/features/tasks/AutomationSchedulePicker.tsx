@@ -168,10 +168,10 @@ export function AutomationSchedulePicker({
     if (parsed < min) {
       return zh
         ? schedule.unit === "minute"
-          ? "最少 5 分钟"
+          ? `最少 ${MIN_AUTOMATION_INTERVAL_MINUTES} 分钟`
           : "至少为 1"
         : schedule.unit === "minute"
-          ? "Minimum 5 minutes"
+          ? `Minimum ${MIN_AUTOMATION_INTERVAL_MINUTES} minute${MIN_AUTOMATION_INTERVAL_MINUTES === 1 ? "" : "s"}`
           : "Minimum 1";
     }
     if (parsed > max) {
@@ -347,7 +347,9 @@ export function AutomationSchedulePicker({
               </span>
             ) : (
               <span className="automation-inline-hint">
-                {zh ? "最少 5 分钟" : "Min 5 min"}
+                {zh
+                  ? `最少 ${MIN_AUTOMATION_INTERVAL_MINUTES} 分钟`
+                  : `Min ${MIN_AUTOMATION_INTERVAL_MINUTES} min`}
               </span>
             )}
           </div>

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { createAutomationRepository } from "./automation-repository.js";
 import type { AutomationRun } from "../contracts.js";
 
-it("upgrades existing projects twice, claims one run and pauses interrupted writes", () => {
+it("upgrades existing projects twice, claims one run and preserves enabled state after crash recovery", () => {
   const sqlite = new Database(":memory:");
   sqlite.exec(`CREATE TABLE projects (
     id TEXT PRIMARY KEY, name TEXT, artifact_storage_mode TEXT, db_strategy TEXT,
@@ -25,7 +25,7 @@ it("upgrades existing projects twice, claims one run and pauses interrupted writ
   const reopened = createAutomationRepository(sqlite);
   reopened.recover();
   expect(reopened.history("a")).toMatchObject([{ status: "failed", unread: true }]);
-  expect(reopened.list("p")).toMatchObject([{ enabled: false }]);
+  expect(reopened.list("p")).toMatchObject([{ enabled: true }]);
   expect(sqlite.prepare("SELECT name FROM projects").get()).toEqual({ name: "TEST-测试项目" });
   sqlite.exec("DELETE FROM projects");
   expect(repo.history("a")).toEqual([]);

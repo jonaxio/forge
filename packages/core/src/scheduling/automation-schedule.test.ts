@@ -11,10 +11,10 @@ import {
 describe("automation schedule", () => {
   it("validates interval bounds across units and rejects invalid ranges", () => {
     expect(
-      automationScheduleSchema.safeParse({ kind: "interval", every: 5, unit: "minute" }).success
+      automationScheduleSchema.safeParse({ kind: "interval", every: 1, unit: "minute" }).success
     ).toBe(true);
     expect(
-      automationScheduleSchema.safeParse({ kind: "interval", every: 4, unit: "minute" }).success
+      automationScheduleSchema.safeParse({ kind: "interval", every: 0, unit: "minute" }).success
     ).toBe(false);
     expect(
       automationScheduleSchema.safeParse({ kind: "interval", every: 366, unit: "day" }).success
