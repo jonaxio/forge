@@ -42,6 +42,7 @@
     "install:global": "node scripts/pack-npm.mjs --install",
     "lint": "node --test eslint.config.test.js && turbo lint",
     "pack:npm": "node scripts/pack-npm.mjs",
+    "publish:npm": "node scripts/pack-npm.mjs --publish",
     "release": "node scripts/release-packages.mjs",
     "test": "node --test scripts/*.test.mjs && turbo test",
     "typecheck": "turbo typecheck"

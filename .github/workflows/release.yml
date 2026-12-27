@@ -45,7 +45,7 @@ jobs:
           tar -czf "dist-release/forge-${VERSION}-${PLATFORM}.tar.gz" -C release "forge-${PLATFORM}"
           tar -czf "dist-release/forgecli-${VERSION}-${PLATFORM}.tar.gz" -C release "forgecli-${PLATFORM}"
           if [ "$PLATFORM" = "linux-x64" ]; then
-            node scripts/pack-npm.mjs --skip-build
+            node scripts/pack-npm.mjs --skip-build --version "$VERSION" --stable-copy
             cp release/*.tgz dist-release/
           fi
           (
@@ -88,3 +88,11 @@ jobs:
             --verify-tag \
             --title "$TAG" \
             --generate-notes
+      - name: Publish to npm registry (optional when NPM_TOKEN is set)
+        if: env.NPM_TOKEN != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm config set //registry.npmjs.org/:_authToken "${NODE_AUTH_TOKEN}"
+          npm publish dist-release/forge-npm.tgz --access public

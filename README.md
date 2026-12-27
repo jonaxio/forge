@@ -59,15 +59,16 @@ flowchart LR
 
 ## Quick Start
 
-**Prerequisites:** Node.js 22+ · pnpm 9+ · Git (`lsof` on macOS/Linux for `./forge.sh`)
+**Prerequisites:** Node.js 22+ · Git
 
 ```bash
-git clone https://github.com/jonaxliang/forge.git
-cd forge
-pnpm install
-./forge.sh doctor
-./forge.sh start
+# One-line global install (macOS / Linux — installs `forge` and `forgecli` via npm -g)
+curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+
+forge --daemon   # start Forge in background (or run `forge` in foreground)
 ```
+
+> Also installable directly via `npm install -g @jonaxliang/forge` (npm registry) or `npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz` (GitHub Releases; append `--allow-scripts=better-sqlite3` if npm 11 `strict-allow-scripts` is enabled). Persistent SQLite data is stored under `~/.forge/` and survives global upgrades.
 
 Open **[http://localhost:8666](http://localhost:8666)** — both the React Web console and Hono API share one port (health check: `/api/health`).
 
@@ -76,15 +77,9 @@ Open **[http://localhost:8666](http://localhost:8666)** — both the React Web c
 3. Start a thread in **Task Mode** or draft a goal in **Workflow Mode**.
 
 <details>
-<summary><strong>Global CLI install (<code>npm install -g</code>)</strong></summary>
-
-Pack and install `forge` + `forgecli` into your global npm prefix (persistent SQLite data lives under `~/.forge/`, surviving upgrades):
+<summary><strong>Everyday <code>forge</code> CLI commands</strong></summary>
 
 ```bash
-pnpm install:global            # builds, packs release/*.tgz, and runs npm install -g
-# Or install a release tarball directly (if npm strict-allow-scripts is enabled, add --allow-scripts=better-sqlite3):
-# npm install -g ./release/jonaxliang-forge-0.1.0.tgz
-
 forge doctor                   # inspect Node, SQLite path, Web assets & local Agent CLIs
 forge --daemon                 # start Forge in background on http://127.0.0.1:8666
 forge status                   # check health and PID
@@ -95,10 +90,16 @@ forge stop                     # safely stop when no tasks/workflows are running
 </details>
 
 <details>
-<summary><strong>Everyday <code>./forge.sh</code> commands &amp; instance management</strong></summary>
+<summary><strong>Run from source &amp; multi-instance <code>./forge.sh</code> management</strong></summary>
+
+Requires **Node.js 22+**, **pnpm 9+**, **Git** (`lsof` on macOS/Linux for `./forge.sh`):
 
 ```bash
-./forge.sh                     # interactive instance manager menu
+git clone https://github.com/jonaxliang/forge.git
+cd forge
+pnpm install
+./forge.sh doctor
+./forge.sh start               # or ./forge.sh for the interactive instance menu
 ./forge.sh status              # inspect all configured instances
 ./forge.sh start main --watch  # run in foreground watch mode
 ./forge.sh restart main        # rebuild and restart local checkout

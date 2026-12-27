@@ -6,8 +6,16 @@ import { test } from "node:test";
 import {
   buildNpmInstallArgs,
   cleanNpmEnv,
+  normalizePackageVersion,
   stageNpmPackage
 } from "./pack-npm.mjs";
+
+test("normalizePackageVersion strips v-prefix for release tags and falls back for non-semver", () => {
+  assert.equal(normalizePackageVersion("v0.3.1", "0.1.0"), "0.3.1");
+  assert.equal(normalizePackageVersion("0.4.0-rc.1", "0.1.0"), "0.4.0-rc.1");
+  assert.equal(normalizePackageVersion("72f2542347f8", "0.1.0"), "0.1.0");
+  assert.equal(normalizePackageVersion("", "0.1.0"), "0.1.0");
+});
 
 test("buildNpmInstallArgs passes --allow-scripts=better-sqlite3 when strict-allow-scripts is enabled", () => {
   assert.deepEqual(

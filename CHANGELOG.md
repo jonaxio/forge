@@ -13,4 +13,4 @@ and releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - 10+ Local Agent CLI presets (including Claude Code, Codex CLI, Antigravity CLI, Gemini CLI, OpenCode, Cursor Agent, DeepSeek Harness, Pi, TRAE CLI, Copilot CLI) and 10 Model API providers.
 - Live Local CLI quota monitoring, Skills library discovery/import, Scheduled Automations, and Smart Routing analytics.
 - GitHub community templates, Dependabot configuration, parallel CI workflow, macOS verification, and automated GitHub Release packaging workflow.
-- Global npm CLI packaging and one-command global install (`pnpm install:global` / `pnpm pack:npm`), exposing `forge` (`start`, `--daemon`, `status`, `stop`, `logs`, `doctor`) and `forgecli` with `~/.forge` data isolation across upgrades.
+- Global npm CLI packaging (`pnpm pack:npm` / `pnpm publish:npm`), one-line GitHub installer (`install.sh`), and automated GitHub Release / npm publishing for `forge` (`start`, `--daemon`, `status`, `stop`, `logs`, `doctor`) and `forgecli` with `~/.forge` data isolation across upgrades.

@@ -16,10 +16,22 @@ import { parseArgs, promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+export function normalizePackageVersion(rawVersion, fallback = "0.1.0") {
+  const trimmed = typeof rawVersion === "string" ? rawVersion.trim() : "";
+  if (!trimmed) {
+    return fallback;
+  }
+  const stripped = trimmed.startsWith("v") ? trimmed.slice(1) : trimmed;
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(stripped)
+    ? stripped
+    : fallback;
+}
+
 export async function stageNpmPackage({
   packageName = process.env.FORGE_NPM_PACKAGE_NAME?.trim() || "@jonaxliang/forge",
   repoRoot = repositoryRoot,
-  stageDirectory = join(repoRoot, "release", "npm-package")
+  stageDirectory = join(repoRoot, "release", "npm-package"),
+  versionOverride
 } = {}) {
   const [rootPkg, forgePkg, corePkg, dbPkg] = await Promise.all([
     readJson(join(repoRoot, "package.json")),
@@ -28,7 +40,8 @@ export async function stageNpmPackage({
     readJson(join(repoRoot, "packages/db/package.json"))
   ]);
 
-  const version = rootPkg.version ?? forgePkg.version ?? "0.1.0";
+  const fallbackVersion = rootPkg.version ?? forgePkg.version ?? "0.1.0";
+  const version = normalizePackageVersion(versionOverride, fallbackVersion);
   const requiredArtifacts = [
     "apps/forge/dist/cli.js",
     "apps/forge/dist/index.js",
@@ -243,7 +256,10 @@ export async function packAndOptionallyInstall(argv = process.argv.slice(2)) {
       install: { type: "boolean" },
       name: { type: "string" },
       prefix: { type: "string" },
-      "skip-build": { type: "boolean" }
+      publish: { type: "boolean" },
+      "skip-build": { type: "boolean" },
+      "stable-copy": { type: "boolean" },
+      version: { type: "string" }
     },
     strict: true
   });
@@ -257,6 +273,9 @@ export async function packAndOptionallyInstall(argv = process.argv.slice(2)) {
   const stageDirectory = join(releaseRoot, "npm-package");
   const { manifest } = await stageNpmPackage({
     ...(parsed.values.name?.trim() ? { packageName: parsed.values.name.trim() } : {}),
+    ...(parsed.values.version?.trim()
+      ? { versionOverride: parsed.values.version.trim() }
+      : {}),
     repoRoot: repositoryRoot,
     stageDirectory
   });
@@ -276,6 +295,22 @@ export async function packAndOptionallyInstall(argv = process.argv.slice(2)) {
 
   console.log(`Packed npm global bundle: ${tarballPath}`);
 
+  let stableTarballPath;
+  if (parsed.values["stable-copy"]) {
+    stableTarballPath = join(releaseRoot, "forge-npm.tgz");
+    if (stableTarballPath !== tarballPath) {
+      await cp(tarballPath, stableTarballPath);
+    }
+    console.log(`Copied stable release tarball: ${stableTarballPath}`);
+  }
+
+  if (parsed.values.publish) {
+    await runCommand("npm", ["publish", tarballPath, "--access", "public"], {
+      env: npmEnv
+    });
+    console.log(`Published ${manifest.name}@${manifest.version} to npm.`);
+  }
+
   if (parsed.values.install) {
     const strictAllowScripts = await isNpmStrictAllowScripts();
     const installArgs = buildNpmInstallArgs({
@@ -290,7 +325,7 @@ export async function packAndOptionallyInstall(argv = process.argv.slice(2)) {
     );
   }
 
-  return { manifest, stageDirectory, tarballPath };
+  return { manifest, stableTarballPath, stageDirectory, tarballPath };
 }
 
 function isDirectRun() {

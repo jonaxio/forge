@@ -59,15 +59,16 @@ flowchart LR
 
 ## 快速开始
 
-**环境要求：** Node.js 22+ · pnpm 9+ · Git（macOS / Linux 下使用 `./forge.sh` 需安装 `lsof`）
+**环境要求：** Node.js 22+ · Git
 
 ```bash
-git clone https://github.com/jonaxliang/forge.git
-cd forge
-pnpm install
-./forge.sh doctor
-./forge.sh start
+# 一行命令全局安装（macOS / Linux，通过 npm -g 安装 `forge` 与 `forgecli`）
+curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+
+forge --daemon   # 后台启动 Forge（或直接运行 `forge` 前台启动）
 ```
+
+> 也可直接通过 `npm install -g @jonaxliang/forge`（npm 仓库）或 `npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz`（GitHub Releases；若开启了 npm 11 `strict-allow-scripts` 请附加 `--allow-scripts=better-sqlite3`）全局安装。SQLite 数据默认保存在 `~/.forge/` 下，升级不会丢失数据。
 
 打开 **[http://localhost:8666](http://localhost:8666)** — Web 控制台与 Hono API 共用同一端口（健康检查：`/api/health`）。
 
@@ -76,15 +77,9 @@ pnpm install
 3. 在**任务模式**发起日常任务，或在**工作流模式**创建一个目标体验完整拆解与验收。
 
 <details>
-<summary><strong>全局 CLI 安装（<code>npm install -g</code>）</strong></summary>
-
-将 `forge` 与 `forgecli` 安装到全局 npm `bin` 目录（状态与 SQLite 默认保存在 `~/.forge/`，后续升级不会丢失数据）：
+<summary><strong>常用全局 <code>forge</code> CLI 命令</strong></summary>
 
 ```bash
-pnpm install:global            # 构建、打包 release/*.tgz 并自动执行 npm install -g
-# 也可直接安装打包产物（若开启了 npm strict-allow-scripts，请附加 --allow-scripts=better-sqlite3）：
-# npm install -g ./release/jonaxliang-forge-0.1.0.tgz
-
 forge doctor                   # 检查 Node、SQLite 路径、Web 静态资源与本机 Agent CLI
 forge --daemon                 # 后台启动 Forge（默认 http://127.0.0.1:8666）
 forge status                   # 查看运行状态与 PID
@@ -95,10 +90,16 @@ forge stop                     # 空闲时安全停止服务
 </details>
 
 <details>
-<summary><strong>常用 <code>./forge.sh</code> 命令与多实例管理</strong></summary>
+<summary><strong>从源码运行与 <code>./forge.sh</code> 多实例管理</strong></summary>
+
+源码模式需要 **Node.js 22+**、**pnpm 9+**、**Git**（macOS / Linux 下使用 `./forge.sh` 需安装 `lsof`）：
 
 ```bash
-./forge.sh                     # 打开交互式实例管理菜单
+git clone https://github.com/jonaxliang/forge.git
+cd forge
+pnpm install
+./forge.sh doctor
+./forge.sh start               # 或直接执行 ./forge.sh 打开交互式实例菜单
 ./forge.sh status              # 查看所有已配置实例状态
 ./forge.sh start main --watch  # 前台热重载模式启动
 ./forge.sh restart main        # 重新构建并重启本地源码实例

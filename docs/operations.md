@@ -6,18 +6,24 @@ For installation and an overview of Forge, see the [README](../README.md).
 
 ## Global CLI installation (`npm install -g`)
 
-To install `forge` and `forgecli` globally into your npm prefix (similar to global agent CLIs such as `dsh` or `codex`):
+End users can install `forge` and `forgecli` globally without cloning the repository:
 
 ```sh
-pnpm install:global            # builds, packs release/*.tgz, and installs globally via npm
-pnpm pack:npm                  # builds and writes release/jonaxliang-forge-<version>.tgz only
+curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+# Or directly via npm (from npmjs.com or GitHub Releases):
+npm install -g @jonaxliang/forge
+npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz
 ```
 
-If you install the `.tgz` manually on npm 11 with `strict-allow-scripts=true` in `~/.npmrc`, pass `--allow-scripts=better-sqlite3`:
+Maintainers can build or publish the global npm bundle from a checkout (GitHub Actions also attaches `forge-npm.tgz` to `v*.*.*` releases and publishes to npm when `NPM_TOKEN` is configured):
 
 ```sh
-npm install -g ./release/jonaxliang-forge-0.1.0.tgz --allow-scripts=better-sqlite3
+pnpm pack:npm                  # builds and writes release/jonaxliang-forge-<version>.tgz
+pnpm publish:npm               # builds, packs, and runs npm publish --access public
+pnpm install:global            # local test install via npm install -g
 ```
+
+If installing manually on npm 11 with `strict-allow-scripts=true` in `~/.npmrc`, pass `--allow-scripts=better-sqlite3`.
 
 When running from a global `node_modules` installation, Forge automatically uses `~/.forge/workspace.sqlite` (if shared mode is configured) or `~/.forge/forge.sqlite` so global `npm install -g` upgrades never overwrite user data:
 
