@@ -497,15 +497,93 @@ describe("project automations", () => {
     const succeededRun = repo.history(id).find(r => r.status === "succeeded")!;
     expect(succeededRun.result.summary).toBe("Parsed even with prose wrapper");
 
-    // Run #3 fails and records errorDetail
+    // Run #3 fails and records classified rate-limit summary + errorDetail
     await post(path, { op: "run", id });
     await vi.waitFor(() => expect(repo.history(id).find(r => r.status === "failed")).toBeTruthy());
     const failedRun = repo.history(id).find(r => r.status === "failed")!;
+    expect(failedRun.result.summary).toBe(
+      "Local CLI hit a rate limit or quota limit. Check plan quota or switch models."
+    );
     expect(failedRun.result.errorDetail).toContain("rate limit exceeded");
 
     // Mark only the succeeded run as read; failed run stays unread
     expect(repo.unread(id)).toBe(2);
     await post(path, { op: "read", id, runId: succeededRun.id });
     expect(repo.unread(id)).toBe(1);
+  });
+
+  it("classifies CLI timeouts, auth errors, and agent-reported blockers while preserving trace and sessionId for continue", async () => {
+    const repo = createSqliteAutomationRepository();
+    let scenario: "timeout" | "auth" | "reported" = "timeout";
+    const app = createApp({
+      enableCronScheduler: false,
+      automationRepository: repo,
+      localCliExecutor: async () => {
+        if (scenario === "timeout") {
+          throw Object.assign(new Error('Local CLI "Codex CLI" timed out after 1800s'), {
+            sessionId: "sess-timeout-4",
+            stderr: "playwright still running",
+            trace: [
+              { id: "cmd-1", kind: "command" as const, title: "pnpm test:e2e", status: "running" as const }
+            ]
+          });
+        }
+        if (scenario === "auth") {
+          throw new Error('Local CLI "Codex CLI" failed (exit 1): 401 Unauthorized - token expired');
+        }
+        return {
+          stdout: JSON.stringify({ error: "VPN tunnel to staging metrics is disconnected" }),
+          stderr: "",
+          exitCode: 0,
+          durationMs: 25,
+          command: "codex",
+          args: [],
+          trace: [],
+          sessionId: null
+        };
+      }
+    });
+    const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+    const project = await (await post("/api/projects", {
+      name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+    })).json();
+    const path = "/api/projects/" + project.id + "/automations";
+    const { id } = await (await post(path, {
+      op: "save",
+      config: { ...config, mode: "report", notify: "changes" }
+    })).json();
+
+    // 1) Timeout preserves exact timeout message, partial trace, and sessionId; continue carries them into task
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
+    const timedOutRun = repo.history(id)[0]!;
+    expect(timedOutRun.result.summary).toBe('Local CLI "Codex CLI" timed out after 1800s');
+    expect(timedOutRun.result.sessionId).toBe("sess-timeout-4");
+    expect(timedOutRun.result.trace).toHaveLength(1);
+    expect(timedOutRun.result.errorDetail).toContain("playwright still running");
+
+    const continued = await (await post(path, { op: "continue", id, runId: timedOutRun.id })).json();
+    const { workflowRuns } = await (await app.request(`/api/tasks/${continued.taskId}/workflow-runs`)).json();
+    expect(workflowRuns[0].nodeRuns[0].sessionId).toBe("sess-timeout-4");
+    expect(workflowRuns[0].nodeRuns[0].trace).toHaveLength(1);
+    expect(workflowRuns[0].nodeRuns[0].output).toContain("playwright still running");
+
+    // 2) Auth failure gives targeted authentication guidance
+    scenario = "auth";
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id)).toHaveLength(2));
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
+    expect(repo.history(id)[0]?.result.summary).toBe(
+      "Local CLI authentication failed. Sign in again or check credentials."
+    );
+
+    // 3) Agent-reported {"error": "..."} preserves the specific blocker reason
+    scenario = "reported";
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id)).toHaveLength(3));
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
+    expect(repo.history(id)[0]?.result.summary).toBe(
+      "Automation reported: VPN tunnel to staging metrics is disconnected"
+    );
   });
 });

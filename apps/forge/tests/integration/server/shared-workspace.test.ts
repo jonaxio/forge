@@ -67,3 +67,54 @@ it("runs separate APIs with shared data, scoped recovery and scheduler takeover"
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("transfers scheduler leadership to a newer build and reports outdated legacy peers on /api/instance", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-peers-version-"));
+  const path = join(dir, "test.sqlite");
+  const legacyTasks = createSqliteTaskRepository(path);
+  const legacyCoordinator = createInstanceCoordinator(path, 18666, { buildTime: 0, codeRevision: "" });
+  const legacyApp = createApp({
+    coordinator: legacyCoordinator,
+    taskRepository: legacyTasks,
+    workflowRunRepository: createSqliteWorkflowRunRepository(path),
+    projectRepository: createSqliteProjectRepository(path),
+    executionSettingsRepository: createSqliteExecutionSettingsRepository(path)
+  });
+  await legacyApp.recoverWorkflows();
+  expect(legacyCoordinator.owner("scheduler")?.port).toBe(18666);
+
+  const modernCoordinator = createInstanceCoordinator(path, 8666, {
+    buildTime: 1_798_370_000_000,
+    codeRevision: "4af8ec08be"
+  });
+  const modernApp = createApp({
+    coordinator: modernCoordinator,
+    taskRepository: createSqliteTaskRepository(path),
+    workflowRunRepository: createSqliteWorkflowRunRepository(path),
+    projectRepository: createSqliteProjectRepository(path),
+    executionSettingsRepository: createSqliteExecutionSettingsRepository(path)
+  });
+  try {
+    await modernApp.recoverWorkflows();
+    expect(modernCoordinator.owner("scheduler")?.port).toBe(8666);
+
+    const status = await (await modernApp.request("/api/instance")).json();
+    expect(status).toMatchObject({
+      port: 8666,
+      busy: false,
+      revision: "4af8ec08be",
+      schedulerPort: 8666,
+      outdatedPeers: [
+        {
+          port: 18666,
+          revision: null,
+          legacySchedulerRisk: true
+        }
+      ]
+    });
+  } finally {
+    modernApp.closeInstances();
+    legacyApp.closeInstances();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

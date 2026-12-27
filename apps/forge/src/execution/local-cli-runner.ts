@@ -35,6 +35,17 @@ export type LocalCliProgressSnapshot = {
   sessionId: string | null;
 };
 
+export type LocalCliErrorContext = {
+  stderr?: string;
+  stdout?: string;
+  trace?: ExecutionTraceItem[];
+  sessionId?: string | null;
+};
+
+function createCliError(message: string, context: LocalCliErrorContext): Error & LocalCliErrorContext {
+  return Object.assign(new Error(message), context);
+}
+
 export type ExecuteLocalCliPromptInput = {
   images?: { mediaType: string; data: string }[];
   presetId: LocalCliPresetId;
@@ -427,16 +438,24 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
         ? parsedStdout || (dshStream ? "" : readRawStdout())
         : readRawStdout();
       const durationMs = Date.now() - startedAt;
+      const resolvedSessionId = finalSnapshot.sessionId ?? effectiveSessionId ?? null;
+      const failureContext: LocalCliErrorContext = {
+        stderr,
+        stdout,
+        trace: finalSnapshot.trace,
+        sessionId: resolvedSessionId
+      };
 
       if (aborted) {
-        reject(new Error("Local CLI execution was cancelled"));
+        reject(createCliError("Local CLI execution was cancelled", failureContext));
         return;
       }
 
       if (timedOut) {
         reject(
-          new Error(
-            `Local CLI "${preset.name}" timed out after ${Math.round(timeoutMs / 1000)}s`
+          createCliError(
+            `Local CLI "${preset.name}" timed out after ${Math.round(timeoutMs / 1000)}s`,
+            failureContext
           )
         );
         return;
@@ -447,23 +466,34 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
           (/session.+not found|unknown session/i.test(stderr) ||
             stderr.includes(`session "${effectiveSessionId}" does not exist; omit --session-id`));
         const cause = stderr.match(/\b(?:MISSING_CREDENTIAL|EACCES|EPERM|ECONNRESET|EAI_AGAIN)\b/i)?.[0];
-        reject(new Error(missingSession ? "Session not found" : "dsh execution failed (exit " + code + "). " + (cause ?? "")));
+        reject(
+          createCliError(
+            missingSession ? "Session not found" : "dsh execution failed (exit " + code + "). " + (cause ?? ""),
+            failureContext
+          )
+        );
         return;
       }
       if (dshStream && (!accumulator.dshFinished || !stdout)) {
-        reject(new Error("dsh did not return a final response."));
+        reject(createCliError("dsh did not return a final response.", failureContext));
         return;
       }
       if (useStreamJson && preset.id === "agy" && !accumulator.agySucceeded) {
         const missing = effectiveSessionId && accumulator.missingConversation === effectiveSessionId;
-        reject(new Error(missing ? "Conversation not found" : "Antigravity did not return a successful result."));
+        reject(
+          createCliError(
+            missing ? "Conversation not found" : "Antigravity did not return a successful result.",
+            failureContext
+          )
+        );
         return;
       }
       if ((code ?? 1) !== 0) {
         const detail = stderr || stdout || readRawStdout() || `exit code ${code ?? 1}`;
         reject(
-          new Error(
-            `Local CLI "${preset.name}" failed (exit ${code ?? 1}): ${detail.slice(0, 800)}`
+          createCliError(
+            `Local CLI "${preset.name}" failed (exit ${code ?? 1}): ${detail.slice(0, 800)}`,
+            failureContext
           )
         );
         return;
@@ -474,7 +504,7 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
         command: invocation.command,
         durationMs,
         exitCode: code ?? 0,
-        sessionId: finalSnapshot.sessionId ?? effectiveSessionId ?? null,
+        sessionId: resolvedSessionId,
         stderr,
         stdout,
         trace: finalSnapshot.trace

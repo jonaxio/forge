@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import Database from "better-sqlite3";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -33,6 +34,72 @@ it("keeps live leases, signals peer changes once and reclaims departed resources
   } finally {
     a.close();
     c.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("migrates legacy .instances schema in-place and hands scheduler lease to newer builds", () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-scheduler-takeover-"));
+  const file = join(dir, "test.sqlite");
+  writeFileSync(file, "");
+  const sidecarPath = realpathSync(file) + ".instances";
+
+  // Pre-create legacy instances schema without build_time / code_revision columns
+  const legacyDb = new Database(sidecarPath);
+  legacyDb.exec(`
+    CREATE TABLE instances (
+      id TEXT PRIMARY KEY, pid INTEGER NOT NULL, port INTEGER NOT NULL,
+      heartbeat INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE leases (
+      resource TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE
+    );
+    CREATE TABLE departures (epoch INTEGER NOT NULL);
+    INSERT INTO departures VALUES (0);
+  `);
+  legacyDb.close();
+
+  const legacyManaged = createInstanceCoordinator(file, 18666, {
+    buildTime: 1000,
+    codeRevision: "oldrev1111"
+  });
+  const newerDev = createInstanceCoordinator(file, 8666, {
+    buildTime: 2000,
+    codeRevision: "newrev2222"
+  });
+  const sameRevPeer = createInstanceCoordinator(file, 28666, {
+    buildTime: 2500,
+    codeRevision: "newrev2222"
+  });
+  try {
+    // Older managed instance starts first and holds scheduler
+    expect(legacyManaged.claimScheduler()).toBe(true);
+    expect(legacyManaged.owner("scheduler")?.port).toBe(18666);
+
+    // Newer build takes over scheduler; older build yields on next check
+    expect(newerDev.claimScheduler()).toBe(true);
+    expect(newerDev.owner("scheduler")?.port).toBe(8666);
+    expect(legacyManaged.claimScheduler()).toBe(false);
+
+    // Same codeRevision does not steal scheduler needlessly
+    expect(sameRevPeer.claimScheduler()).toBe(false);
+    expect(newerDev.owner("scheduler")?.port).toBe(8666);
+
+    // Peers report build metadata accurately
+    expect(newerDev.peers()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ port: 18666, buildTime: 1000, codeRevision: "oldrev1111" }),
+        expect.objectContaining({ port: 28666, buildTime: 2500, codeRevision: "newrev2222" })
+      ])
+    );
+
+    // When newer instances exit, managed instance reclaims scheduler as fallback
+    newerDev.close();
+    sameRevPeer.close();
+    expect(legacyManaged.claimScheduler()).toBe(true);
+    expect(legacyManaged.owner("scheduler")?.port).toBe(18666);
+  } finally {
+    legacyManaged.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

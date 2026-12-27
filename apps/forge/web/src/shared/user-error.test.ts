@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { userError } from "./user-error";
+import type { AutomationRun } from "@forge/sdk";
+import {
+  formatFailedAutomationHint,
+  formatFailedAutomationSummary,
+  formatLegacyPeerWarning,
+  userError
+} from "./user-error";
 
 describe("userError", () => {
   it.each([
     ['Workflow Node "step-1" timed out after 600s (exhausted 0 retries)', "自动重试 0 次", "600s time limit"],
     ['Local CLI "dsh" timed out after 600s', "检查已有改动", "Check existing changes"],
+    ['Local CLI "Codex CLI" timed out after 1800s', "继续对话", "continue the conversation"],
+    ["Model request timed out after 300s.", "300 秒的执行上限", "300s time limit"],
+    ["Failed to start Local CLI. Check installation and PATH.", "未能启动本地 CLI", "installed and available in PATH"],
+    ["Local CLI hit a rate limit or quota limit. Check plan quota or switch models.", "配额或速率限制", "rate or quota limit"],
+    ["Local CLI authentication failed. Sign in again or check credentials.", "登录或鉴权失效", "Sign in again"],
+    ["Local CLI permission denied. Check workspace and tool permissions.", "权限不足", "workspace or tool permissions"],
+    ["Local CLI network connection failed. Check network or proxy settings.", "网络连接异常", "network or proxy settings"],
+    ["Local CLI exited with an error. Expand error details to inspect the failure.", "查看错误详情", "View error details"],
+    ["Automation reported: VPN disconnected", "巡检主动中止：VPN disconnected", "Automation stopped: VPN disconnected"],
     ['Conflicting local changes: "src/界面.tsx"', "src/界面.tsx", "src/界面.tsx"],
     ["Run again to verify this version.", "验证后再应用", "before applying"],
     ["Image input requires Codex CLI, Claude Code or a vision-capable API model.", "图片已保存", "saved image"],
@@ -29,5 +44,42 @@ describe("userError", () => {
     expect(userError(new Error(detail), "zh", fallback)).toBe(detail);
     expect(userError({}, "zh", fallback)).toBe(fallback);
     expect(userError(new Error("Direct task creation failed"), "zh", fallback)).toBe(fallback);
+  });
+
+  it("explains legacy 10-minute background timeouts, session recovery hints, and outdated peer warnings", () => {
+    const legacyTimeoutRun: AutomationRun = {
+      id: "run-4",
+      automationId: "auto-1",
+      startedAt: "2026-12-27T11:12:23.759Z",
+      finishedAt: "2026-12-27T11:22:43.392Z",
+      status: "failed",
+      unread: true,
+      result: {
+        summary: "Local CLI failed. Check login, tools and workspace access.",
+        findings: [],
+        mode: "execute",
+        executor: "Local CLI · Codex CLI"
+      }
+    };
+    expect(formatFailedAutomationSummary(legacyTimeoutRun, "zh")).toContain("满 10 分钟");
+    expect(formatFailedAutomationSummary(legacyTimeoutRun, "en")).toContain("10-minute timeout");
+
+    const resumableFailedRun: AutomationRun = {
+      ...legacyTimeoutRun,
+      result: {
+        ...legacyTimeoutRun.result,
+        summary: 'Local CLI "Codex CLI" timed out after 1800s',
+        sessionId: "sess-1"
+      }
+    };
+    expect(formatFailedAutomationHint(resumableFailedRun, true)).toContain("继续对话");
+    expect(formatFailedAutomationHint(resumableFailedRun, false)).toContain("Continue conversation");
+
+    expect(
+      formatLegacyPeerWarning([{ port: 18666, revision: null, legacySchedulerRisk: true }], true)
+    ).toContain(":18666");
+    expect(
+      formatLegacyPeerWarning([{ port: 18666, revision: "d93bb8f70d", legacySchedulerRisk: false }], true)
+    ).toBe("");
   });
 });

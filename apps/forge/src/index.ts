@@ -14,6 +14,7 @@ import {
   createSqliteWorkflowFileRepository
 } from "@forge/db";
 import { serve } from "@hono/node-server";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { diagnostic, openDiagnostics, recordFailure } from "./shared/diagnostics.js";
@@ -44,7 +45,15 @@ const serverSecurity = resolveForgeServerSecurity({
   configuredHost: process.env.FORGE_HOST,
   configuredToken: process.env.FORGE_AUTH_TOKEN
 });
-const currentDirectory = dirname(fileURLToPath(import.meta.url));
+const entryFilePath = fileURLToPath(import.meta.url);
+const currentDirectory = dirname(entryFilePath);
+const entryBuildTime = (() => {
+  try {
+    return Math.trunc(statSync(entryFilePath).mtimeMs);
+  } catch {
+    return 0;
+  }
+})();
 const sqlitePath = resolveForgeSqlitePath({
   configuredPath: process.env.FORGE_SQLITE_PATH,
   currentDirectory
@@ -69,7 +78,10 @@ const workflowStorageRoot = process.env.FORGE_WORKFLOWS_ROOT
   : resolve(homedir(), ".forge", "workflows");
 await migrateWorkflowTemplates(sqlitePath, workflowFileRepository, projectRepository, workflowStorageRoot);
 const app = createApp({
-  coordinator: createInstanceCoordinator(sqlitePath, port),
+  coordinator: createInstanceCoordinator(sqlitePath, port, {
+    buildTime: entryBuildTime,
+    codeRevision: revision
+  }),
   apiToken: serverSecurity.authToken,
   decompositionResultRepository:
     createSqliteDecompositionResultRepository(sqlitePath),

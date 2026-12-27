@@ -6,6 +6,7 @@ import type { Automation, AutomationConfig, AutomationRun } from "@forge/db";
 import type { Services } from "../server/services.js";
 import type { ExecutorResolver } from "./executors.js";
 import { createPlanningLanguageModel, isModelConfigured, resolveSettingsForExecutor } from "../execution/providers.js";
+import type { LocalCliErrorContext } from "../execution/local-cli-runner.js";
 import { readOnlyArgs } from "../execution/workflow-executor.js";
 
 const DEFAULT_LOCAL_CLI_TIMEOUT_MS = 30 * 60_000;
@@ -87,11 +88,11 @@ export function parseAutomationReport(rawOutput: string) {
     if (parsed.success) return parsed.data;
     const err = errorSentinel.safeParse(json);
     if (err.success) {
-      throw new Error(
+      const reason =
         typeof err.data.error === "string"
-          ? err.data.error
-          : "Automation reported insufficient access or tools."
-      );
+          ? err.data.error.trim()
+          : "Automation reported insufficient access or tools.";
+      throw Object.assign(new Error(reason), { isReportedError: true });
     }
   }
 
@@ -103,17 +104,108 @@ export function parseAutomationReport(rawOutput: string) {
 }
 
 function excerptDetail(cause: unknown, extra?: string): string | undefined {
+  const causeMsg =
+    cause instanceof Error && cause.message.trim()
+      ? cause.message.trim()
+      : typeof cause === "string" && cause.trim()
+        ? cause.trim()
+        : "";
+  const extraMsg = extra?.trim() ?? "";
   const parts: string[] = [];
-  if (cause instanceof Error && cause.message.trim()) {
-    parts.push(cause.message.trim());
-  } else if (typeof cause === "string" && cause.trim()) {
-    parts.push(cause.trim());
+  if (causeMsg) {
+    parts.push(causeMsg);
   }
-  if (extra?.trim()) {
-    parts.push(extra.trim());
+  if (extraMsg && !causeMsg.includes(extraMsg)) {
+    parts.push(extraMsg);
   }
   const combined = parts.join("\n\n").trim();
   return combined ? combined.slice(0, 4000) : undefined;
+}
+
+type FailureStage = "setup" | "local-cli" | "model-api" | "report";
+
+const RATE_LIMIT_RE =
+  /\b(?:rate[_ -]?limit(?:ed)?|usage[_ -]?limit|insufficient_quota|quota[_ -]?exceeded|out of quota|plan limit|too many requests|billing[_ -]?hard[_ -]?limit|credits? exhausted)\b|\b(?:status|code|HTTP)\s*429\b|\b429\s+Too Many Requests\b/i;
+const AUTH_ERROR_RE =
+  /\b(?:not logged in|login required|please log ?in|please sign in|unauthorized|unauthenticated|authentication failed|invalid[_ -]?api[_ -]?key|api[_ -]?key.*(?:invalid|missing|expired)|token expired|refresh token.*(?:expired|invalid)|MISSING_CREDENTIAL)\b|\b(?:status|code|HTTP)\s*(?:401|403)\b/i;
+const PERMISSION_ERROR_RE =
+  /\b(?:EACCES|EPERM|permission denied|operation not permitted|read-only file system|not a directory)\b/i;
+const NETWORK_ERROR_RE =
+  /\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|network error|connection (?:reset|refused|closed|timed out)|fetch failed)\b/i;
+
+export function classifyAutomationFailure(
+  stage: FailureStage,
+  cause: unknown,
+  extra?: string,
+  timeoutMs?: number
+): string {
+  const rawMessage =
+    cause instanceof Error ? cause.message.trim() : typeof cause === "string" ? cause.trim() : "";
+  const combined = [rawMessage, extra?.trim() ?? ""].filter(Boolean).join("\n");
+
+  if (stage === "setup") {
+    if (
+      rawMessage === "Workspace changed. Edit and authorize the automation again." ||
+      rawMessage === "Select a workspace and an available Local CLI." ||
+      rawMessage === "Check model settings."
+    ) {
+      return rawMessage;
+    }
+    if (rawMessage === "Model no longer available") {
+      return "Model configuration was not found";
+    }
+    return "Check the model and project workspace.";
+  }
+
+  if (stage === "report") {
+    if (cause && typeof cause === "object" && "isReportedError" in cause && rawMessage) {
+      return `Automation reported: ${rawMessage.slice(0, 400)}`;
+    }
+    if (rawMessage === "Empty model output") {
+      return "Executor returned empty output. Check execution steps or error details.";
+    }
+    return "No valid report. Check source access and model output.";
+  }
+
+  if (stage === "local-cli") {
+    if (/^Local CLI "([^"]+)" timed out after (\d+)s/.test(rawMessage)) {
+      return rawMessage;
+    }
+    if (/^Failed to start Local CLI/i.test(rawMessage) || /\bspawn\b.*\bENOENT\b|\bENOENT\b.*\bspawn\b/i.test(combined)) {
+      return "Failed to start Local CLI. Check installation and PATH.";
+    }
+    if (RATE_LIMIT_RE.test(combined)) {
+      return "Local CLI hit a rate limit or quota limit. Check plan quota or switch models.";
+    }
+    if (AUTH_ERROR_RE.test(combined)) {
+      return "Local CLI authentication failed. Sign in again or check credentials.";
+    }
+    if (PERMISSION_ERROR_RE.test(combined)) {
+      return "Local CLI permission denied. Check workspace and tool permissions.";
+    }
+    if (NETWORK_ERROR_RE.test(combined)) {
+      return "Local CLI network connection failed. Check network or proxy settings.";
+    }
+    return "Local CLI exited with an error. Expand error details to inspect the failure.";
+  }
+
+  const isTimeout =
+    (cause instanceof Error && cause.name === "TimeoutError") ||
+    /\b(?:timed? out|timeout|aborted due to timeout)\b/i.test(rawMessage);
+  if (isTimeout) {
+    const secs = Math.max(1, Math.round((timeoutMs ?? DEFAULT_MODEL_API_TIMEOUT_MS) / 1000));
+    return `Model request timed out after ${secs}s.`;
+  }
+  if (RATE_LIMIT_RE.test(combined)) {
+    return "Model request hit a rate limit or quota limit. Check API quota or switch models.";
+  }
+  if (AUTH_ERROR_RE.test(combined)) {
+    return "Model API authentication failed. Check the API key and base URL.";
+  }
+  if (NETWORK_ERROR_RE.test(combined)) {
+    return "Model request network connection failed. Check network or proxy settings.";
+  }
+  return "Model request failed. Check model settings and connectivity.";
 }
 
 export function nextAt(scheduleOrConfig: Pick<AutomationConfig, "schedule" | "intervalMinutes"> | number, now = Date.now()) {
@@ -134,14 +226,14 @@ export function createAutomations(services: Services & ExecutorResolver) {
   async function execute(item: Automation, run: AutomationRun, controller: AbortController) {
     const { config, projectId } = item;
     const write = config.mode === "execute";
-    let failure = "Check the model and project workspace.";
+    let stage: FailureStage = "setup";
+    let activeTimeoutMs = DEFAULT_LOCAL_CLI_TIMEOUT_MS;
     let stderrExcerpt = "";
     try {
       const project = (await projects.listProjects()).find(p => p.id === projectId);
       if (!project) throw new Error("Missing project");
       if (write && (!project.workspacePath || project.workspacePath !== config.authorizedWorkspace)) {
-        failure = "Workspace changed. Edit and authorize the automation again.";
-        throw new Error(failure);
+        throw new Error("Workspace changed. Edit and authorize the automation again.");
       }
       const settings = await executionSettings.getExecutionSettings();
       if (config.modelConfigId && !settings.modelConfigs.some(m => m.id === config.modelConfigId)) {
@@ -173,6 +265,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
         : executor.executorType === "local-cli"
           ? DEFAULT_LOCAL_CLI_TIMEOUT_MS
           : DEFAULT_MODEL_API_TIMEOUT_MS;
+      activeTimeoutMs = timeoutMs;
       if (executor.executorType === "local-cli") {
         const preset = getLocalCliPreset(presetId);
         if (!project.workspacePath || !preset) {
@@ -193,7 +286,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
           : userExtraArgs || undefined;
         const permissionMode = write && preset.supportsAutoApprove
           ? "auto-approve" : "default";
-        failure = "Local CLI failed. Check login, tools and workspace access.";
+        stage = "local-cli";
         let lastProgressFlush = 0;
         const cliResult = await runLocalCliPrompt({
           presetId: preset.id, cwd: project.workspacePath, prompt, streamJson: true,
@@ -231,7 +324,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
         }
       } else {
         if (write || !isModelConfigured(effective)) throw new Error("Check model settings.");
-        failure = "Model request failed. Check model settings and connectivity.";
+        stage = "model-api";
         output = (await generateText({
           model: createPlanningLanguageModel(effective),
           prompt,
@@ -241,7 +334,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
       if (controller.signal.aborted) {
         throw new Error("Cancelled by user");
       }
-      failure = "No valid report. Check source access and model output.";
+      stage = "report";
       const data = parseAutomationReport(output);
       // Only suppress findings whose latest content is unchanged; allow regressions or updates to resurface.
       const latestByKey = new Map<string, { title: string; action: string }>();
@@ -267,6 +360,18 @@ export function createAutomations(services: Services & ExecutorResolver) {
       run.result.errorDetail = undefined;
       run.status = "succeeded";
     } catch (cause) {
+      if (cause && typeof cause === "object") {
+        const cliCtx = cause as LocalCliErrorContext;
+        if (cliCtx.trace?.length) {
+          run.result.trace = cliCtx.trace.slice(-300);
+        }
+        if (cliCtx.sessionId) {
+          run.result.sessionId = cliCtx.sessionId;
+        }
+        if (!stderrExcerpt && cliCtx.stderr?.trim()) {
+          stderrExcerpt = cliCtx.stderr.trim().slice(-1500);
+        }
+      }
       run.result.liveOutput = undefined;
       if (controller.signal.aborted) {
         run.status = "cancelled";
@@ -274,7 +379,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
         run.result.errorDetail = undefined;
       } else {
         run.status = "failed";
-        run.result.summary = failure;
+        run.result.summary = classifyAutomationFailure(stage, cause, stderrExcerpt, activeTimeoutMs);
         run.result.errorDetail = excerptDetail(cause, stderrExcerpt);
       }
     }

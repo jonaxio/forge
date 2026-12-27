@@ -4,7 +4,19 @@ import type { Task } from "./tasks.js";
 import type { Requirement } from "./requirements.js";
 
 export type ServerHealth = ReturnType<typeof createHealthPayload>;
-export type InstanceStatus = { port: number; busy: boolean };
+export type OutdatedPeerInstance = {
+  port: number;
+  revision: string | null;
+  legacySchedulerRisk: boolean;
+};
+
+export type InstanceStatus = {
+  port: number;
+  busy: boolean;
+  revision?: string | null;
+  schedulerPort?: number | null;
+  outdatedPeers?: OutdatedPeerInstance[];
+};
 
 export type RealtimeEvent =
   | { type: "instance.changed" }

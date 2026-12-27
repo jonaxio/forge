@@ -47,12 +47,16 @@ function formatRunReportMarkdown(
   goal: string,
   startedAt: string,
   summary: string,
-  findings: Array<{ title: string; action: string }>
+  findings: Array<{ title: string; action: string }>,
+  errorDetail?: string
 ) {
   const parts = [
     `## ${automationName}`,
     summary.trim()
   ];
+  if (errorDetail?.trim()) {
+    parts.push(`\`\`\`text\n${errorDetail.trim().slice(0, 2000)}\n\`\`\``);
+  }
   if (findings.length > 0) {
     parts.push(
       findings
@@ -208,7 +212,8 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               item.config.goal,
               run.startedAt,
               run.result.summary,
-              finding ? [finding] : run.result.findings
+              finding ? [finding] : run.result.findings,
+              run.status === "failed" ? run.result.errorDetail : undefined
             );
             const { workflowRun, nodeRuns } = await workflowRuns.createWorkflowRunWithNodes({
               taskId: created.id,

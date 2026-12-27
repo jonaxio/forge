@@ -9,11 +9,13 @@ import {
 } from "@forge/core";
 import {
   changeAutomation,
+  getInstanceStatus,
   listAutomations,
   type AutomationCommand,
   type AutomationConfig,
   type AutomationEntry,
   type AutomationRun,
+  type OutdatedPeerInstance,
   type Project,
   type Task
 } from "@forge/sdk";
@@ -22,10 +24,12 @@ import {
   ForgeAlert,
   ForgeButton,
   ForgeCheckbox,
+  ForgeDetails,
   ForgeDialog,
   ForgeForm,
   ForgeInput,
   ForgeSelect,
+  ForgeSummary,
   ForgeTextarea,
   SegmentedControl,
   StatusBadge,
@@ -33,7 +37,12 @@ import {
 } from "@forge/ui";
 import { getMessages, type Locale } from "../../i18n";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
-import { userError } from "../../shared/user-error";
+import {
+  formatFailedAutomationHint,
+  formatFailedAutomationSummary,
+  formatLegacyPeerWarning,
+  userError
+} from "../../shared/user-error";
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
 import { AutomationTraceBlock } from "./AutomationStageView";
 
@@ -159,6 +168,26 @@ export function Automations({
   const [revision, refresh] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [closeAfterDraft, setCloseAfterDraft] = useState(false);
+  const [outdatedPeers, setOutdatedPeers] = useState<OutdatedPeerInstance[]>([]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let active = true;
+    getInstanceStatus()
+      .then((status) => {
+        if (active) {
+          setOutdatedPeers(Array.isArray(status?.outdatedPeers) ? status.outdatedPeers : []);
+        }
+      })
+      .catch(() => {
+        if (active) setOutdatedPeers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, version, revision]);
+
+  const legacyPeerWarning = formatLegacyPeerWarning(outdatedPeers, zh);
 
   const current = items.find((a) => a.id === selected);
   const unread = items.reduce((n, a) => n + a.unread, 0);
@@ -668,6 +697,7 @@ export function Automations({
           >
             <div className="automation-content" aria-busy={busy}>
               {error && <ForgeAlert tone="danger">{error}</ForgeAlert>}
+              {legacyPeerWarning && <ForgeAlert tone="warning">{legacyPeerWarning}</ForgeAlert>}
 
               {draft ? (
                 <ForgeForm
@@ -1482,16 +1512,23 @@ export function Automations({
                       />
                       <p>
                         {run.status === "failed"
-                          ? userError(run.result.summary, locale)
+                          ? formatFailedAutomationSummary(run, locale)
                           : run.result.summary}
                       </p>
-                      {run.status === "failed" && run.result.mode === "execute" && (
-                        <small>
-                          {zh
-                            ? "重试前请检查工作区是否已有变更。"
-                            : "Check for changes before retrying."}
-                        </small>
-                      )}
+                      {run.status === "failed" && run.result.errorDetail ? (
+                        <ForgeDetails className="automation-trace-details automation-error-details">
+                          <ForgeSummary className="automation-trace-summary">
+                            <StatusBeacon size="sm" tone="danger" />
+                            <span>{zh ? "查看错误详情" : "View error details"}</span>
+                          </ForgeSummary>
+                          <pre className="automation-trace-detail automation-error-pre">
+                            {run.result.errorDetail}
+                          </pre>
+                        </ForgeDetails>
+                      ) : null}
+                      {formatFailedAutomationHint(run, zh) ? (
+                        <small>{formatFailedAutomationHint(run, zh)}</small>
+                      ) : null}
                       {run.result.findings.map((f) => {
                         const decide = (decision: "task" | "requirement" | "dismiss") =>
                           submit({

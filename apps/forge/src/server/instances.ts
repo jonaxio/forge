@@ -7,7 +7,28 @@ import type { createAutomations } from "../orchestration/automations.js";
 
 export function registerInstanceRoutes(api: Hono, { coordinator, tasks }: Services) {
   if (coordinator) {
-    api.get("/instance", c => c.json({ port: coordinator.port, busy: coordinator.busy() }));
+    api.get("/instance", c => {
+      const schedulerOwner = coordinator.owner("scheduler");
+      const outdatedPeers = coordinator.buildTime > 0
+        ? coordinator.peers()
+            .filter(peer =>
+              peer.buildTime < coordinator.buildTime &&
+              (!coordinator.codeRevision || peer.codeRevision !== coordinator.codeRevision)
+            )
+            .map(peer => ({
+              port: peer.port,
+              revision: peer.codeRevision || null,
+              legacySchedulerRisk: peer.buildTime === 0
+            }))
+        : [];
+      return c.json({
+        port: coordinator.port,
+        busy: coordinator.busy(),
+        revision: coordinator.codeRevision || null,
+        schedulerPort: schedulerOwner?.port ?? null,
+        outdatedPeers
+      });
+    });
     api.use("/tasks/:instanceTask/*", async (c, next) => {
       if (c.req.method === "GET" || c.req.path.endsWith("/workflow-runs")) return next();
       const id = c.req.param("instanceTask");
@@ -62,7 +83,7 @@ export function instanceLifecycle(
   }
   async function initialize() {
     coordinator?.heartbeat();
-    let leader = !coordinator || coordinator.claim("scheduler");
+    let leader = !coordinator || coordinator.claimScheduler();
     if (leader) await recover();
     if (coordinator) {
       let recovering = false;
@@ -71,10 +92,11 @@ export function instanceLifecycle(
         try {
           const { changed, departed } = coordinator.heartbeat();
           if (changed) realtimeEvents.publish({ type: "instance.changed" });
-          pending ||= departed;
-          if (recovering || (leader && !pending)) return;
-          if (!leader && !coordinator.claim("scheduler")) return;
-          leader = true;
+          const nowLeader = coordinator.claimScheduler();
+          const becameLeader = !leader && nowLeader;
+          leader = nowLeader;
+          pending ||= departed || becameLeader;
+          if (recovering || !leader || !pending) return;
           pending = false;
           recovering = true;
           void recover().catch(error => {
@@ -91,6 +113,9 @@ export function instanceLifecycle(
     }
     if (scheduled) {
       timers.push(setInterval(() => {
+        if (coordinator) {
+          leader = coordinator.claimScheduler();
+        }
         if (!leader) return;
         void scheduler.runDueCronTriggers();
         automations.tick();

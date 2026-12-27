@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { formatAutomationSchedule, normalizeAutomationSchedule } from "@forge/core";
 import {
   changeAutomation,
+  getInstanceStatus,
   listAutomations,
   type AutomationCommand,
   type AutomationEntry,
   type AutomationRun,
   type NodeRunTraceItem,
+  type OutdatedPeerInstance,
   type Project,
   type Task
 } from "@forge/sdk";
@@ -23,7 +25,12 @@ import {
 } from "@forge/ui";
 import { getMessages, type Locale } from "../../i18n";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
-import { userError } from "../../shared/user-error";
+import {
+  formatFailedAutomationHint,
+  formatFailedAutomationSummary,
+  formatLegacyPeerWarning,
+  userError
+} from "../../shared/user-error";
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
 
 type RunFilter = "all" | "findings" | "failed" | "unread";
@@ -191,6 +198,23 @@ export function AutomationStageView({
   const [runFilter, setRunFilter] = useState<RunFilter>("all");
   const [selectedRunId, setSelectedRunId] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [outdatedPeers, setOutdatedPeers] = useState<OutdatedPeerInstance[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    getInstanceStatus()
+      .then((status) => {
+        if (active) {
+          setOutdatedPeers(Array.isArray(status?.outdatedPeers) ? status.outdatedPeers : []);
+        }
+      })
+      .catch(() => {
+        if (active) setOutdatedPeers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [version, revision]);
 
   useEffect(() => {
     setSelectedRunId("");
@@ -410,6 +434,8 @@ export function AutomationStageView({
       ? (zh ? "已运行 " : "Elapsed ") + formatElapsed(activeRun.startedAt, null, nowMs)
       : (zh ? "耗时 " : "Duration ") + formatElapsed(activeRun.startedAt, activeRun.finishedAt, nowMs)
     : "";
+  const legacyPeerWarning = formatLegacyPeerWarning(outdatedPeers, zh);
+  const failedRunHint = activeRun ? formatFailedAutomationHint(activeRun, zh) : null;
 
   return (
     <div className="automation-stage" data-testid="automation-stage-view">
@@ -522,6 +548,7 @@ export function AutomationStageView({
       <div className="automation-stage-body">
         <div className="automation-stage-body-inner">
           {error ? <ForgeAlert tone="danger">{error}</ForgeAlert> : null}
+          {legacyPeerWarning ? <ForgeAlert tone="warning">{legacyPeerWarning}</ForgeAlert> : null}
 
           {removing ? (
             <ForgeAlert tone="warning">
@@ -791,7 +818,7 @@ export function AutomationStageView({
                         <MarkdownMessage
                           content={
                             activeRun.status === "failed"
-                              ? userError(activeRun.result.summary, locale)
+                              ? formatFailedAutomationSummary(activeRun, locale)
                               : activeRun.status === "cancelled"
                                 ? zh
                                   ? "已手动停止本次执行。"
@@ -816,13 +843,7 @@ export function AutomationStageView({
                     </ForgeDetails>
                   ) : null}
 
-                  {activeRun.status === "failed" && activeRun.result.mode === "execute" ? (
-                    <small>
-                      {zh
-                        ? "重试前请检查工作区是否已有变更。"
-                        : "Check for workspace changes before retrying."}
-                    </small>
-                  ) : null}
+                  {failedRunHint ? <small>{failedRunHint}</small> : null}
 
                   {activeRun.result.findings.length > 0 ? (
                     <section className="automation-run-section automation-stage-findings">
