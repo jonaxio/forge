@@ -36,6 +36,32 @@ forge stop --port 8666         # refuses to interrupt active running Tasks or Wo
 forge doctor
 ```
 
+## Releasing
+
+Follow these steps when cutting a new Forge release (`vX.Y.Z`) or publishing `@jonaxliang/forge` to npm:
+
+1. **Verify clean `master`**: Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` on a clean working tree.
+2. **Bump version & changelog**:
+   - Update `"version": "X.Y.Z"` in root [`package.json`](../package.json) and [`apps/forge/package.json`](../apps/forge/package.json).
+   - Move `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD` in [`CHANGELOG.md`](../CHANGELOG.md).
+   - Commit (`chore(release): vX.Y.Z`) and push `master`.
+3. **Tag and push to trigger GitHub Release**:
+   ```sh
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml) automatically:
+   - Builds platform bundles (`forge-vX.Y.Z-{linux-x64,macos-arm64}.tar.gz` and `forgecli-vX.Y.Z-{linux-x64,macos-arm64}.tar.gz`).
+   - Runs `node scripts/pack-npm.mjs --skip-build --version "$VERSION" --stable-copy` to attach both `jonaxliang-forge-X.Y.Z.tgz` and the stable `forge-npm.tgz` (consumed by [`install.sh`](../install.sh) and `releases/latest/download/forge-npm.tgz`), plus `SHA256SUMS.txt`.
+   - Publishes `forge-npm.tgz` to npm (`@jonaxliang/forge`) when the `NPM_TOKEN` repository secret is configured.
+4. **Manual npm publish (when `NPM_TOKEN` is not configured in CI)**:
+   Verify npm login (`npm whoami`) and run:
+   ```sh
+   pnpm publish:npm
+   ```
+5. **Isolated verification**:
+   When testing [`scripts/pack-npm.mjs`](../scripts/pack-npm.mjs) or [`install.sh`](../install.sh) on a developer machine, install into a disposable directory (`node scripts/pack-npm.mjs --install --prefix "$(mktemp -d)"` or `FORGE_NPM_PREFIX="$(mktemp -d)" ./install.sh`) rather than mutating the host's global npm prefix.
+
 ## Managing Forge instances
 
 Run `./forge.sh` with no arguments for the interactive menu. Enter an instance number to manage it, or type `r1` to restart the first instance directly. If a restart, upgrade, or rollback fails, the menu prints the cause and refreshed service status above the prompt.

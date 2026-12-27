@@ -48,6 +48,7 @@ when starting from the repository root. Apply them together with this guide.
 | Schema, persistence | packages/db/src | [Database](packages/db/AGENTS.md) |
 | API client | packages/sdk/src/api and types | [Server contract](apps/forge/src/AGENTS.md) |
 | Agent discovery | apps/forgecli/src | Test parsing, configuration writes and diagnostics |
+| Release, npm publish, global CLI | scripts/pack-npm.mjs, install.sh | [Releasing](docs/operations.md#releasing) |
 
 ## Working rules
 
@@ -97,6 +98,7 @@ when starting from the repository root. Apply them together with this guide.
 - Do not force-push or use destructive Git commands such as `git reset --hard`
   or `git checkout --` unless explicitly requested.
 - Never expose, print, or commit real `model_api_key` secrets, auth tokens, or `.forge/` runtime data.
+- Verify global CLI packaging and `install.sh` against an isolated temporary prefix (`--prefix` or `FORGE_NPM_PREFIX`); keep the host's global npm prefix untouched unless explicitly asked to install locally.
 - Treat dirty or untracked files as user-owned unless you created them in the current task.
 - Keep comments sparse and useful. Do not narrate obvious code.
 - Default to ASCII in new files unless the file or product copy clearly requires Chinese or other Unicode text.

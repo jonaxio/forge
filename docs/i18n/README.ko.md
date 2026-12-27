@@ -59,15 +59,16 @@ flowchart LR
 
 ## 빠른 시작
 
-**사전 요구 사항:** Node.js 22+ · pnpm 9+ · Git (macOS/Linux에서 `./forge.sh` 사용 시 `lsof` 필요)
+**사전 요구 사항:** Node.js 22+ · Git
 
 ```bash
-git clone https://github.com/jonaxliang/forge.git
-cd forge
-pnpm install
-./forge.sh doctor
-./forge.sh start
+# 한 줄 글로벌 설치 (macOS / Linux — npm -g로 `forge`와 `forgecli` 설치)
+curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+
+forge --daemon   # 백그라운드에서 Forge 시작 (포그라운드 실행은 `forge`)
 ```
+
+> `npm install -g @jonaxliang/forge`(npm 레지스트리) 또는 `npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz`(GitHub Releases)로도 바로 설치할 수 있습니다. SQLite 데이터는 `~/.forge/` 아래에 보존되어 업그레이드 시에도 유지됩니다.
 
 **[http://localhost:8666](http://localhost:8666)** 을 엽니다 — React 웹 콘솔과 Hono API가 하나의 포트를 공유합니다 (헬스 체크: `/api/health`).
 
@@ -76,10 +77,16 @@ pnpm install
 3. **태스크 모드**에서 스레드를 시작하거나 **워크플로우 모드**에서 목표를 작성합니다.
 
 <details>
-<summary><strong>자주 쓰는 <code>./forge.sh</code> 명령어 및 인스턴스 관리</strong></summary>
+<summary><strong>소스에서 실행 및 <code>./forge.sh</code> 멀티 인스턴스 관리</strong></summary>
+
+소스 실행에는 **Node.js 22+**, **pnpm 9+**, **Git**(macOS/Linux에서 `./forge.sh` 사용 시 `lsof`)이 필요합니다:
 
 ```bash
-./forge.sh                     # 대화형 인스턴스 관리 메뉴
+git clone https://github.com/jonaxliang/forge.git
+cd forge
+pnpm install
+./forge.sh doctor
+./forge.sh start               # 대화형 메뉴는 ./forge.sh
 ./forge.sh status              # 설정된 모든 인스턴스 상태 확인
 ./forge.sh start main --watch  # 포그라운드 워치 모드 실행
 ./forge.sh restart main        # 로컬 체크아웃 재빌드 및 재시작

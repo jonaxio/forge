@@ -52,4 +52,5 @@ from simulated runs.
 Explain the user-visible change, affected packages, checks run and remaining risks.
 Include screenshots for UI changes and upgrade coverage for schema changes.
 Update the relevant README files when setup or supported behavior changes.
+For tagging releases and publishing the global npm package, see [Releasing](docs/operations.md#releasing).
 Report vulnerabilities through [SECURITY.md](SECURITY.md).

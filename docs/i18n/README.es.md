@@ -59,15 +59,16 @@ flowchart LR
 
 ## Inicio rápido
 
-**Requisitos:** Node.js 22+ · pnpm 9+ · Git (`lsof` en macOS/Linux para `./forge.sh`)
+**Requisitos:** Node.js 22+ · Git
 
 ```bash
-git clone https://github.com/jonaxliang/forge.git
-cd forge
-pnpm install
-./forge.sh doctor
-./forge.sh start
+# Instalación global en una línea (macOS / Linux — instala `forge` y `forgecli` vía npm -g)
+curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+
+forge --daemon   # inicia Forge en segundo plano (o ejecuta `forge` en primer plano)
 ```
+
+> También se puede instalar directamente con `npm install -g @jonaxliang/forge` (registro npm) o `npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz` (GitHub Releases). Los datos SQLite se guardan en `~/.forge/` y se conservan tras actualizar.
 
 Abre **[http://localhost:8666](http://localhost:8666)** — la consola Web React y la API Hono comparten un único puerto (health check: `/api/health`).
 
@@ -76,10 +77,16 @@ Abre **[http://localhost:8666](http://localhost:8666)** — la consola Web React
 3. Inicia un hilo en **Modo Tarea** o redacta un objetivo en **Modo Flujo de trabajo**.
 
 <details>
-<summary><strong>Comandos diarios de <code>./forge.sh</code> y gestión de instancias</strong></summary>
+<summary><strong>Ejecutar desde el código fuente y gestión multi-instancia con <code>./forge.sh</code></strong></summary>
+
+Requiere **Node.js 22+**, **pnpm 9+**, **Git** (`lsof` en macOS/Linux para `./forge.sh`):
 
 ```bash
-./forge.sh                     # menú interactivo de gestión de instancias
+git clone https://github.com/jonaxliang/forge.git
+cd forge
+pnpm install
+./forge.sh doctor
+./forge.sh start               # o ./forge.sh para el menú interactivo
 ./forge.sh status              # revisar el estado de las instancias
 ./forge.sh start main --watch  # ejecutar en primer plano en modo watch
 ./forge.sh restart main        # recompilar y reiniciar la copia local
