@@ -60,7 +60,7 @@ online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainers by opening a private contact through
-[GitHub Security Advisories](https://github.com/jonaxliang/forge/security/advisories/new)
+[GitHub Security Advisories](https://github.com/jonaxio/forge/security/advisories/new)
 or contacting the repository owner directly via GitHub. All complaints will be
 reviewed and investigated promptly and fairly.
 

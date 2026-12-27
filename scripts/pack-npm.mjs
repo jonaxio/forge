@@ -28,7 +28,7 @@ export function normalizePackageVersion(rawVersion, fallback = "0.1.0") {
 }
 
 export async function stageNpmPackage({
-  packageName = process.env.FORGE_NPM_PACKAGE_NAME?.trim() || "@jonaxliang/forge",
+  packageName = process.env.FORGE_NPM_PACKAGE_NAME?.trim() || "@jonaxio/forge",
   repoRoot = repositoryRoot,
   stageDirectory = join(repoRoot, "release", "npm-package"),
   versionOverride

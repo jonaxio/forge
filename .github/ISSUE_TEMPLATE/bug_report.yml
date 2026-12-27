@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug! For security vulnerabilities, please use
-        [GitHub Private Vulnerability Reporting](https://github.com/jonaxliang/forge/security/advisories/new)
+        [GitHub Private Vulnerability Reporting](https://github.com/jonaxio/forge/security/advisories/new)
         instead of a public issue.
 
   - type: textarea

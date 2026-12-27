@@ -148,7 +148,7 @@ test("install.sh installs directly from npm when published and honors strict-all
     const log = await readFile(logFile, "utf8");
     assert.match(
       log,
-      /npm install -g @jonaxliang\/forge@latest --prefix \/tmp\/fake-prefix --allow-scripts=better-sqlite3/
+      /npm install -g @jonaxio\/forge@latest --prefix \/tmp\/fake-prefix --allow-scripts=better-sqlite3/
     );
   } finally {
     await rm(dir, { force: true, recursive: true });
@@ -167,7 +167,7 @@ test("install.sh falls back to GitHub Release forge-npm.tgz when npm registry ha
     const log = await readFile(logFile, "utf8");
     assert.match(
       log,
-      /curl -fsSLI https:\/\/github\.com\/jonaxliang\/forge\/releases\/latest\/download\/forge-npm\.tgz/
+      /curl -fsSLI https:\/\/github\.com\/jonaxio\/forge\/releases\/latest\/download\/forge-npm\.tgz/
     );
     assert.match(log, /npm install -g .*forge-npm\.tgz/);
   } finally {
@@ -188,7 +188,7 @@ test("install.sh falls back to building from GitHub source archive before the fi
     const log = await readFile(logFile, "utf8");
     assert.match(
       log,
-      /curl -fsSL https:\/\/github\.com\/jonaxliang\/forge\/archive\/refs\/heads\/master\.tar\.gz/
+      /curl -fsSL https:\/\/github\.com\/jonaxio\/forge\/archive\/refs\/heads\/master\.tar\.gz/
     );
     assert.match(log, /pnpm install --frozen-lockfile/);
     assert.match(log, /npm install -g .*\/release\/forge-npm\.tgz/);

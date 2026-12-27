@@ -51,7 +51,7 @@ describe("resolveForgeSqlitePath", () => {
     try {
       expect(
         resolveForgeSqlitePath({
-          currentDirectory: "/home/user/.local/npm-global/lib/node_modules/@jonaxliang/forge/dist",
+          currentDirectory: "/home/user/.local/npm-global/lib/node_modules/@jonaxio/forge/dist",
           home
         })
       ).toBe(join(home, ".forge", "forge.sqlite"));

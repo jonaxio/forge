@@ -8,8 +8,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/jonaxliang/forge/stargazers"><img src="https://img.shields.io/github/stars/jonaxliang/forge?style=flat-square&logo=github&color=ff7b29" alt="GitHub Stars" /></a>
-    <a href="https://github.com/jonaxliang/forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jonaxliang/forge/ci.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI" /></a>
+    <a href="https://github.com/jonaxio/forge/stargazers"><img src="https://img.shields.io/github/stars/jonaxio/forge?style=flat-square&logo=github&color=ff7b29" alt="GitHub Stars" /></a>
+    <a href="https://github.com/jonaxio/forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jonaxio/forge/ci.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI" /></a>
     <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-3b82f6?style=flat-square" alt="Apache-2.0 License" /></a>
     <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 22+" />
     <img src="https://img.shields.io/badge/TypeScript-5.7%2B-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -63,12 +63,12 @@ flowchart LR
 
 ```bash
 # 一行命令全局安装（macOS / Linux，通过 npm -g 安装 `forge` 与 `forgecli`）
-curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/jonaxio/forge/master/install.sh | sh
 
 forge --daemon   # 后台启动 Forge（或直接运行 `forge` 前台启动）
 ```
 
-> 也可直接通过 `npm install -g @jonaxliang/forge`（npm 仓库）或 `npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz`（GitHub Releases；若开启了 npm 11 `strict-allow-scripts` 请附加 `--allow-scripts=better-sqlite3`）全局安装。SQLite 数据默认保存在 `~/.forge/` 下，升级不会丢失数据。
+> 也可直接通过 `npm install -g @jonaxio/forge`（npm 仓库）或 `npm install -g https://github.com/jonaxio/forge/releases/latest/download/forge-npm.tgz`（GitHub Releases；若开启了 npm 11 `strict-allow-scripts` 请附加 `--allow-scripts=better-sqlite3`）全局安装。SQLite 数据默认保存在 `~/.forge/` 下，升级不会丢失数据。
 
 打开 **[http://localhost:8666](http://localhost:8666)** — Web 控制台与 Hono API 共用同一端口（健康检查：`/api/health`）。
 
@@ -95,7 +95,7 @@ forge stop                     # 空闲时安全停止服务
 源码模式需要 **Node.js 22+**、**pnpm 9+**、**Git**（macOS / Linux 下使用 `./forge.sh` 需安装 `lsof`）：
 
 ```bash
-git clone https://github.com/jonaxliang/forge.git
+git clone https://github.com/jonaxio/forge.git
 cd forge
 pnpm install
 ./forge.sh doctor

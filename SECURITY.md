@@ -2,7 +2,7 @@
 
 ## Report a vulnerability
 
-Use [GitHub Private Vulnerability Reporting](https://github.com/jonaxliang/forge/security/advisories/new)
+Use [GitHub Private Vulnerability Reporting](https://github.com/jonaxio/forge/security/advisories/new)
 to report a suspected vulnerability. Do not include exploit details, credentials,
 or sensitive data in a public issue.
 

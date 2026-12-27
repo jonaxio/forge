@@ -6,11 +6,11 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jonaxliang/forge.git"
+    "url": "git+https://github.com/jonaxio/forge.git"
   },
-  "homepage": "https://github.com/jonaxliang/forge#readme",
+  "homepage": "https://github.com/jonaxio/forge#readme",
   "bugs": {
-    "url": "https://github.com/jonaxliang/forge/issues"
+    "url": "https://github.com/jonaxio/forge/issues"
   },
   "keywords": [
     "ai-agents",

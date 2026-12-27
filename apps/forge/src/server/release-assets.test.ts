@@ -37,7 +37,7 @@ describe("resolveReleaseAssetsRoot", () => {
     temporaryDirectories.push(home);
 
     const resolved = resolveReleaseAssetsRoot({
-      currentDirectory: "/usr/local/lib/node_modules/@jonaxliang/forge/dist",
+      currentDirectory: "/usr/local/lib/node_modules/@jonaxio/forge/dist",
       home
     });
 

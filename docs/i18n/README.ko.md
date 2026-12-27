@@ -8,8 +8,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/jonaxliang/forge/stargazers"><img src="https://img.shields.io/github/stars/jonaxliang/forge?style=flat-square&logo=github&color=ff7b29" alt="GitHub Stars" /></a>
-    <a href="https://github.com/jonaxliang/forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jonaxliang/forge/ci.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI" /></a>
+    <a href="https://github.com/jonaxio/forge/stargazers"><img src="https://img.shields.io/github/stars/jonaxio/forge?style=flat-square&logo=github&color=ff7b29" alt="GitHub Stars" /></a>
+    <a href="https://github.com/jonaxio/forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jonaxio/forge/ci.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI" /></a>
     <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-3b82f6?style=flat-square" alt="Apache-2.0 License" /></a>
     <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 22+" />
     <img src="https://img.shields.io/badge/TypeScript-5.7%2B-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -63,12 +63,12 @@ flowchart LR
 
 ```bash
 # 한 줄 글로벌 설치 (macOS / Linux — npm -g로 `forge`와 `forgecli` 설치)
-curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/jonaxio/forge/master/install.sh | sh
 
 forge --daemon   # 백그라운드에서 Forge 시작 (포그라운드 실행은 `forge`)
 ```
 
-> `npm install -g @jonaxliang/forge`(npm 레지스트리) 또는 `npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz`(GitHub Releases)로도 바로 설치할 수 있습니다. SQLite 데이터는 `~/.forge/` 아래에 보존되어 업그레이드 시에도 유지됩니다.
+> `npm install -g @jonaxio/forge`(npm 레지스트리) 또는 `npm install -g https://github.com/jonaxio/forge/releases/latest/download/forge-npm.tgz`(GitHub Releases)로도 바로 설치할 수 있습니다. SQLite 데이터는 `~/.forge/` 아래에 보존되어 업그레이드 시에도 유지됩니다.
 
 **[http://localhost:8666](http://localhost:8666)** 을 엽니다 — React 웹 콘솔과 Hono API가 하나의 포트를 공유합니다 (헬스 체크: `/api/health`).
 
@@ -82,7 +82,7 @@ forge --daemon   # 백그라운드에서 Forge 시작 (포그라운드 실행은
 소스 실행에는 **Node.js 22+**, **pnpm 9+**, **Git**(macOS/Linux에서 `./forge.sh` 사용 시 `lsof`)이 필요합니다:
 
 ```bash
-git clone https://github.com/jonaxliang/forge.git
+git clone https://github.com/jonaxio/forge.git
 cd forge
 pnpm install
 ./forge.sh doctor

@@ -8,8 +8,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/jonaxliang/forge/stargazers"><img src="https://img.shields.io/github/stars/jonaxliang/forge?style=flat-square&logo=github&color=ff7b29" alt="GitHub Stars" /></a>
-    <a href="https://github.com/jonaxliang/forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jonaxliang/forge/ci.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI" /></a>
+    <a href="https://github.com/jonaxio/forge/stargazers"><img src="https://img.shields.io/github/stars/jonaxio/forge?style=flat-square&logo=github&color=ff7b29" alt="GitHub Stars" /></a>
+    <a href="https://github.com/jonaxio/forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jonaxio/forge/ci.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI" /></a>
     <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-3b82f6?style=flat-square" alt="Licencia Apache-2.0" /></a>
     <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 22+" />
     <img src="https://img.shields.io/badge/TypeScript-5.7%2B-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -63,12 +63,12 @@ flowchart LR
 
 ```bash
 # Instalación global en una línea (macOS / Linux — instala `forge` y `forgecli` vía npm -g)
-curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/jonaxio/forge/master/install.sh | sh
 
 forge --daemon   # inicia Forge en segundo plano (o ejecuta `forge` en primer plano)
 ```
 
-> También se puede instalar directamente con `npm install -g @jonaxliang/forge` (registro npm) o `npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz` (GitHub Releases). Los datos SQLite se guardan en `~/.forge/` y se conservan tras actualizar.
+> También se puede instalar directamente con `npm install -g @jonaxio/forge` (registro npm) o `npm install -g https://github.com/jonaxio/forge/releases/latest/download/forge-npm.tgz` (GitHub Releases). Los datos SQLite se guardan en `~/.forge/` y se conservan tras actualizar.
 
 Abre **[http://localhost:8666](http://localhost:8666)** — la consola Web React y la API Hono comparten un único puerto (health check: `/api/health`).
 
@@ -82,7 +82,7 @@ Abre **[http://localhost:8666](http://localhost:8666)** — la consola Web React
 Requiere **Node.js 22+**, **pnpm 9+**, **Git** (`lsof` en macOS/Linux para `./forge.sh`):
 
 ```bash
-git clone https://github.com/jonaxliang/forge.git
+git clone https://github.com/jonaxio/forge.git
 cd forge
 pnpm install
 ./forge.sh doctor

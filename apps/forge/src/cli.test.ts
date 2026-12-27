@@ -124,7 +124,7 @@ describe("forge global CLI", () => {
           status: 200
         })) as typeof fetch,
       findOccupants: () => [
-        { args: "node /usr/local/lib/node_modules/@jonaxliang/forge/dist/index.js", command: "node", pid: 777 }
+        { args: "node /usr/local/lib/node_modules/@jonaxio/forge/dist/index.js", command: "node", pid: 777 }
       ],
       home,
       killProcess,
@@ -144,7 +144,7 @@ describe("forge global CLI", () => {
       findOccupants: () =>
         stopped
           ? []
-          : [{ args: "node /usr/local/lib/node_modules/@jonaxliang/forge/dist/index.js", command: "node", pid: 777 }],
+          : [{ args: "node /usr/local/lib/node_modules/@jonaxio/forge/dist/index.js", command: "node", pid: 777 }],
       home,
       killProcess: (pid, signal) => {
         killProcess(pid, signal);
@@ -160,7 +160,7 @@ describe("forge global CLI", () => {
 
   it("reads recent logs and reports doctor diagnostics for global node_modules installs", async () => {
     const home = await createTempHome();
-    const fakeGlobalDist = join(home, "node_modules/@jonaxliang/forge/dist");
+    const fakeGlobalDist = join(home, "node_modules/@jonaxio/forge/dist");
     await mkdir(join(fakeGlobalDist, "web"), { recursive: true });
     await writeFile(join(fakeGlobalDist, "web/index.html"), "<!doctype html>");
     const logDir = join(home, ".forge/logs/28666");

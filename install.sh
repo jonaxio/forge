@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-FORGE_REPO="${FORGE_REPO:-jonaxliang/forge}"
-FORGE_NPM_PACKAGE="${FORGE_NPM_PACKAGE:-@jonaxliang/forge}"
+FORGE_REPO="${FORGE_REPO:-jonaxio/forge}"
+FORGE_NPM_PACKAGE="${FORGE_NPM_PACKAGE:-@jonaxio/forge}"
 FORGE_VERSION="${FORGE_VERSION:-latest}"
 FORGE_BRANCH="${FORGE_BRANCH:-master}"
 

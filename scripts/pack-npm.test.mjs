@@ -117,12 +117,12 @@ test("stageNpmPackage bundles internal workspace packages and exposes forge & fo
 
     const stageDirectory = join(root, "release/npm-package");
     const { manifest } = await stageNpmPackage({
-      packageName: "@jonaxliang/forge",
+      packageName: "@jonaxio/forge",
       repoRoot: root,
       stageDirectory
     });
 
-    assert.equal(manifest.name, "@jonaxliang/forge");
+    assert.equal(manifest.name, "@jonaxio/forge");
     assert.equal(manifest.version, "0.2.0");
     assert.deepEqual(manifest.bin, {
       forge: "./dist/cli.js",

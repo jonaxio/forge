@@ -9,16 +9,16 @@ For installation and an overview of Forge, see the [README](../README.md).
 End users can install `forge` and `forgecli` globally without cloning the repository:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jonaxliang/forge/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/jonaxio/forge/master/install.sh | sh
 # Or directly via npm (from npmjs.com or GitHub Releases):
-npm install -g @jonaxliang/forge
-npm install -g https://github.com/jonaxliang/forge/releases/latest/download/forge-npm.tgz
+npm install -g @jonaxio/forge
+npm install -g https://github.com/jonaxio/forge/releases/latest/download/forge-npm.tgz
 ```
 
 Maintainers can build or publish the global npm bundle from a checkout (GitHub Actions also attaches `forge-npm.tgz` to `v*.*.*` releases and publishes to npm when `NPM_TOKEN` is configured):
 
 ```sh
-pnpm pack:npm                  # builds and writes release/jonaxliang-forge-<version>.tgz
+pnpm pack:npm                  # builds and writes release/jonaxio-forge-<version>.tgz
 pnpm publish:npm               # builds, packs, and runs npm publish --access public
 pnpm install:global            # local test install via npm install -g
 ```
@@ -38,7 +38,7 @@ forge doctor
 
 ## Releasing
 
-Follow these steps when cutting a new Forge release (`vX.Y.Z`) or publishing `@jonaxliang/forge` to npm:
+Follow these steps when cutting a new Forge release (`vX.Y.Z`) or publishing `@jonaxio/forge` to npm:
 
 1. **Verify clean `master`**: Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` on a clean working tree.
 2. **Bump version & changelog**:
@@ -52,8 +52,8 @@ Follow these steps when cutting a new Forge release (`vX.Y.Z`) or publishing `@j
    ```
    [`.github/workflows/release.yml`](../.github/workflows/release.yml) automatically:
    - Builds platform bundles (`forge-vX.Y.Z-{linux-x64,macos-arm64}.tar.gz` and `forgecli-vX.Y.Z-{linux-x64,macos-arm64}.tar.gz`).
-   - Runs `node scripts/pack-npm.mjs --skip-build --version "$VERSION" --stable-copy` to attach both `jonaxliang-forge-X.Y.Z.tgz` and the stable `forge-npm.tgz` (consumed by [`install.sh`](../install.sh) and `releases/latest/download/forge-npm.tgz`), plus `SHA256SUMS.txt`.
-   - Publishes `forge-npm.tgz` to npm (`@jonaxliang/forge`) when the `NPM_TOKEN` repository secret is configured.
+   - Runs `node scripts/pack-npm.mjs --skip-build --version "$VERSION" --stable-copy` to attach both `jonaxio-forge-X.Y.Z.tgz` and the stable `forge-npm.tgz` (consumed by [`install.sh`](../install.sh) and `releases/latest/download/forge-npm.tgz`), plus `SHA256SUMS.txt`.
+   - Publishes `forge-npm.tgz` to npm (`@jonaxio/forge`) when the `NPM_TOKEN` repository secret is configured.
 4. **Manual npm publish (when `NPM_TOKEN` is not configured in CI)**:
    Verify npm login (`npm whoami`) and run:
    ```sh
