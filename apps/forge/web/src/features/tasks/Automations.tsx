@@ -32,6 +32,7 @@ import {
   StatusBeacon
 } from "@forge/ui";
 import { getMessages, type Locale } from "../../i18n";
+import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import { userError } from "../../shared/user-error";
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
 import { AutomationTraceBlock } from "./AutomationStageView";
@@ -160,6 +161,7 @@ export function Automations({
 
   const current = items.find((a) => a.id === selected);
   const unread = items.reduce((n, a) => n + a.unread, 0);
+  const enabledCount = items.filter((a) => a.enabled).length;
   const runningCount = items.filter(
     (a) => Boolean(a.running) || a.runs.some((r) => r.status === "running")
   ).length;
@@ -517,7 +519,11 @@ export function Automations({
                 ? zh
                   ? "设定目标、执行计划和权限边界，让 Forge 按计划巡检或代办。"
                   : "Set a goal, schedule, and permission level so Forge checks in or acts on cadence."
-                : undefined
+                : !current
+                  ? zh
+                    ? "按计划自动巡检项目、汇总进展，或在授权范围内直接处理。"
+                    : "Run scheduled checks, progress digests, or authorized automated fixes."
+                  : undefined
             }
             closeLabel={zh ? "关闭" : "Close"}
             onClose={() => {
@@ -590,9 +596,30 @@ export function Automations({
                   {zh ? "返回列表" : "Back to list"}
                 </ForgeButton>
               ) : (
-                <ForgeButton variant="ember" onClick={startCreate}>
-                  {copy.newAutomation}
-                </ForgeButton>
+                <div className="forge-dialog__footer-split">
+                  <span className="automation-footer-hint automation-footer-summary">
+                    {items.length > 0
+                      ? zh
+                        ? `共 ${items.length} 项 · ${enabledCount} 项已启用${
+                            runningCount > 0 ? ` · ${runningCount} 项执行中` : ""
+                          }`
+                        : `${items.length} total · ${enabledCount} active${
+                            runningCount > 0 ? ` · ${runningCount} running` : ""
+                          }`
+                      : zh
+                        ? "创建后可随时试运行、暂停或查看历史"
+                        : "Test-run, pause, or inspect history anytime"}
+                  </span>
+                  <div className="forge-dialog__footer-actions">
+                    <ForgeButton
+                      leadingIcon={<WorkspaceIcon name="plus" />}
+                      variant="ember"
+                      onClick={startCreate}
+                    >
+                      {copy.newAutomation}
+                    </ForgeButton>
+                  </div>
+                </div>
               )
             }
           >
@@ -935,6 +962,9 @@ export function Automations({
                 <>
                   {loaded && !items.length ? (
                     <div className="automation-empty">
+                      <span className="automation-empty-icon" aria-hidden="true">
+                        <WorkspaceIcon name="loop" />
+                      </span>
                       <strong>
                         {zh ? "还没有自动化任务" : "No automations yet"}
                       </strong>
@@ -945,125 +975,201 @@ export function Automations({
                       </p>
                     </div>
                   ) : null}
-                  {items.map((item) => {
-                    const itemRunning =
-                      Boolean(item.running) || item.runs.some((r) => r.status === "running");
-                    return (
-                      <article className="automation-card automation-list-item" key={item.id}>
-                        <div className="automation-card-head">
-                          <div className="automation-card-title-row">
-                            <strong>{item.config.name}</strong>
-                            <StatusBadge
-                              pulse={itemRunning}
-                              showBeacon={itemRunning || item.enabled}
-                              tone={
-                                itemRunning
-                                  ? "info"
-                                  : item.enabled
-                                    ? "success"
-                                    : "neutral"
-                              }
-                            >
-                              {itemRunning
-                                ? copy.running
-                                : item.enabled
-                                  ? zh
-                                    ? "已启用"
-                                    : "Active"
-                                  : zh
-                                    ? "已暂停"
-                                    : "Paused"}
-                            </StatusBadge>
-                            {item.unread > 0 ? (
-                              <StatusBadge showBeacon={false} tone="ember">
-                                {zh ? `${item.unread} 条新提醒` : `${item.unread} new`}
-                              </StatusBadge>
-                            ) : null}
-                          </div>
-                          <div className="automation-card-meta">
-                            <span>{scheduleSummary(item.config)}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {item.enabled
-                                ? (zh ? "下次 " : "Next ") + time(item.nextAt)
+                  {items.length > 0 ? (
+                    <div className="automation-list">
+                      {items.map((item) => {
+                        const itemRunning =
+                          Boolean(item.running) ||
+                          item.runs.some((r) => r.status === "running");
+                        const latestRun = item.runs[0];
+                        const latestTone =
+                          latestRun?.status === "running"
+                            ? "info"
+                            : latestRun?.status === "failed"
+                              ? "danger"
+                              : latestRun?.status === "cancelled"
+                                ? "neutral"
+                                : "success";
+                        const latestLabel = latestRun
+                          ? latestRun.status === "running"
+                            ? zh
+                              ? "正在执行"
+                              : "Running now"
+                            : latestRun.status === "failed"
+                              ? zh
+                                ? `最近失败 ${time(latestRun.startedAt)}`
+                                : `Last failed ${time(latestRun.startedAt)}`
+                              : latestRun.status === "cancelled"
+                                ? zh
+                                  ? `最近已停止 ${time(latestRun.startedAt)}`
+                                  : `Last stopped ${time(latestRun.startedAt)}`
                                 : zh
-                                  ? "已暂停"
-                                  : "Paused"}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{modeLabel(item.config.mode)}</span>
-                          </div>
-                        </div>
+                                  ? `最近成功 ${time(latestRun.startedAt)}`
+                                  : `Last ok ${time(latestRun.startedAt)}`
+                          : "";
+                        const cardStateClass = itemRunning
+                          ? " is-running"
+                          : item.unread > 0
+                            ? " has-unread"
+                            : !item.enabled
+                              ? " is-paused"
+                              : "";
+                        return (
+                          <article
+                            className={`automation-list-item${cardStateClass}`}
+                            key={item.id}
+                          >
+                            <div className="automation-list-head">
+                              <div className="automation-card-title-row">
+                                <strong className="automation-list-title">
+                                  {item.config.name}
+                                </strong>
+                                <StatusBadge
+                                  pulse={itemRunning}
+                                  showBeacon={itemRunning || item.enabled}
+                                  tone={
+                                    itemRunning
+                                      ? "info"
+                                      : item.enabled
+                                        ? "success"
+                                        : "neutral"
+                                  }
+                                >
+                                  {itemRunning
+                                    ? copy.running
+                                    : item.enabled
+                                      ? zh
+                                        ? "已启用"
+                                        : "Active"
+                                      : zh
+                                        ? "已暂停"
+                                        : "Paused"}
+                                </StatusBadge>
+                                {item.unread > 0 ? (
+                                  <StatusBadge showBeacon={false} tone="ember">
+                                    {zh
+                                      ? `${item.unread} 条新提醒`
+                                      : `${item.unread} new`}
+                                  </StatusBadge>
+                                ) : null}
+                              </div>
+                              {onOpenStage ? (
+                                <ForgeButton
+                                  className={`automation-open-stage-btn${
+                                    item.unread > 0 ? " has-unread" : ""
+                                  }`}
+                                  size="sm"
+                                  trailingIcon={<WorkspaceIcon name="arrow" />}
+                                  onClick={() => {
+                                    setOpen(false);
+                                    onOpenStage(item.id);
+                                  }}
+                                >
+                                  {zh ? "打开详情" : "Open view"}
+                                </ForgeButton>
+                              ) : null}
+                            </div>
 
-                        <p className="automation-goal-preview">{item.config.goal}</p>
+                            <div className="automation-list-meta">
+                              <span className="automation-meta-chip">
+                                <WorkspaceIcon name="loop" />
+                                <span>{scheduleSummary(item.config)}</span>
+                              </span>
+                              {item.enabled ? (
+                                <span className="automation-meta-item">
+                                  {(zh ? "下次 " : "Next ") + time(item.nextAt)}
+                                </span>
+                              ) : null}
+                              <span
+                                className={`automation-mode-pill${
+                                  item.config.mode === "execute" ? " is-execute" : ""
+                                }`}
+                              >
+                                {modeLabel(item.config.mode)}
+                              </span>
+                              {latestRun ? (
+                                <span className="automation-meta-item automation-meta-last-run">
+                                  <StatusBeacon
+                                    pulse={latestRun.status === "running"}
+                                    size="sm"
+                                    tone={latestTone}
+                                  />
+                                  <span>{latestLabel}</span>
+                                </span>
+                              ) : null}
+                            </div>
 
-                        <div className="automation-actions">
-                          {onOpenStage ? (
-                            <ForgeButton
-                              size="sm"
-                              variant="ember"
-                              onClick={() => {
-                                setOpen(false);
-                                onOpenStage(item.id);
-                              }}
-                            >
-                              {zh ? "打开详情" : "Open view"}
-                            </ForgeButton>
-                          ) : null}
-                          <ForgeButton
-                            size="sm"
-                            onClick={() => {
-                              reset();
-                              select(item.id);
-                            }}
-                          >
-                            {copy.runHistory} · {item.runs.length}
-                            {item.unread
-                              ? zh
-                                ? `（${item.unread} 条新提醒）`
-                                : ` (${item.unread} new)`
-                              : ""}
-                          </ForgeButton>
-                          <ForgeButton
-                            size="sm"
-                            disabled={busy || itemRunning}
-                            onClick={() => {
-                              select(item.id);
-                              void submit({ op: "run", id: item.id });
-                            }}
-                          >
-                            {zh ? "立即执行" : "Run now"}
-                          </ForgeButton>
-                          <ForgeButton
-                            size="sm"
-                            disabled={busy}
-                            onClick={() =>
-                              void submit({
-                                op: "enable",
-                                id: item.id,
-                                enabled: !item.enabled
-                              })
-                            }
-                          >
-                            {item.enabled
-                              ? zh
-                                ? "暂停"
-                                : "Pause"
-                              : zh
-                                ? "恢复"
-                                : "Resume"}
-                          </ForgeButton>
-                          <ForgeButton
-                            size="sm"
-                            disabled={busy || itemRunning}
-                            onClick={() => startEdit(item)}
-                          >
-                            {zh ? "编辑" : "Edit"}
-                          </ForgeButton>
-                        </div>
-                      </article>
-                    );
-                  })}
+                            <p className="automation-goal-preview">
+                              {item.config.goal}
+                            </p>
+
+                            <div className="automation-list-footer">
+                              <ForgeButton
+                                className="automation-history-btn"
+                                leadingIcon={<WorkspaceIcon name="history" />}
+                                size="sm"
+                                onClick={() => {
+                                  reset();
+                                  select(item.id);
+                                }}
+                              >
+                                <span>
+                                  {copy.runHistory} · {item.runs.length}
+                                </span>
+                                {item.unread > 0 ? (
+                                  <span
+                                    aria-hidden="true"
+                                    className="automation-history-dot"
+                                  />
+                                ) : null}
+                              </ForgeButton>
+
+                              <div className="automation-list-controls">
+                                <ForgeButton
+                                  leadingIcon={<WorkspaceIcon name="quick" />}
+                                  size="sm"
+                                  disabled={busy || itemRunning}
+                                  onClick={() => {
+                                    select(item.id);
+                                    void submit({ op: "run", id: item.id });
+                                  }}
+                                >
+                                  {zh ? "立即执行" : "Run now"}
+                                </ForgeButton>
+                                <ForgeButton
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void submit({
+                                      op: "enable",
+                                      id: item.id,
+                                      enabled: !item.enabled
+                                    })
+                                  }
+                                >
+                                  {item.enabled
+                                    ? zh
+                                      ? "暂停"
+                                      : "Pause"
+                                    : zh
+                                      ? "恢复"
+                                      : "Resume"}
+                                </ForgeButton>
+                                <ForgeButton
+                                  leadingIcon={<WorkspaceIcon name="pen" />}
+                                  size="sm"
+                                  disabled={busy || itemRunning}
+                                  onClick={() => startEdit(item)}
+                                >
+                                  {zh ? "编辑" : "Edit"}
+                                </ForgeButton>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </>
               ) : (
                 <>
