@@ -471,3 +471,82 @@ test("reconnecting Task Mode reconciles missed direct task events without a relo
   await thread("Keep this task").waitFor();
   assert.deepEqual(errors, []);
 });
+
+test("execution trace keeps thinking visible while collapsing command batches until clicked at desktop and 320px", async (t) => {
+  const longThought =
+    "Checking workspace patrol logs and keeping existing uncommitted files untouched while verifying multilingual SEO routes and PWA manifest endpoints.";
+  const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined, async () => ({
+    stdout: "Patrol finished cleanly.",
+    trace: [
+      {
+        id: "r1",
+        kind: "reasoning",
+        title: "Inspecting workspace state first.",
+        output: "Inspecting workspace state first.",
+        status: "succeeded"
+      },
+      {
+        id: "c1",
+        kind: "command",
+        title: "Shell: git status --short",
+        output: "M README.md",
+        status: "succeeded"
+      },
+      {
+        id: "c2",
+        kind: "command",
+        title: "Shell: ls output/patrol-missing",
+        output: "No such file or directory",
+        status: "failed"
+      },
+      {
+        id: "t1",
+        kind: "tool_call",
+        title: "web_search: https://example.com/livez",
+        status: "succeeded"
+      },
+      {
+        id: "r2",
+        kind: "reasoning",
+        title: `${longThought.slice(0, 88)}…`,
+        output: longThought,
+        status: "succeeded"
+      }
+    ]
+  }));
+  const workspacePath = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  assert.ok(
+    (
+      await context.request.patch("/api/projects/" + project.id, {
+        data: { workspacePath, defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex" }
+      })
+    ).ok()
+  );
+
+  const page = await open("/tasks", 1400);
+  const prompt = page.getByLabel("Task prompt");
+  await prompt.fill("Run online patrol");
+  await prompt.press("Control+Enter");
+
+  const traceBox = page.getByTestId("node-execution-trace");
+  await traceBox.getByText("Inspecting workspace state first.").waitFor();
+  await traceBox.getByText(longThought).waitFor();
+
+  const opsGroup = traceBox.getByTestId("trace-ops-group");
+  await opsGroup.getByText(/Ran 3 operations/).waitFor();
+  assert.equal(await traceBox.getByText("Shell: git status --short").isVisible(), false);
+  assert.equal(await traceBox.getByText("M README.md").isVisible(), false);
+
+  await opsGroup.locator("summary.codex-trace-ops-summary").click();
+  assert.equal(await traceBox.getByText("Shell: git status --short").isVisible(), true);
+  assert.equal(await traceBox.getByText("M README.md").isVisible(), false);
+
+  await opsGroup.locator("summary.codex-trace-op-summary").first().click();
+  assert.equal(await traceBox.getByText("M README.md").isVisible(), true);
+
+  await page.setViewportSize({ width: 320, height: 850 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.ok(await traceBox.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  assert.deepEqual(errors, []);
+});

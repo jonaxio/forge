@@ -54,28 +54,34 @@
 .codex-trace-list {
   list-style: none;
   margin: 0;
-  padding: 4px 10px 10px;
+  padding: 6px 10px 10px;
   border-top: 1px solid var(--forge-border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .codex-trace-item {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 8px;
+  padding: 7px 10px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.025);
 }
 
-.codex-trace-item-head {
+.codex-trace-item.is-reasoning {
+  border-left: 2px solid color-mix(in srgb, var(--forge-accent) 42%, var(--forge-border-default));
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.codex-trace-item-head,
+.codex-trace-reasoning-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .codex-trace-kind {
@@ -85,22 +91,23 @@
   color: var(--forge-ink-secondary);
   font-size: 10.5px;
   font-weight: 600;
+  line-height: 1.5;
   flex-shrink: 0;
 }
 
-.codex-trace-kind.kind-command {
-  background: var(--forge-info-bg);
-  color: var(--forge-info-fg);
-}
-
-.codex-trace-kind.kind-file_change {
-  background: var(--forge-accent-soft);
-  color: var(--forge-accent);
-}
-
 .codex-trace-kind.kind-reasoning {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--forge-ink-secondary);
+  margin-top: 1px;
+  background: color-mix(in srgb, var(--forge-accent-soft) 65%, rgba(255, 255, 255, 0.05));
+  color: var(--forge-ink-primary);
+}
+
+.codex-trace-kind.is-subordinate {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--forge-ink-muted);
+  font-size: 10px;
+  font-weight: 550;
 }
 
 .codex-trace-title {
@@ -116,29 +123,164 @@
 
 .codex-trace-item.is-reasoning .codex-trace-title {
   font-family: inherit;
-  font-size: 12px;
-  color: var(--forge-ink-secondary);
-  white-space: normal;
+  font-size: 12.5px;
+  line-height: 1.56;
+  color: var(--forge-ink-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .codex-trace-reasoning-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.58;
+  color: var(--forge-ink-primary);
+  max-height: 240px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.codex-trace-reasoning-body.is-indented {
   margin: 2px 0 0 2px;
   padding: 6px 10px;
   border-left: 2px solid var(--forge-border-default);
   border-radius: 0 6px 6px 0;
   background: rgba(0, 0, 0, 0.18);
-  font-size: 12px;
-  line-height: 1.5;
   color: var(--forge-ink-secondary);
-  max-height: 200px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
+}
+
+/* Subordinate, click-to-expand operational steps & command batches */
+.codex-trace-ops-entry,
+.codex-trace-op-entry {
+  list-style: none;
+  min-width: 0;
+}
+
+.codex-trace-ops-group {
+  border-radius: 6px;
+  transition: background-color 140ms ease;
+}
+
+.codex-trace-ops-group[open] {
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--forge-border-subtle);
+}
+
+.codex-trace-ops-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--forge-ink-muted);
+  user-select: none;
+}
+
+.codex-trace-ops-summary:hover {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--forge-ink-secondary);
+}
+
+.codex-trace-ops-summary-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-trace-ops-failed {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--forge-danger-bg);
+  color: var(--forge-danger-fg);
+  font-size: 10.5px;
+  font-weight: 560;
+}
+
+.codex-trace-ops-hint,
+.codex-trace-output-hint {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--forge-ink-muted);
+  opacity: 0.78;
+}
+
+.codex-trace-ops-group .when-open,
+.codex-trace-op-details .when-open {
+  display: none;
+}
+
+.codex-trace-ops-group[open] > .codex-trace-ops-summary .when-closed,
+.codex-trace-op-details[open] > .codex-trace-op-summary .when-closed {
+  display: none;
+}
+
+.codex-trace-ops-group[open] > .codex-trace-ops-summary .when-open,
+.codex-trace-op-details[open] > .codex-trace-op-summary .when-open {
+  display: inline;
+}
+
+.codex-trace-ops-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 6px 6px 12px;
+  border-top: 1px solid var(--forge-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.codex-trace-op-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--forge-ink-muted);
+}
+
+.codex-trace-op-summary {
+  user-select: none;
+}
+
+.codex-trace-op-summary:hover {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--forge-ink-secondary);
+}
+
+.codex-trace-op-details[open] > .codex-trace-op-summary {
+  color: var(--forge-ink-secondary);
+}
+
+.codex-trace-op-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-trace-op-entry.status-failed > .codex-trace-op-row,
+.codex-trace-op-details.status-failed > .codex-trace-op-summary {
+  color: var(--forge-ink-secondary);
 }
 
 .codex-trace-state {
-  font-size: 11px;
+  font-size: 10.5px;
+  line-height: 1.5;
   flex-shrink: 0;
 }
 
@@ -154,17 +296,12 @@
   color: var(--forge-danger-fg);
 }
 
-.codex-trace-output-details summary {
-  font-size: 11px;
-  color: var(--forge-ink-muted);
-  cursor: pointer;
-}
-
-.codex-trace-output-details pre {
-  margin: 4px 0 0;
-  padding: 8px;
+.codex-trace-output-pre {
+  margin: 2px 6px 6px 14px;
+  padding: 7px 9px;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--forge-border-subtle);
+  background: rgba(0, 0, 0, 0.3);
   font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 1.45;
@@ -172,6 +309,7 @@
   max-height: 180px;
   overflow: auto;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 

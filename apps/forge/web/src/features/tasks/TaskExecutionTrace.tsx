@@ -114,6 +114,12 @@ function getTraceKindLabel(kind: NodeRunTraceItem["kind"], isZh: boolean): strin
   }
 }
 
+function getTraceStatusLabel(status: NodeRunTraceItem["status"], isZh: boolean): string {
+  if (status === "running") return isZh ? "执行中" : "Running";
+  if (status === "failed") return isZh ? "失败" : "Failed";
+  return isZh ? "完成" : "Done";
+}
+
 export function traceTitle(item: NodeRunTraceItem, isZh: boolean) {
   if (isZh && item.kind === "reasoning") {
     if (item.title === "Thinking" || item.title === "Reasoning") return "深度思考";
@@ -135,14 +141,260 @@ export function traceTitle(item: NodeRunTraceItem, isZh: boolean) {
   return [model, categories[match[2]!], goals[match[3]!], tiers[match[5]!] + "档"].join(" · ");
 }
 
+type TraceSegment =
+  | { type: "reasoning"; item: NodeRunTraceItem }
+  | { type: "operations"; id: string; items: NodeRunTraceItem[] };
+
+function buildTraceSegments(trace: NodeRunTraceItem[]): TraceSegment[] {
+  const segments: TraceSegment[] = [];
+  for (const item of trace) {
+    if (item.kind === "reasoning") {
+      segments.push({ type: "reasoning", item });
+      continue;
+    }
+    const previous = segments.at(-1);
+    if (previous?.type === "operations") {
+      previous.items.push(item);
+    } else {
+      segments.push({ type: "operations", id: `ops-${item.id}`, items: [item] });
+    }
+  }
+  return segments;
+}
+
+function summarizeOperationsGroup(items: NodeRunTraceItem[], isZh: boolean): string {
+  const activeOp = [...items].reverse().find((item) => item.status === "running");
+  if (activeOp) {
+    return isZh
+      ? `正在执行：${traceTitle(activeOp, true)}（共 ${items.length} 步）`
+      : `Running: ${traceTitle(activeOp, false)} (${items.length} steps)`;
+  }
+
+  const commands = items.filter((item) => item.kind === "command").length;
+  const tools = items.filter((item) => item.kind === "tool_call").length;
+  const files = items.filter((item) => item.kind === "file_change").length;
+  const statuses = items.filter((item) => item.kind === "status").length;
+
+  const parts: string[] = [];
+  if (commands > 0) parts.push(isZh ? `${commands} 条命令` : `${commands} ${commands === 1 ? "command" : "commands"}`);
+  if (tools > 0) parts.push(isZh ? `${tools} 次工具` : `${tools} ${tools === 1 ? "tool" : "tools"}`);
+  if (files > 0) parts.push(isZh ? `${files} 处文件变更` : `${files} ${files === 1 ? "file edit" : "file edits"}`);
+  if (statuses > 0) parts.push(isZh ? `${statuses} 条状态` : `${statuses} status`);
+
+  if (parts.length === 1) {
+    if (commands === items.length) return isZh ? `已执行 ${commands} 条命令` : `Ran ${parts[0]}`;
+    if (tools === items.length) return isZh ? `已调用 ${tools} 次工具` : `Ran ${parts[0]}`;
+    if (files === items.length) return isZh ? `已变更 ${files} 处文件` : `Applied ${parts[0]}`;
+    return isZh ? `已记录 ${statuses} 条状态` : `Recorded ${parts[0]}`;
+  }
+
+  return isZh
+    ? `已执行 ${items.length} 步操作（${parts.join(" · ")}）`
+    : `Ran ${items.length} operations (${parts.join(" · ")})`;
+}
+
+function resolveOperationPayload(
+  item: NodeRunTraceItem,
+  displayTitle: string,
+  isZh: boolean
+): { text: string; label: string } | null {
+  const rawOutput = item.output ?? "";
+  const trimmedOutput = rawOutput.trim();
+  const trimmedDetail = item.detail?.trim() ?? "";
+  const strippedTitle = displayTitle
+    .replace(/^(?:Shell|Bash|Edit|Read|Tool):\s*/i, "")
+    .replace(/(?:…|\.{3})$/, "")
+    .trim();
+  const hasExtraDetail =
+    Boolean(trimmedDetail) &&
+    trimmedDetail !== displayTitle &&
+    trimmedDetail !== strippedTitle &&
+    !displayTitle.includes(trimmedDetail);
+
+  if (trimmedOutput) {
+    return {
+      text: hasExtraDetail ? `$ ${trimmedDetail}\n\n${rawOutput}` : rawOutput,
+      label: isZh ? "查看输出" : "Output"
+    };
+  }
+  if (hasExtraDetail) {
+    return {
+      text: trimmedDetail,
+      label: isZh ? "查看详情" : "Details"
+    };
+  }
+  return null;
+}
+
+function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
+  const displayTitle = traceTitle(item, isZh);
+  const payload = resolveOperationPayload(item, displayTitle, isZh);
+  const kindBadge = (
+    <span className={`codex-trace-kind kind-${item.kind} is-subordinate`}>
+      {getTraceKindLabel(item.kind, isZh)}
+    </span>
+  );
+  const stateLabel =
+    item.status !== "succeeded" ? (
+      <span className={`codex-trace-state status-${item.status}`}>
+        {getTraceStatusLabel(item.status, isZh)}
+      </span>
+    ) : null;
+
+  if (!payload) {
+    return (
+      <div className={`codex-trace-op-row status-${item.status}`}>
+        {kindBadge}
+        <span className="codex-trace-op-title">{displayTitle}</span>
+        {stateLabel}
+      </div>
+    );
+  }
+
+  return (
+    <ForgeDetails className={`codex-trace-op-details status-${item.status}`}>
+      <ForgeSummary className="codex-trace-op-row codex-trace-op-summary">
+        {kindBadge}
+        <span className="codex-trace-op-title">{displayTitle}</span>
+        {stateLabel}
+        <span className="codex-trace-output-hint">
+          <span className="when-closed">{payload.label}</span>
+          <span className="when-open">{isZh ? "收起" : "Hide"}</span>
+        </span>
+      </ForgeSummary>
+      <pre className="codex-trace-output-pre">{payload.text}</pre>
+    </ForgeDetails>
+  );
+}
+
+function renderReasoningItem(item: NodeRunTraceItem, isZh: boolean) {
+  const displayTitle = traceTitle(item, isZh);
+  const trimmedOutput = (item.output ?? item.detail ?? "").trim();
+  const hasExtendedBody = Boolean(trimmedOutput) && trimmedOutput !== item.title.trim();
+  const rawTitlePrefix = item.title.trim().replace(/(?:…|\.{3})$/, "").trim();
+  const titleIsRedundant =
+    item.title === "Thinking" ||
+    item.title === "Reasoning" ||
+    (Boolean(rawTitlePrefix) && trimmedOutput.includes(rawTitlePrefix));
+  const stateLabel =
+    item.status !== "succeeded" ? (
+      <span className={`codex-trace-state status-${item.status}`}>
+        {getTraceStatusLabel(item.status, isZh)}
+      </span>
+    ) : null;
+
+  if (hasExtendedBody && titleIsRedundant) {
+    return (
+      <li className={`codex-trace-item status-${item.status} is-reasoning`} key={item.id}>
+        <div className="codex-trace-reasoning-row">
+          <span className="codex-trace-kind kind-reasoning">
+            {getTraceKindLabel("reasoning", isZh)}
+          </span>
+          <div className="codex-trace-reasoning-body" data-testid="trace-reasoning-body">
+            {trimmedOutput}
+          </div>
+          {stateLabel}
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li className={`codex-trace-item status-${item.status} is-reasoning`} key={item.id}>
+      <div className="codex-trace-item-head">
+        <span className="codex-trace-kind kind-reasoning">
+          {getTraceKindLabel("reasoning", isZh)}
+        </span>
+        <span className="codex-trace-title">{trimmedOutput || displayTitle}</span>
+        {stateLabel}
+      </div>
+      {hasExtendedBody ? (
+        <div className="codex-trace-reasoning-body is-indented" data-testid="trace-reasoning-body">
+          {trimmedOutput}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+export function TraceTimelineList({
+  trace,
+  isZh
+}: {
+  trace: NodeRunTraceItem[];
+  isZh: boolean;
+}) {
+  const hasReasoning = trace.some((item) => item.kind === "reasoning");
+  const segments = buildTraceSegments(trace);
+
+  return (
+    <ul className="codex-trace-list">
+      {segments.map((segment) => {
+        if (segment.type === "reasoning") {
+          return renderReasoningItem(segment.item, isZh);
+        }
+
+        const { items, id } = segment;
+        const shouldCollapseBatch = hasReasoning && items.length > 1;
+        if (!shouldCollapseBatch) {
+          return items.map((op) => (
+            <li className={`codex-trace-op-entry status-${op.status}`} key={op.id}>
+              {renderOperationRow(op, isZh)}
+            </li>
+          ));
+        }
+
+        const groupFailedCount = items.filter((item) => item.status === "failed").length;
+        const groupRunning = items.some((item) => item.status === "running");
+
+        return (
+          <li className="codex-trace-ops-entry" key={id}>
+            <ForgeDetails
+              className={`codex-trace-ops-group${groupRunning ? " is-running" : ""}${
+                groupFailedCount > 0 ? " has-failed" : ""
+              }`}
+              data-testid="trace-ops-group"
+            >
+              <ForgeSummary className="codex-trace-ops-summary">
+                {groupRunning ? <StatusBeacon pulse size="sm" tone="info" /> : null}
+                <span className="codex-trace-ops-summary-text">
+                  {summarizeOperationsGroup(items, isZh)}
+                </span>
+                {groupFailedCount > 0 ? (
+                  <span className="codex-trace-ops-failed">
+                    {isZh ? `${groupFailedCount} 项失败` : `${groupFailedCount} failed`}
+                  </span>
+                ) : null}
+                <span className="codex-trace-ops-hint">
+                  <span className="when-closed">{isZh ? "展开" : "Expand"}</span>
+                  <span className="when-open">{isZh ? "收起" : "Collapse"}</span>
+                </span>
+              </ForgeSummary>
+              <ul className="codex-trace-ops-list">
+                {items.map((op) => (
+                  <li className={`codex-trace-op-entry status-${op.status}`} key={op.id}>
+                    {renderOperationRow(op, isZh)}
+                  </li>
+                ))}
+              </ul>
+            </ForgeDetails>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ExecutionTraceSection({
   trace,
   isRunning,
-  isZh
+  isZh,
+  nodeStatus
 }: {
   trace: NodeRunTraceItem[];
   isRunning: boolean;
   isZh: boolean;
+  nodeStatus?: NodeRun["status"];
 }) {
   if (!trace || trace.length === 0) {
     return null;
@@ -160,76 +412,45 @@ export function ExecutionTraceSection({
       : isZh
         ? `正在执行：${traceTitle(activeStep, isZh)}（第 ${trace.length} 步）`
         : `Running: ${traceTitle(activeStep, isZh)} (step ${trace.length})`
-    : failedCount > 0
+    : reasoningCount > 0 && failedCount > 0
       ? isZh
-        ? `已执行 ${trace.length} 个步骤（${failedCount} 项失败）`
-        : `${executed} (${failedCount} failed)`
-      : reasoningCount > 0
+        ? `已执行 ${trace.length} 个步骤（含 ${reasoningCount} 段思考，${failedCount} 项失败）`
+        : `${executed} (${reasoningCount} thinking, ${failedCount} failed)`
+      : failedCount > 0
         ? isZh
-          ? `已执行 ${trace.length} 个步骤（含 ${reasoningCount} 段思考）`
-          : `${executed} (${reasoningCount} thinking)`
-        : isZh
-          ? `已执行 ${trace.length} 个步骤`
-          : executed;
+          ? `已执行 ${trace.length} 个步骤（${failedCount} 项失败）`
+          : `${executed} (${failedCount} failed)`
+        : reasoningCount > 0
+          ? isZh
+            ? `已执行 ${trace.length} 个步骤（含 ${reasoningCount} 段思考）`
+            : `${executed} (${reasoningCount} thinking)`
+          : isZh
+            ? `已执行 ${trace.length} 个步骤`
+            : executed;
+
+  const beaconTone = activeStep || isRunning
+    ? "info"
+    : failedCount > 0
+      ? nodeStatus === "succeeded"
+        ? "warning"
+        : "danger"
+      : "success";
 
   return (
     <ForgeDetails
       className={`codex-trace-box${isRunning ? " is-running" : ""}`}
       data-testid="node-execution-trace"
-      open={isRunning || failedCount > 0}
+      open={reasoningCount > 0 && (isRunning || failedCount > 0)}
     >
       <ForgeSummary className="codex-trace-summary">
         <StatusBeacon
           pulse={Boolean(activeStep)}
           size="sm"
-          tone={activeStep ? "info" : failedCount > 0 ? "danger" : "success"}
+          tone={beaconTone}
         />
         <span className="codex-trace-summary-text">{summaryText}</span>
       </ForgeSummary>
-      <ul className="codex-trace-list">
-        {trace.map((item) => {
-          const isReasoning = item.kind === "reasoning";
-          const displayTitle = traceTitle(item, isZh);
-          const trimmedOutput = item.output?.trim() ?? "";
-          const showInlineReasoning = isReasoning && Boolean(trimmedOutput) && trimmedOutput !== item.title.trim();
-          return (
-            <li
-              className={`codex-trace-item status-${item.status}${isReasoning ? " is-reasoning" : ""}`}
-              key={item.id}
-            >
-              <div className="codex-trace-item-head">
-                <span className={`codex-trace-kind kind-${item.kind}`}>
-                  {getTraceKindLabel(item.kind, isZh)}
-                </span>
-                <span className="codex-trace-title">{displayTitle}</span>
-                <span className={`codex-trace-state status-${item.status}`}>
-                  {item.status === "running"
-                    ? isZh
-                      ? "执行中"
-                      : "Running"
-                    : item.status === "failed"
-                      ? isZh
-                        ? "失败"
-                        : "Failed"
-                      : isZh
-                        ? "完成"
-                        : "Done"}
-                </span>
-              </div>
-              {showInlineReasoning ? (
-                <div className="codex-trace-reasoning-body" data-testid="trace-reasoning-body">
-                  {trimmedOutput}
-                </div>
-              ) : !isReasoning && trimmedOutput ? (
-                <ForgeDetails className="codex-trace-output-details">
-                  <ForgeSummary>{isZh ? "查看输出" : "Output"}</ForgeSummary>
-                  <pre>{item.output}</pre>
-                </ForgeDetails>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+      <TraceTimelineList isZh={isZh} trace={trace} />
     </ForgeDetails>
   );
 }

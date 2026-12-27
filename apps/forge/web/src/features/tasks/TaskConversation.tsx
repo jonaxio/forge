@@ -144,6 +144,7 @@ export function TaskConversation({
         <ExecutionTraceSection
           isRunning={isRunning}
           isZh={isZh}
+          nodeStatus={nodeRun.status}
           trace={nodeRun.trace ?? []}
         />
 
@@ -336,6 +337,7 @@ export function TaskConversation({
           <ExecutionTraceSection
             isRunning={isRunning}
             isZh={isZh}
+            nodeStatus={nodeRun.status}
             trace={trace}
           />
 

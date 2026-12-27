@@ -32,6 +32,7 @@ import {
   userError
 } from "../../shared/user-error";
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
+import { TraceTimelineList } from "./TaskExecutionTrace";
 
 type RunFilter = "all" | "findings" | "failed" | "unread";
 
@@ -47,14 +48,6 @@ type Props = {
   onOpenConversation: (task: Task, followUp?: string) => Promise<void> | void;
   onDeleted: () => void;
 };
-
-function traceKindLabel(kind: NodeRunTraceItem["kind"], zh: boolean): string {
-  if (kind === "command") return zh ? "命令" : "Command";
-  if (kind === "tool_call") return zh ? "工具" : "Tool";
-  if (kind === "file_change") return zh ? "文件" : "File";
-  if (kind === "reasoning") return zh ? "思考" : "Reasoning";
-  return zh ? "状态" : "Status";
-}
 
 function formatElapsed(startedAt: string, finishedAt: string | null, nowMs: number): string {
   const start = Date.parse(startedAt);
@@ -107,6 +100,7 @@ export function AutomationTraceBlock({
   const zh = locale === "zh";
   const items = trace ?? [];
   const hasLiveOutput = running && Boolean(liveOutput?.trim());
+  const reasoningCount = items.filter((step) => step.kind === "reasoning").length;
 
   if (items.length === 0 && !hasLiveOutput) {
     return running ? (
@@ -114,8 +108,8 @@ export function AutomationTraceBlock({
         <StatusBeacon size="sm" pulse tone="info" />
         <span>
           {zh
-            ? "正在执行中，实时命令与工具步骤会自动显示在这里…"
-            : "Running — live commands and tool steps will appear here…"}
+            ? "正在执行中，实时思考与执行步骤会自动显示在这里…"
+            : "Running — live thinking and execution steps will appear here…"}
         </span>
       </div>
     ) : null;
@@ -124,7 +118,10 @@ export function AutomationTraceBlock({
   return (
     <div className="automation-trace-wrap">
       {items.length > 0 ? (
-        <ForgeDetails className="automation-trace-details" open={running}>
+        <ForgeDetails
+          className="automation-trace-details"
+          open={running && reasoningCount > 0}
+        >
           <ForgeSummary className="automation-trace-summary">
             <StatusBeacon
               size="sm"
@@ -134,27 +131,19 @@ export function AutomationTraceBlock({
             <span>
               {running
                 ? zh
-                  ? `正在执行 · 已记录 ${items.length} 个步骤`
+                  ? reasoningCount > 0
+                    ? `正在执行 · 已记录 ${items.length} 个步骤（含 ${reasoningCount} 段思考）`
+                    : `正在执行 · 已记录 ${items.length} 个步骤`
                   : `Running · ${items.length} steps`
                 : zh
-                  ? `查看完整执行步骤 · 共 ${items.length} 步`
+                  ? reasoningCount > 0
+                    ? `查看完整执行步骤 · 共 ${items.length} 步（含 ${reasoningCount} 段思考）`
+                    : `查看完整执行步骤 · 共 ${items.length} 步`
                   : `View execution steps · ${items.length} steps`}
             </span>
           </ForgeSummary>
           <div className="automation-trace-list">
-            {items.map((step, index) => (
-              <div className="automation-trace-item" key={step.id || index}>
-                <div className="automation-trace-item-head">
-                  <span className={`automation-trace-kind is-${step.kind}`}>
-                    {traceKindLabel(step.kind, zh)}
-                  </span>
-                  <strong>{step.title}</strong>
-                </div>
-                {step.detail ? (
-                  <pre className="automation-trace-detail">{step.detail}</pre>
-                ) : null}
-              </div>
-            ))}
+            <TraceTimelineList isZh={zh} trace={items} />
           </div>
         </ForgeDetails>
       ) : null}
