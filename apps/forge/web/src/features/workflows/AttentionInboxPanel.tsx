@@ -51,6 +51,25 @@ export function createInboxActionRunner(update: (ids: Set<string>) => void) {
   };
 }
 
+const groups = ["issues", "clarify", "review", "accept"] as const;
+type Group = typeof groups[number];
+
+function InboxDetail({ detail, locale }: { detail: string; locale: "zh" | "en" }) {
+  const [full, setFull] = useState(false);
+  const copy = getMessages(locale).workspace;
+  const long = detail.length > 260;
+  return (
+    <div>
+      <p className="attention-inbox-detail">{long && !full ? detail.slice(0, 260) + "…" : detail}</p>
+      {long && (
+        <ForgeButton type="button" size="xs" variant="ghost" aria-expanded={full} onClick={() => setFull(!full)}>
+          {full ? copy.hideFullDetail : copy.showFullDetail}
+        </ForgeButton>
+      )}
+    </div>
+  );
+}
+
 export function AttentionInboxPanel({
   directTasks = [],
   onOpenDirectTask,
@@ -68,12 +87,29 @@ export function AttentionInboxPanel({
 }: AttentionInboxPanelProps) {
   const isZh = locale === "zh";
   const [feedbackById, setFeedbackById] = useState<Record<string, string>>({});
-  const [expanded, setExpanded] = useState(false);
+  const [view, setView] = useState<Group | "all" | "first">("first");
   const [busyIds, setBusyIds] = useState(() => new Set<string>());
   const [runAction] = useState(() => createInboxActionRunner(setBusyIds));
 
   const count = items.length + directTasks.length;
   const copy = getMessages(locale);
+  const counts = { issues: 0, clarify: 0, review: 0, accept: 0 };
+  function itemGroup(item: AttentionInboxItem): Group {
+    switch (item.kind) {
+      case "node_review": return "review";
+      case "task_acceptance": return "accept";
+      case "requirement_clarification": return planningErrorIds?.has(item.requirementId) ? "issues" : "clarify";
+      default: return "issues";
+    }
+  }
+  const directGroup = (task: Task) => task.status === "failed" ? "issues" : "accept";
+  for (const item of items) counts[itemGroup(item)]++;
+  for (const task of directTasks) counts[directGroup(task)]++;
+  const available = groups.filter(group => counts[group] > 0);
+  const filter = view === "first" || view === "all" ? null : view;
+  if (count < 2 && view !== "first") setView("first");
+  else if (filter && (!counts[filter] || available.length < 2)) setView("all");
+  const expanded = view !== "first";
   if (count === 0) {
     return null;
   }
@@ -95,13 +131,24 @@ export function AttentionInboxPanel({
               : `${count} item${count > 1 ? "s need" : " needs"} your attention`}
           </h3>
         </div>
-        {count > 1 && <ForgeButton type="button" aria-expanded={expanded} variant="secondary" onClick={() => setExpanded(!expanded)}>
-          {expanded ? (isZh ? "收起" : "Collapse") : (isZh ? "查看全部" : "Show all")}
+        {count > 1 && <ForgeButton type="button" aria-expanded={view === "all"} variant="secondary" onClick={() => setView(view === "all" ? "first" : "all")}>
+          {view === "all" ? (isZh ? "收起" : "Collapse") : (isZh ? "查看全部" : "Show all")}
         </ForgeButton>}
       </div>
+      {available.length > 1 && (
+        <div className="attention-inbox-actions">
+          {available.map(group => (
+            <ForgeButton key={group} type="button" size="xs" aria-pressed={filter === group}
+              variant={filter === group ? "secondary" : "ghost"}
+              onClick={() => setView(filter === group ? "first" : group)}>
+              {copy.workspace.inboxGroups[group]} {counts[group]}
+            </ForgeButton>
+          ))}
+        </div>
+      )}
 
       <div className="attention-inbox-list">
-        {directTasks.map((task, index) => (
+        {directTasks.filter(task => !filter || directGroup(task) === filter).map((task, index) => (
           <article hidden={!expanded && items.length + index > 0} className="attention-inbox-item" key={task.id}>
             <div className="attention-inbox-copy">
               <div className="integration-card-title">
@@ -116,7 +163,7 @@ export function AttentionInboxPanel({
             </div>
           </article>
         ))}
-        {items.map((item, index) => {
+        {items.filter(item => !filter || itemGroup(item) === filter).map((item, index) => {
           const isBusy = busyIds.has(item.id);
           const openRun = getInboxRunAction(item, workflowRunsByTaskId, onOpenRun);
           const isPlanningError =
@@ -151,11 +198,7 @@ export function AttentionInboxPanel({
                     </StatusBadge>
                   ) : null}
                 </div>
-                {item.detail ? (
-                  <p className="attention-inbox-detail">
-                    {item.detail.slice(0, 260)}
-                  </p>
-                ) : null}
+                {item.detail && <InboxDetail detail={item.detail} locale={locale} />}
               </div>
 
               <div className="attention-inbox-actions">

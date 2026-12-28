@@ -265,6 +265,9 @@ describe("P0 & P2 Web UI components", () => {
       { ...base, id: "c", kind: "node_failed", taskId: "tsk_1", workflowRunId: "wfr_1" }
     ]} />);
     const copy = getMessages(locale).workspace;
+    expect(html).toContain(copy.inboxGroups.accept + " 1");
+    expect(html).toContain(copy.inboxGroups.clarify + " 1");
+    expect(html).toContain(copy.inboxGroups.issues + " 1");
     expect(html).toContain(copy.acceptRequirement);
     expect(html).toContain(copy.answerClarification);
     expect(html).toContain(locale === "zh" ? "查看运行" : "View run");
@@ -1057,6 +1060,10 @@ describe("P0 & P2 Web UI components", () => {
             updatedAt: "2026-12-16T00:00:00.000Z"
           },
           {
+            detail: "", id: "review", kind: "node_review", projectId: "proj_1",
+            requirementId: "req_2", requirementTitle: "Checkout flow", summary: "Review", updatedAt: ""
+          },
+          {
             attemptCount: 2,
             detail: "Unit test failed",
             id: "inbox_failed_node",
@@ -1086,6 +1093,9 @@ describe("P0 & P2 Web UI components", () => {
       />
     );
     expect(html).toContain("拆解失败");
+    expect(html).toContain("失败或阻塞 2");
+    expect(html).toContain("待评审 1");
+    expect(html).not.toContain("待澄清");
     expect(html).toContain("重新拆解");
     expect(html).toContain("Checkout flow");
     expect(html).toContain("定位任务");

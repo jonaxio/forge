@@ -5,6 +5,56 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setupWorkspace, assertStableHover } from "./helpers.mjs";
 
+test("attention inbox filters decisions and reveals complete diagnostics", async t => {
+  const { context, open, project, errors } = await setupWorkspace(t);
+  const base = {
+    projectId: project.id, requirementId: "req", requirementTitle: "Release",
+    updatedAt: new Date().toISOString()
+  };
+  const task = {
+    projectId: project.id, createdAt: base.updatedAt, updatedAt: base.updatedAt, deletedAt: null,
+    body: "Run checks", dependsOn: [], executorLabel: "Model API", executorType: "model-api"
+  };
+  const tasks = [
+    { ...task, id: "check", title: "Check", mode: "workflow", requirementId: "checks", status: "failed" },
+    { ...task, id: "draft", title: "Draft", mode: "direct", status: "pending_acceptance" }
+  ];
+  await context.route("**/api/tasks", route => route.fulfill({ json: { tasks } }));
+  const items = [
+    { ...base, id: "accept", kind: "task_acceptance", summary: "Ship release", detail: "" },
+    { ...base, requirementId: "checks", id: "failed", kind: "node_failed", summary: "Check failed", taskId: "check",
+      taskTitle: "Check", detail: "x".repeat(300) + "Root cause" }
+  ];
+  await context.route("**/api/attention-inbox**", route => route.fulfill({ json: { items } }));
+  for (const locale of ["en", "zh"]) {
+    const zh = locale === "zh";
+    if (zh) await context.addInitScript(() => localStorage.setItem("forge.locale", "zh"));
+    const page = await open("/main", 1400);
+    const inbox = page.getByTestId("attention-inbox");
+    const button = name => inbox.getByRole("button", { name, exact: true });
+    for (const width of [1400, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      const issues = button(zh ? "失败或阻塞 1" : "Failed or blocked 1");
+      await issues.waitFor();
+      await button(zh ? "待验收 2" : "Acceptance 2").waitFor();
+      await assertStableHover(issues);
+      await issues.click();
+      assert.equal(await issues.getAttribute("aria-pressed"), "true");
+      assert.equal(await inbox.getByText("Ship release").count(), 0);
+      assert.equal(await inbox.getByText(/Root cause/).count(), 0);
+      await button(zh ? "展开详情" : "Show full details").click();
+      await inbox.getByText(/Root cause/).waitFor();
+      assert.ok(await inbox.evaluate(el => el.scrollWidth <= el.clientWidth));
+      await button(zh ? "收起详情" : "Collapse details").click();
+      await button(zh ? "查看全部" : "Show all").click();
+      await inbox.getByText("Ship release").waitFor();
+      await button(zh ? "收起" : "Collapse").click();
+    }
+    await page.close();
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("blocked workflow Tasks link to prerequisites without starting a run", async t => {
   const { context, open, project, errors } = await setupWorkspace(t);
   const now = new Date().toISOString();

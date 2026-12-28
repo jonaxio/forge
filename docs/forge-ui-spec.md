@@ -34,7 +34,7 @@ Forge exposes **two first-class operating modes** from the persistent top froste
 2. **Workflow Mode (`工作流模式`, `/main`)**
    - The mode switch keeps an Ember tint on Task Mode across both views. The bottom indicator marks the current mode.
    - The secondary navigation groups Overview, Requirements, Artifacts, and Templates. Each page keeps Workflow Mode selected. Project creation stays in the current mode, and Settings is global.
-   - The board, counts, attention inbox, and batch actions cover Requirement-driven Tasks (`mode: "workflow"`, including legacy Tasks without a mode). Requirement clarification stays in the inbox.
+   - The board and batch actions cover Requirement-driven Tasks (`mode: "workflow"`, including legacy Tasks without a mode). The attention inbox also links to failed direct Tasks and those awaiting acceptance. Mixed queues show counts by action. Filter by failure or blockage, clarification, review or acceptance, and expand long details in place.
    - **Attention Inbox** (conditional) -> **4-Stage Pipeline Header** -> **KPI Metric Ribbon** -> **Requirements & Kanban Task Board** driven by `.wf` DAG templates and Exit Criteria.
 
 ---

@@ -651,6 +651,9 @@ export type Messages = {
     verificationRecords: string;
     incompleteDelivery: string;
     attention: string;
+    inboxGroups: Record<"issues" | "clarify" | "review" | "accept", string>;
+    showFullDetail: string;
+    hideFullDetail: string;
     viewRun: string;
     locateInWorkspace: string;
     retryDecomposition: string;
