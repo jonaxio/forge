@@ -4,11 +4,11 @@ import { serve } from "@hono/node-server";
 import { chromium } from "playwright";
 import { createApp } from "../../dist/app.js";
 
-export async function setupWorkspace(t, clis = [], launchOptions, localCliExecutor, overrides = {}) {
+export async function setupWorkspace(t, clis = [], launchOptions, localCliExecutor, { detectedClis = clis, ...overrides } = {}) {
   const app = createApp({
     ...overrides,
     localCliExecutor,
-    localCliDetector: async () => clis.map(id => ({
+    localCliDetector: async () => detectedClis.map(id => ({
       id, name: id, installed: true, binary: id, resolvedPath: "/mock/" + id,
       description: id, docsHint: id, supportsAutoApprove: id !== "pi", supportsModelFlag: id !== "dsh"
     })),

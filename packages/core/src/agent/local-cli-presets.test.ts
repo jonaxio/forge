@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLocalCliInvocation,
+  missingCodexCapabilities,
   extractReasoningEffortFromArgs,
   getLocalCliPreset,
   localCliPresetIds,
@@ -10,6 +11,18 @@ import {
 } from "../index.js";
 
 describe("local CLI presets", () => {
+  it("allows networked browser checks without granting writes to protected directories", () => {
+    expect(missingCodexCapabilities("workspace-write-network",
+      ["network", "listen", "browser", "git-write", "agents-write"])).toEqual(["git-write", "agents-write"]);
+    const input = { prompt: "inspect", codexSandbox: "danger-full-access" } as const;
+    const readOnly = buildLocalCliInvocation({
+      ...input, presetId: "codex", permissionMode: "default", extraArgs: getLocalCliPreset("codex")?.readOnlyArgs
+    });
+    expect(readOnly.args).toContain("read-only");
+    expect(readOnly.args).not.toContain("danger-full-access");
+    expect(buildLocalCliInvocation({ ...input, presetId: "trae" }).args).toContain("workspace-write");
+  });
+
   it("resumes only the named Antigravity conversation without treating plan as read-only", () => {
     expect(getLocalCliPreset("agy")?.readOnlyArgs).toBeUndefined();
     expect(buildLocalCliInvocation({ presetId: "agy", streamJson: true, sessionId: "specific",
@@ -137,6 +150,23 @@ describe("local CLI presets", () => {
     ]);
     expect(invocation.stdin).toBe("Fix unit test\n");
   });
+
+  it.each(["workspace-write", "workspace-write-network", "danger-full-access"] as const)(
+    "applies an explicit Codex sandbox %s to both exec and resume", codexSandbox => {
+      const sandbox = codexSandbox === "workspace-write-network" ? "workspace-write" : codexSandbox;
+      for (const sessionId of [undefined, "thread"]) {
+        const { args } = buildLocalCliInvocation({
+          presetId: "codex", prompt: "check", permissionMode: "auto-approve", codexSandbox, sessionId
+        });
+        if (sessionId) expect(args).toContain(`sandbox_mode="${sandbox}"`);
+        else expect(args.slice(2, 4)).toEqual(["--sandbox", sandbox]);
+        expect(args).toContain('approval_policy="never"');
+        expect(args.filter(arg => arg.includes("sandbox_workspace_write"))).toEqual(
+          sandbox === "workspace-write" ? [`sandbox_workspace_write.network_access=${codexSandbox === "workspace-write-network"}`] : []
+        );
+      }
+    }
+  );
 
   it("binds the Antigravity prompt to -p after all options", () => {
     const prompt = "--example 'hello world'\n第二行";

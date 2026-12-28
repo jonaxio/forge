@@ -1,5 +1,5 @@
 import type { AutomationRun, OutdatedPeerInstance } from "@forge/sdk";
-import type { Locale } from "../i18n";
+import { getMessages, type Locale } from "../i18n";
 
 const guidance: [RegExp, string, string][] = [
   [/^Invalid handoff/, "请重选接力预设。仅实现成员可写，规划在实现前，评审在实现后。", "Reselect a handoff preset. Only the implementer can write."],
@@ -11,6 +11,8 @@ const guidance: [RegExp, string, string][] = [
   [/^Task image unavailable/, "找不到任务图片，请重新添加。", "Task image unavailable. Attach it again."],
   [/^Image upload failed/, "图片上传失败，请检查图片格式、大小和网络后重试。", "Image upload failed. Check the format, file size and connection."],
   [/^Workspace changed\. Edit and authorize/, "项目目录已变更，请重新编辑并授权。", "Workspace changed. Edit and authorize the automation again."],
+  [/^Codex permissions require Codex CLI/, "执行模型已变化，请在「直接自动改」中重新选择 Codex CLI 并核对权限。", "Select Codex CLI in automatic execution mode and review its permissions."],
+  [/^Remove conflicting Codex permission/, "请移除模型额外参数中与自动化权限或工作目录冲突的选项。", "Remove conflicting Codex permission or workspace flags from the model's extra arguments."],
   [/^Check the model and project workspace/, "请检查模型配置和项目工作目录。", "Check the model and project workspace."],
   [/^Failed to start Local CLI\./, "未能启动本地 CLI，请确认工具已安装且在 PATH 中可用。", "Failed to start Local CLI. Check that the CLI is installed and available in PATH."],
   [/^Local CLI hit a rate limit or quota limit\./, "本地 CLI 触发配额或速率限制，请检查账号套餐余量或切换其他模型后重试。", "Local CLI hit a rate or quota limit. Check your plan quota or switch models."],
@@ -111,6 +113,16 @@ const guidance: [RegExp, string, string][] = [
 
 export function userError(error: unknown, locale: Locale, fallback?: string) {
   const message = (error instanceof Error ? error.message : typeof error === "string" ? error : "").trim();
+  const missing = /^Codex sandbox \S+ lacks required permissions: ([^.]+)\./.exec(message);
+  const host = /^Host permission check failed: ([^.]+)\./.exec(message);
+  if (missing || host) {
+    const copy = getMessages(locale).taskViews;
+    const names = (missing ?? host)![1]!.split(", ").map(key =>
+      copy.capabilityNames[key as keyof typeof copy.capabilityNames] ?? key
+    ).join(locale === "zh" ? "、" : ", ");
+    if (missing) return copy.missingCapabilities(names);
+    return locale === "zh" ? `本机预检未通过，请检查工作区及相关权限（${names}）。` : message;
+  }
   const conflicts = /^Conflicting local changes: (.+)$/.exec(message);
   if (conflicts) return locale === "zh"
     ? `项目中的这些文件也有改动，未写入任何文件。请先处理冲突，再重新应用。\n${conflicts[1]}`
@@ -174,7 +186,12 @@ export function formatFailedAutomationSummary(run: AutomationRun, locale: Locale
 }
 
 export function formatFailedAutomationHint(run: AutomationRun, zh: boolean): string | null {
-  if (run.status !== "failed") return null;
+  if (run.status !== "failed" && run.status !== "blocked" && run.status !== "partial") return null;
+  if (run.result.codexSandbox && run.result.codexSandbox !== "workspace-write" && run.result.sessionId) {
+    return zh
+      ? "继续对话时保留报告和执行步骤，并开启新会话，避免继承自动化的额外权限。"
+      : "Continuing keeps the report and steps in a fresh session so extra permissions stay with this automation.";
+  }
   if (run.result.sessionId) {
     if (run.result.mode === "execute") {
       return zh

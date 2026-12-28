@@ -1,6 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildLocalCliInvocation } from "@forge/core";
 import { createSqliteAutomationRepository, createInMemoryWorkflowFileRepository } from "@forge/db";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../../../src/app.js";
+import type { LocalCliPromptExecutor } from "../../../src/execution/providers.js";
 import { readSseEvent } from "./sse-fixtures.js";
 
 const config = {
@@ -8,7 +13,7 @@ const config = {
   mode: "review", notify: "changes", modelConfigId: null
 } as const;
 
-async function setup(enableCronScheduler = false) {
+async function setup(enableCronScheduler = false, executor?: LocalCliPromptExecutor, workspacePath = "/tmp") {
   const repo = createSqliteAutomationRepository();
   const workflowFileRepository = createInMemoryWorkflowFileRepository();
   const prompts: string[] = [];
@@ -16,7 +21,7 @@ async function setup(enableCronScheduler = false) {
     enableCronScheduler,
     workflowFileRepository,
     automationRepository: repo,
-    localCliExecutor: async input => {
+    localCliExecutor: executor ?? (async input => {
       prompts.push(input.prompt);
       expect(input.permissionMode).toBe("default");
       expect(input.extraArgs).toContain("read-only");
@@ -26,11 +31,11 @@ async function setup(enableCronScheduler = false) {
         }),
         stderr: "", exitCode: 0, durationMs: 0, command: "", args: [], trace: [], sessionId: null
       };
-    }
+    })
   });
   const post = (path: string, data: unknown) => app.request(path, { method: "POST", body: JSON.stringify(data) });
   const project = await (await post("/api/projects", {
-    name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+    name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath
   })).json();
   const path = "/api/projects/" + project.id + "/automations";
   const send = (data: unknown) => post(path, data);
@@ -39,6 +44,97 @@ async function setup(enableCronScheduler = false) {
 }
 
 describe("project automations", () => {
+  it("checks capabilities before invoking Codex and binds authorization to the automation sandbox", async ({ onTestFinished }) => {
+    const workspace = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+    onTestFinished(() => rm(workspace, { recursive: true, force: true }));
+    const calls: string[][] = [];
+    const { id, send, repo, app, project } = await setup(false, async input => {
+      calls.push(buildLocalCliInvocation(input).args);
+      return {
+        stdout: JSON.stringify({ status: "partial", summary: "Checked routes. WebKit unavailable.",
+          findings: [{ key: "a", title: "A", action: "Install WebKit" }] }),
+        stderr: "", exitCode: 0, durationMs: 0, command: "", args: [], trace: [], sessionId: "thread"
+      };
+    }, workspace);
+    const execute = { ...config, mode: "execute", requiredCapabilities: ["network", "listen"] };
+    const save = (patch: object, authorize?: string) =>
+      send({ op: "save", id, config: { ...execute, ...patch }, authorize });
+    const full = { codexSandbox: "danger-full-access", requiredCapabilities: ["browser", "agents-write"] };
+    for (const patch of [ { codexSandbox: "all" }, { requiredCapabilities: ["shell"] },
+      { ...full, mode: "review" }, { ...full, mode: "report" }, { ...full, localCliPreset: "claude" } ]) {
+      expect((await save(patch, workspace)).status).toBe(400);
+    }
+    const run = async () => {
+      expect((await send({ op: "run", id })).status).toBe(202);
+      await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+      return repo.history(id)[0]!;
+    };
+    expect((await save({}, workspace)).status).toBe(200);
+    expect(await run()).toMatchObject({ status: "blocked", unread: true, result: {
+      summary: expect.stringMatching(/network.*listen/), codexSandbox: "workspace-write"
+    } });
+    expect(calls).toHaveLength(0);
+    const network = { codexSandbox: "workspace-write-network" };
+    expect((await save(network)).status).toBe(400);
+    expect((await save(network, workspace)).status).toBe(200);
+    expect(await run()).toMatchObject({ status: "partial", unread: true,
+      result: { sessionId: "thread", findings: [{ key: "a" }] } });
+    expect(calls[0]).toContain("sandbox_workspace_write.network_access=true");
+    expect((await save({ ...network, requiredCapabilities: ["git-write", "agents-write", "browser"] })).status).toBe(200);
+    expect((await run()).status).toBe("blocked");
+    expect(calls).toHaveLength(1);
+    expect((await save(full)).status).toBe(400);
+    expect((await save(full, workspace)).status).toBe(200);
+    expect(repo.list(project.id)[0]?.config).toMatchObject(full);
+    const partial = await run();
+    expect(partial).toMatchObject({ status: "partial", unread: true, result: { codexSandbox: "danger-full-access" } });
+    expect(calls[1]).toContain("danger-full-access");
+    expect(calls[1]).not.toContain("workspace-write");
+    const continued = await (await send({ op: "continue", id, runId: partial.id })).json();
+    expect(continued.task.status).toBe("failed");
+    const { workflowRuns } = await (await app.request(`/api/tasks/${continued.taskId}/workflow-runs`)).json();
+    expect(workflowRuns[0].workflowRun.status).toBe("failed");
+    expect(workflowRuns[0].nodeRuns[0].output).toContain("partial");
+    expect(workflowRuns[0].nodeRuns[0].sessionId).toBeNull();
+    expect(repo.history(id)[0]?.result.sessionId).toBe("thread");
+    await app.request("/api/projects/" + project.id, {
+      method: "PATCH", body: JSON.stringify({ defaultLocalCliPreset: "claude" })
+    });
+    expect((await run()).status).toBe("blocked");
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    ["## 部分完成\n浏览器被沙箱阻止", "partial"],
+    ['{"summary":"**本次巡检仅部分完成**，无法提交"}', "partial"],
+    ['部分完成。\n```json\n{"summary":"报告已生成，推送未执行"}\n```', "partial"],
+    ["Status: Partially completed. Could not run tests.", "partial"],
+    ['{"status":"blocked","summary":"No access"}', "blocked"],
+    ["**环境受阻**：端口无法监听", "blocked"],
+    ['{"status":"unknown","summary":"No access"}', "failed"],
+    ['{"error":"Assertion failed"}', "failed"],
+    ['{"status":"failed","summary":"Tests failed"}', "failed"],
+    ["已全部完成，修复了上次的部分完成问题。", "succeeded"]
+  ])("persists explicit outcomes from %s", async (stdout, status) => {
+    const { id, repo, send } = await setup(false, async () => ({
+      stdout, stderr: "", exitCode: 0, durationMs: 0, command: "", args: [], trace: [], sessionId: null
+    }));
+    await send({ op: "run", id });
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+    expect(repo.history(id)[0]).toMatchObject({ status, unread: status !== "succeeded" });
+  });
+
+  it("separates permission denials from CLI failures and honors muted notifications", async () => {
+    const { id, repo, send } = await setup(false, async () => {
+      throw Object.assign(new Error("Codex failed: EROFS"), { sessionId: "thread" });
+    });
+    await send({ op: "save", id, config: { ...config, notify: "never" }, runNow: true });
+    await vi.waitFor(() => expect(repo.history(id)[0]).toMatchObject({
+      status: "blocked", unread: false,
+      result: { errorDetail: "Codex failed: EROFS", sessionId: "thread" }
+    }));
+  });
+
   it("collapses missed intervals into one run and continues on the saved cadence", async () => {
     vi.useFakeTimers();
     try {
@@ -70,7 +166,7 @@ describe("project automations", () => {
     });
     expect(response.ok).toBe(true);
     await send({ op: "run", id });
-    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("blocked"));
     expect(prompts).toEqual([]);
   });
 
@@ -107,7 +203,7 @@ describe("project automations", () => {
     expect(prompts[1]).toContain('["issue-1","Fix","task"]');
     expect(repo.history(id)[0]).toMatchObject({ unread: false, result: { findings: [] } });
     await send({ op: "run", id });
-    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("blocked"));
     expect(repo.unread(id)).toBe(1);
     await send({ op: "read", id });
     expect(repo.unread(id)).toBe(0);
@@ -581,7 +677,7 @@ describe("project automations", () => {
     scenario = "reported";
     await post(path, { op: "run", id });
     await vi.waitFor(() => expect(repo.history(id)).toHaveLength(3));
-    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("blocked"));
     expect(repo.history(id)[0]?.result.summary).toBe(
       "Automation reported: VPN tunnel to staging metrics is disconnected"
     );

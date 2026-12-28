@@ -111,6 +111,27 @@ export const en: Messages = {
     smartTeamHint: "Route by task difficulty. Powerful models can plan and review complex work.",
     parallelScopeHint: "Write one independent change per line with its path to prefill scopes. Check each scope before applying. Agents work in separate worktrees and verify after merge.",
     automations: "Automations", newAutomation: "New automation", runHistory: "Run history",
+    automationStatus: {
+      running: "Running", succeeded: "Succeeded", failed: "Failed",
+      partial: "Partially completed", blocked: "Environment blocked", cancelled: "Stopped"
+    },
+    codexSandbox: "Codex execution permissions",
+    sandboxNames: {
+      "workspace-write": "Workspace only", "workspace-write-network": "Workspace and network",
+      "danger-full-access": "Full access (no sandbox)"
+    },
+    sandboxConsent: {
+      "workspace-write": "I allow scheduled changes to this folder with shell network access disabled.",
+      "workspace-write-network": "I allow scheduled workspace changes, network requests and local listeners.",
+      "danger-full-access": "I allow unsandboxed commands with network access and writes outside this folder, including Git and Skill files."
+    },
+    requiredCapabilities: "Required for this goal",
+    capabilityNames: {
+      network: "Network access", listen: "Listen on local ports", browser: "Launch browsers",
+      "git-write": "Write .git", "agents-write": "Write .agents"
+    },
+    capabilityHint: "Forge checks the selected permissions before each run. The agent must verify actual access to sites and browsers.",
+    missingCapabilities: names => `The selected permissions do not cover these requirements: ${names}.`,
     moreSettings: "More settings",
     taskSettings: "Task settings",
     preview: "Local preview and checks",

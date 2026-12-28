@@ -43,6 +43,8 @@ export type AutomationConfig = {
   effort?: ReasoningEffort;
   model?: string;
   authorizedWorkspace?: string;
+  codexSandbox?: "workspace-write" | "workspace-write-network" | "danger-full-access";
+  requiredCapabilities?: ("network" | "listen" | "browser" | "git-write" | "agents-write")[];
   name: string;
   goal: string;
   intervalMinutes: number;
@@ -74,12 +76,13 @@ export type AutomationRun = {
   automationId: string;
   startedAt: string;
   finishedAt: string | null;
-  status: "running" | "succeeded" | "failed" | "cancelled";
+  status: "running" | "succeeded" | "partial" | "blocked" | "failed" | "cancelled";
   unread: boolean;
   result: {
     summary: string;
     findings: AutomationFinding[];
     mode: AutomationConfig["mode"];
+    codexSandbox?: AutomationConfig["codexSandbox"];
     executor?: string;
     trace?: NodeRunTraceItem[];
     liveOutput?: string;

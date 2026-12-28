@@ -4,6 +4,7 @@ import {
   automationScheduleIntervalMinutes,
   formatAutomationSchedule,
   getLocalCliPreset,
+  missingCodexCapabilities,
   normalizeAutomationSchedule,
   type AutomationSchedule
 } from "@forge/core";
@@ -44,7 +45,8 @@ import {
   userError
 } from "../../shared/user-error";
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
-import { AutomationTraceBlock } from "./AutomationStageView";
+import { AutomationPermissions } from "./AutomationPermissions";
+import { automationStatusTone, AutomationTraceBlock } from "./AutomationStageView";
 
 function createDefaultConfig(): AutomationConfig {
   const schedule: AutomationSchedule = { kind: "interval", every: 6, unit: "hour" };
@@ -159,7 +161,8 @@ export function Automations({
   const [draft, edit] = useState<AutomationConfig | null>(null);
   const [rawTimeout, setRawTimeout] = useState("");
   const [scheduleValid, setScheduleValid] = useState(true);
-  const [authorized, authorize] = useState(false);
+  const [authorizedWorkspace, authorize] = useState<string | null>(null);
+  const authorized = Boolean(authorizedWorkspace && authorizedWorkspace === project.workspacePath);
   const [template, setTemplate] = useState("");
   const [removing, remove] = useState(false);
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -272,6 +275,7 @@ export function Automations({
     const suffix = zh ? "（副本）" : " (copy)";
     edit({
       ...externalDuplicate.entry.config,
+      authorizedWorkspace: undefined,
       name: (externalDuplicate.entry.config.name + suffix).slice(0, 120),
       schedule: normalizeAutomationSchedule(externalDuplicate.entry.config)
     });
@@ -343,6 +347,9 @@ export function Automations({
     selectedModel?.localCliPreset ??
     (selectedModel ? null : project.defaultLocalCliPreset);
   const cli = resolvedExecutorType === "local-cli";
+  const codexExecution = cli && resolvedLocalCliPreset === "codex" && draft?.mode === "execute";
+  const sandbox = draft?.codexSandbox ?? "workspace-write";
+  const missing = codexExecution ? missingCodexCapabilities(sandbox, draft.requiredCapabilities ?? []) : [];
 
   const draftSchedule = useMemo(
     () =>
@@ -375,6 +382,7 @@ export function Automations({
       draft.goal.trim() &&
       scheduleValid &&
       timeoutValid &&
+      missing.length === 0 &&
       (draft.mode !== "execute" || (authorized && executeReady))
   );
 
@@ -389,12 +397,13 @@ export function Automations({
       if (!executeReady) {
         return zh ? "需指定本地 CLI 执行模型" : "Choose a Local CLI executor";
       }
+      if (missing.length) return zh ? "请核对执行权限" : "Review execution permissions";
       if (!authorized) {
         return zh ? "请先勾选「自动修改确认」" : "Confirm automatic edits first";
       }
     }
     return "";
-  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, authorized, zh]);
+  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, authorized, missing.length, zh]);
 
   function reset() {
     remove(false);
@@ -402,7 +411,7 @@ export function Automations({
     edit(null);
     setRawTimeout("");
     setScheduleValid(true);
-    authorize(false);
+    authorize(null);
     setError("");
   }
 
@@ -420,11 +429,7 @@ export function Automations({
       schedule: normalizeAutomationSchedule(item.config)
     });
     setRawTimeout(item.config.timeoutMinutes ? String(item.config.timeoutMinutes) : "");
-    authorize(
-      item.config.mode === "execute" &&
-        Boolean(project.workspacePath) &&
-        item.config.authorizedWorkspace === project.workspacePath
-    );
+    authorize(item.config.mode === "execute" ? item.config.authorizedWorkspace ?? null : null);
   }
 
   async function submit(command: AutomationCommand) {
@@ -486,15 +491,8 @@ export function Automations({
   }
 
   function handleModeChange(nextMode: AutomationConfig["mode"]) {
-    if (!draft) return;
-    if (nextMode !== "execute") {
-      authorize(false);
-    } else if (
-      draft.authorizedWorkspace &&
-      draft.authorizedWorkspace === project.workspacePath
-    ) {
-      authorize(true);
-    }
+    if (!draft || draft.mode === nextMode) return;
+    authorize(null);
     // When switching to auto-execute while project default is not a Local CLI, auto-pick a ready Local CLI if available.
     if (
       nextMode === "execute" &&
@@ -517,7 +515,7 @@ export function Automations({
   function applyStarterPreset(preset: StarterPreset) {
     if (!draft) return;
     const schedule = preset.schedule(getBrowserTimeZone());
-    authorize(false);
+    authorize(null);
     edit({
       ...draft,
       name: zh ? preset.zhName : preset.enName,
@@ -529,19 +527,25 @@ export function Automations({
     });
   }
 
+  function saveDraft(runNow = false) {
+    if (!draft || !save || busy) return;
+    void submit({
+      op: "save", id: selected || undefined, runNow,
+      config: {
+        ...draft,
+        schedule: draftSchedule,
+        intervalMinutes: automationScheduleIntervalMinutes(draftSchedule),
+        codexSandbox: codexExecution ? sandbox : undefined,
+        requiredCapabilities: codexExecution ? draft.requiredCapabilities : undefined
+      },
+      authorize: draft.mode === "execute" ? authorizedWorkspace ?? undefined : undefined
+    });
+  }
+
   function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && save && !busy && draft) {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
-      void submit({
-        op: "save",
-        id: selected || undefined,
-        config: {
-          ...draft,
-          schedule: draftSchedule,
-          intervalMinutes: automationScheduleIntervalMinutes(draftSchedule)
-        },
-        authorize: draft.mode === "execute" ? project.workspacePath ?? undefined : undefined
-      });
+      saveDraft();
     }
   }
 
@@ -627,22 +631,7 @@ export function Automations({
                     {!selected && onOpenStage ? (
                       <ForgeButton
                         disabled={busy || !save}
-                        onClick={() => {
-                          if (!draft || !save || busy) return;
-                          void submit({
-                            op: "save",
-                            runNow: true,
-                            config: {
-                              ...draft,
-                              schedule: draftSchedule,
-                              intervalMinutes: automationScheduleIntervalMinutes(draftSchedule)
-                            },
-                            authorize:
-                              draft.mode === "execute"
-                                ? project.workspacePath ?? undefined
-                                : undefined
-                          });
-                        }}
+                        onClick={() => saveDraft(true)}
                       >
                         {zh ? "保存并立即运行" : "Save & run now"}
                       </ForgeButton>
@@ -706,21 +695,7 @@ export function Automations({
                   onKeyDown={handleFormKeyDown}
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (save && !busy) {
-                      void submit({
-                        op: "save",
-                        id: selected || undefined,
-                        config: {
-                          ...draft,
-                          schedule: draftSchedule,
-                          intervalMinutes: automationScheduleIntervalMinutes(draftSchedule)
-                        },
-                        authorize:
-                          draft.mode === "execute"
-                            ? project.workspacePath ?? undefined
-                            : undefined
-                      });
-                    }
+                    saveDraft();
                   }}
                 >
                   {!selected ? (
@@ -799,7 +774,7 @@ export function Automations({
                         {zh ? "执行模型与权限" : "Executor & permissions"}
                       </span>
                       <span className="forge-form-section-tag">
-                        {cli
+                        {codexExecution ? copy.sandboxNames[sandbox] : cli
                           ? draft.mode === "execute"
                             ? zh
                               ? "可读写工作区"
@@ -819,6 +794,7 @@ export function Automations({
                         value={selectedModel?.id ?? ""}
                         onChange={(e) => {
                           const model = models.find((m) => m.id === e.target.value);
+                          authorize(null);
                           edit({
                             ...draft,
                             modelConfigId: model?.modelConfigId ?? null,
@@ -835,7 +811,7 @@ export function Automations({
                         ))}
                       </ForgeSelect>
                     </label>
-                    <small>
+                    {!codexExecution && <small>
                       {cli
                         ? zh
                           ? "可查看当前项目代码；能否联网取决于该 CLI 的本机配置。"
@@ -843,7 +819,7 @@ export function Automations({
                         : zh
                           ? "纯对话模型，无法查看本地项目文件，也不能联网。"
                           : "Text-only model without local workspace access or live web search."}
-                    </small>
+                    </small>}
 
                     <div className="automation-control-group">
                       <span className="automation-control-label">
@@ -916,6 +892,19 @@ export function Automations({
                       </div>
                     </div>
 
+                    {codexExecution && (
+                      <AutomationPermissions
+                        locale={locale}
+                        sandbox={sandbox}
+                        required={draft.requiredCapabilities ?? []}
+                        missing={missing}
+                        onSandboxChange={codexSandbox => {
+                          authorize(null);
+                          edit({ ...draft, codexSandbox });
+                        }}
+                        onRequiredChange={requiredCapabilities => edit({ ...draft, requiredCapabilities })}
+                      />
+                    )}
                     {draft.mode === "execute" ? (
                       <div
                         className={`automation-auth-card${
@@ -944,6 +933,7 @@ export function Automations({
                               <ForgeButton
                                 size="xs"
                                 onClick={() => {
+                                  authorize(null);
                                   edit({
                                     ...draft,
                                     modelConfigId: firstReadyLocalCli.modelConfigId ?? null,
@@ -984,10 +974,10 @@ export function Automations({
                             <label className="automation-auth-check">
                               <ForgeCheckbox
                                 checked={authorized}
-                                onChange={(e) => authorize(e.target.checked)}
+                                onChange={(e) => authorize(e.target.checked ? project.workspacePath ?? null : null)}
                               />
                               <span>
-                                {zh
+                                {codexExecution ? copy.sandboxConsent[sandbox] : zh
                                   ? "我已了解风险，允许定时修改这个目录"
                                   : "I understand and allow scheduled changes to this folder"}
                               </span>
@@ -1101,30 +1091,9 @@ export function Automations({
                           Boolean(item.running) ||
                           item.runs.some((r) => r.status === "running");
                         const latestRun = item.runs[0];
-                        const latestTone =
-                          latestRun?.status === "running"
-                            ? "info"
-                            : latestRun?.status === "failed"
-                              ? "danger"
-                              : latestRun?.status === "cancelled"
-                                ? "neutral"
-                                : "success";
+                        const latestTone = latestRun && automationStatusTone[latestRun.status];
                         const latestLabel = latestRun
-                          ? latestRun.status === "running"
-                            ? zh
-                              ? "正在执行"
-                              : "Running now"
-                            : latestRun.status === "failed"
-                              ? zh
-                                ? `最近失败 ${time(latestRun.startedAt)}`
-                                : `Last failed ${time(latestRun.startedAt)}`
-                              : latestRun.status === "cancelled"
-                                ? zh
-                                  ? `最近已停止 ${time(latestRun.startedAt)}`
-                                  : `Last stopped ${time(latestRun.startedAt)}`
-                                : zh
-                                  ? `最近成功 ${time(latestRun.startedAt)}`
-                                  : `Last ok ${time(latestRun.startedAt)}`
+                          ? `${copy.automationStatus[latestRun.status]} · ${time(latestRun.startedAt)}`
                           : "";
                         const cardStateClass = itemRunning
                           ? " is-running"
@@ -1447,29 +1416,9 @@ export function Automations({
                         <div className="automation-card-title-row">
                           <StatusBadge
                             pulse={run.status === "running"}
-                            tone={
-                              run.status === "running"
-                                ? "info"
-                                : run.status === "failed"
-                                  ? "danger"
-                                  : run.status === "cancelled"
-                                    ? "neutral"
-                                    : "success"
-                            }
+                            tone={automationStatusTone[run.status]}
                           >
-                            {run.status === "running"
-                              ? copy.running
-                              : run.status === "failed"
-                                ? zh
-                                  ? "失败"
-                                  : "Failed"
-                                : run.status === "cancelled"
-                                  ? zh
-                                    ? "已停止"
-                                    : "Stopped"
-                                  : zh
-                                    ? "成功"
-                                    : "Succeeded"}
+                            {copy.automationStatus[run.status]}
                           </StatusBadge>
                           {run.unread ? (
                             <StatusBadge showBeacon={false} tone="ember">
@@ -1497,6 +1446,7 @@ export function Automations({
                       </div>
                       <small>
                         {run.result.executor}
+                        {run.result.codexSandbox && ` · ${copy.sandboxNames[run.result.codexSandbox]}`}
                         {run.finishedAt &&
                           ` · ${Math.max(
                             0,
@@ -1511,11 +1461,11 @@ export function Automations({
                         trace={run.result.trace}
                       />
                       <p>
-                        {run.status === "failed"
+                        {run.status === "failed" || run.status === "blocked"
                           ? formatFailedAutomationSummary(run, locale)
                           : run.result.summary}
                       </p>
-                      {run.status === "failed" && run.result.errorDetail ? (
+                      {run.result.errorDetail ? (
                         <ForgeDetails className="automation-trace-details automation-error-details">
                           <ForgeSummary className="automation-trace-summary">
                             <StatusBeacon size="sm" tone="danger" />

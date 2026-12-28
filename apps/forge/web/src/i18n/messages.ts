@@ -1,3 +1,5 @@
+import type { CodexCapability, CodexSandbox } from "@forge/core";
+import type { AutomationRun } from "@forge/sdk";
 import type { DefaultWorkflowTemplateKey } from "../features/workflows/default-workflow-templates";
 
 export type Locale = "en" | "zh";
@@ -116,6 +118,14 @@ export type Messages = {
     automations: string;
     newAutomation: string;
     runHistory: string;
+    automationStatus: Record<AutomationRun["status"], string>;
+    codexSandbox: string;
+    sandboxNames: Record<CodexSandbox, string>;
+    sandboxConsent: Record<CodexSandbox, string>;
+    requiredCapabilities: string;
+    capabilityNames: Record<CodexCapability, string>;
+    capabilityHint: string;
+    missingCapabilities: (names: string) => string;
     moreSettings: string;
     taskSettings: string;
     preview: string;

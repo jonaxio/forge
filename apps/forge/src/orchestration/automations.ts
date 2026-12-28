@@ -13,12 +13,14 @@ import {
   resolveSettingsForExecutor
 } from "../execution/providers.js";
 import type { LocalCliErrorContext } from "../execution/local-cli-runner.js";
+import { AutomationBlocked, checkCodexPermissions } from "../execution/automation-permissions.js";
 import { readOnlyArgs } from "../execution/workflow-executor.js";
 
 const DEFAULT_LOCAL_CLI_TIMEOUT_MS = 30 * 60_000;
 const DEFAULT_MODEL_API_TIMEOUT_MS = 5 * 60_000;
 
 const report = z.object({
+  status: z.enum(["succeeded", "partial", "blocked", "failed"]).optional(),
   summary: z.string().trim().min(1).max(60000),
   findings: z.array(z.object({
     key: z.string().trim().min(1).max(300),
@@ -31,7 +33,20 @@ const errorSentinel = z.object({
   error: z.union([z.literal(true), z.string().trim().min(1)])
 });
 
-export function parseAutomationReport(rawOutput: string) {
+function summaryStatus(summary: string) {
+  // Match explicit outcomes at the start of a line, not references to a previous run.
+  for (const line of summary.split("\n")) {
+    const outcome = line.replace(/[*_`]/g, "").trim()
+      .replace(/^(?:#{1,6}|[-+])\s*/, "")
+      .replace(/^(?:最终状态|执行状态|完成状态|状态|结论|结果|status|outcome|result)\s*[:：]\s*/i, "")
+      .replace(/^(?:本次|本轮)?(?:自动化)?(?:巡检|任务|执行)?(?:结果|状态)?(?:为|是|[:：])?\s*/, "");
+    if (/^(?:(?:已|仅|只)?部分完成|partial(?:ly)?[ -](?:completed?|completion|success)\b|partial(?:$|[.:,]))/i.test(outcome)) return "partial";
+    if (/^(?:环境受阻|受环境限制|environment[ -]blocked\b|blocked(?:$|[.:,]| by\b))/i.test(outcome)) return "blocked";
+  }
+  return "succeeded";
+}
+
+export function parseAutomationReport(rawOutput: string): Required<z.infer<typeof report>> {
   const trimmed = rawOutput.trim();
   if (!trimmed) {
     throw new Error("Empty model output");
@@ -91,19 +106,35 @@ export function parseAutomationReport(rawOutput: string) {
       continue;
     }
     const parsed = report.safeParse(json);
-    if (parsed.success) return parsed.data;
+    if (parsed.success && parsed.data.status && parsed.data.status !== "succeeded") {
+      return { ...parsed.data, status: parsed.data.status };
+    }
     const err = errorSentinel.safeParse(json);
     if (err.success) {
       const reason =
         typeof err.data.error === "string"
           ? err.data.error.trim()
           : "Automation reported insufficient access or tools.";
-      throw Object.assign(new Error(reason), { isReportedError: true });
+      const blocked = err.data.error === true || PERMISSION_ERROR_RE.test(reason) ||
+        NETWORK_ERROR_RE.test(reason) || /insufficient access|missing (?:tools|permissions)|环境受阻|权限不足/i.test(reason);
+      return {
+        status: blocked ? "blocked" : "failed",
+        summary: `Automation reported: ${reason.slice(0, 400)}`,
+        findings: parsed.success ? parsed.data.findings : []
+      };
+    }
+    if (parsed.success) {
+      const status = summaryStatus(parsed.data.summary);
+      return { ...parsed.data, status: status === "succeeded" && candidate !== trimmed ? summaryStatus(trimmed) : status };
+    }
+    if (json && typeof json === "object" && "status" in json) {
+      throw new Error("Invalid automation status or report");
     }
   }
 
   // Fallback: accept freeform Markdown / plain-text summaries instead of failing the whole run.
   return {
+    status: summaryStatus(trimmed),
     summary: trimmed.slice(0, 60000),
     findings: []
   };
@@ -135,9 +166,9 @@ const RATE_LIMIT_RE =
 const AUTH_ERROR_RE =
   /\b(?:not logged in|login required|please log ?in|please sign in|unauthorized|unauthenticated|authentication failed|invalid[_ -]?api[_ -]?key|api[_ -]?key.*(?:invalid|missing|expired)|token expired|refresh token.*(?:expired|invalid)|MISSING_CREDENTIAL)\b|\b(?:status|code|HTTP)\s*(?:401|403)\b/i;
 const PERMISSION_ERROR_RE =
-  /\b(?:EACCES|EPERM|permission denied|operation not permitted|read-only file system|not a directory)\b/i;
+  /\b(?:EACCES|EPERM|EROFS|access denied|permission denied|operation not permitted|read-only file system|not a directory)\b/i;
 const NETWORK_ERROR_RE =
-  /\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|network error|connection (?:reset|refused|closed|timed out)|fetch failed)\b/i;
+  /\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|network error|connection (?:reset|refused|closed|timed out)|fetch failed|VPN.*disconnected)\b/i;
 
 export function classifyAutomationFailure(
   stage: FailureStage,
@@ -151,7 +182,6 @@ export function classifyAutomationFailure(
 
   if (stage === "setup") {
     if (
-      rawMessage === "Workspace changed. Edit and authorize the automation again." ||
       rawMessage === "Select a workspace and an available Local CLI." ||
       rawMessage === "Check model settings."
     ) {
@@ -164,9 +194,6 @@ export function classifyAutomationFailure(
   }
 
   if (stage === "report") {
-    if (cause && typeof cause === "object" && "isReportedError" in cause && rawMessage) {
-      return `Automation reported: ${rawMessage.slice(0, 400)}`;
-    }
     if (rawMessage === "Empty model output") {
       return "Executor returned empty output. Check execution steps or error details.";
     }
@@ -239,7 +266,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
       const project = (await projects.listProjects()).find(p => p.id === projectId);
       if (!project) throw new Error("Missing project");
       if (write && (!project.workspacePath || project.workspacePath !== config.authorizedWorkspace)) {
-        throw new Error("Workspace changed. Edit and authorize the automation again.");
+        throw new AutomationBlocked("Workspace changed. Edit and authorize the automation again.");
       }
       const settings = await executionSettings.getExecutionSettings();
       if (config.modelConfigId && !settings.modelConfigs.some(m => m.id === config.modelConfigId)) {
@@ -249,9 +276,19 @@ export function createAutomations(services: Services & ExecutorResolver) {
       const effective = resolveSettingsForExecutor(settings, executor);
       const effectiveEffort = resolveEffectiveEffort(settings, executor);
       run.result.executor = executor.executorLabel;
-      const history = automations.history(item.id).filter(r => r.status === "succeeded");
+      const codexExecution = write && executor.executorType === "local-cli" && executor.localCliPreset === "codex";
+      if (!codexExecution && (config.codexSandbox || config.requiredCapabilities)) {
+        throw new AutomationBlocked("Codex permissions require Codex CLI in execute mode.");
+      }
+      if (codexExecution) {
+        run.result.codexSandbox = config.codexSandbox ?? "workspace-write";
+        await checkCodexPermissions(project.workspacePath!, run.result.codexSandbox,
+          config.requiredCapabilities ?? [], effective.localCliExtraArgs);
+        controller.signal.throwIfAborted();
+      }
+      const history = automations.history(item.id).filter(r => r.status === "succeeded" || r.status === "partial");
       const previous = history.slice(0, 8).map(r => ({
-        time: r.startedAt, summary: r.result.summary.slice(0, 2500),
+        time: r.startedAt, status: r.status, summary: r.result.summary.slice(0, 2500),
         findings: r.result.findings.map(f => [f.key, f.title, f.decision ?? "pending"])
       }));
       const prompt = [
@@ -260,10 +297,12 @@ export function createAutomations(services: Services & ExecutorResolver) {
           ? "Execution is authorized in this workspace. Follow the goal and any referenced project skills or conventions end to end (inspect, edit, run tests/commands, and complete routine workflow steps as appropriate), and report what you actually did and verified."
           : "Read only. Do not modify workspace files or take external write actions.",
         config.mode === "review" ? "Suggest concrete next actions for the user to approve." : "Report observations, actions taken, and verification outcomes.",
-        "Do not invent evidence. If required access or tools are genuinely unavailable, return {\"error\": \"reason\"}.",
-        'Prefer returning JSON: {"summary":"result with evidence","findings":[{"key":"stable identifier","title":"short title","action":"details with evidence and next step"}]}. Plain Markdown summary is also accepted if structured findings are not needed.',
+        "Before taking action, verify the goal's prerequisites in your actual environment, including any required connections, browser launch and write permissions. Do not bypass restrictions or invent evidence.",
+        "Use status succeeded only if the entire goal was verified. Use partial for incomplete work, blocked for missing permissions, access or tools preventing execution, and failed for other failures. Explain gaps and next steps in summary.",
+        'Return JSON: {"status":"succeeded|partial|blocked|failed","summary":"result with evidence","findings":[{"key":"stable identifier","title":"short title","action":"details with evidence and next step"}]}.',
         "Include new, regressed, or materially updated findings. Use [] when there are no notable updates. Reuse stable keys across runs.",
-        JSON.stringify({ project: project.name, time: run.startedAt, previous, goal: config.goal })
+        JSON.stringify({ project: project.name, time: run.startedAt, previous, goal: config.goal,
+          codexSandbox: run.result.codexSandbox, requiredCapabilities: config.requiredCapabilities })
       ].join("\n");
       let output: string;
       const presetId = executor.localCliPreset;
@@ -304,6 +343,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
           model: effective.localCliModel || undefined,
           commandOverride: effective.localCliCommandOverride || undefined,
           permissionMode,
+          codexSandbox: run.result.codexSandbox,
           extraArgs: write ? writeArgs : readArgs,
           timeoutMs,
           signal: controller.signal,
@@ -370,7 +410,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
       });
       run.result.liveOutput = undefined;
       run.result.errorDetail = undefined;
-      run.status = "succeeded";
+      run.status = data.status;
     } catch (cause) {
       if (cause && typeof cause === "object") {
         const cliCtx = cause as LocalCliErrorContext;
@@ -390,22 +430,28 @@ export function createAutomations(services: Services & ExecutorResolver) {
         run.result.summary = "Run stopped by user.";
         run.result.errorDetail = undefined;
       } else {
-        run.status = "failed";
-        run.result.summary = classifyAutomationFailure(stage, cause, stderrExcerpt, activeTimeoutMs);
-        run.result.errorDetail = excerptDetail(cause, stderrExcerpt);
+        const detail = excerptDetail(cause, stderrExcerpt);
+        const blocked = cause instanceof AutomationBlocked ||
+          (stage === "local-cli" && (PERMISSION_ERROR_RE.test(detail ?? "") || NETWORK_ERROR_RE.test(detail ?? "")));
+        run.status = blocked ? "blocked" : "failed";
+        run.result.summary = cause instanceof AutomationBlocked ? cause.message :
+          classifyAutomationFailure(stage, cause, stderrExcerpt, activeTimeoutMs);
+        run.result.errorDetail = detail !== run.result.summary ? detail : undefined;
       }
     }
     run.finishedAt = new Date().toISOString();
     run.unread = run.status !== "cancelled" && (
       config.notify === "always" || (config.notify === "changes" &&
-        (run.status === "failed" || run.result.findings.length > 0))
+        (run.status !== "succeeded" || run.result.findings.length > 0))
     );
     automations.update(run);
     changed(projectId);
     if (run.unread) {
       await services.dispatchProjectPublishers({
         event: "automation.notification", projectId, title: config.name,
-        summary: run.result.summary, details: run.result.findings.map(f => f.title).join("\n")
+        summary: run.status === "partial" || run.status === "blocked"
+          ? `[${run.status}] ${run.result.summary}` : run.result.summary,
+        details: run.result.findings.map(f => f.title).join("\n")
       });
     }
   }

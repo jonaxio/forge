@@ -3,6 +3,8 @@ import {
   automationScheduleIntervalMinutes,
   automationScheduleSchema,
   automationSchedulesEqual,
+  codexCapabilities,
+  codexSandboxes,
   getLocalCliPreset,
   localCliPresetIds,
   normalizeAutomationSchedule,
@@ -21,6 +23,9 @@ const command = z.discriminatedUnion("op", [
     config: z.object({
       executorType: z.enum(["local-cli", "model-api"]).optional(),
       localCliPreset: z.enum(localCliPresetIds).nullable().optional(),
+      codexSandbox: z.enum(codexSandboxes).optional(),
+      requiredCapabilities: z.array(z.enum(codexCapabilities)).max(codexCapabilities.length)
+        .refine(values => new Set(values).size === values.length).optional(),
       effort: z.enum(reasoningEfforts).optional(),
       model: z.string().trim().min(1).max(256).optional(),
       name: id.max(120), goal: id.max(12000),
@@ -107,14 +112,18 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         const settings = await executionSettings.getExecutionSettings();
         const model = settings.modelConfigs.find(m => m.id === config.modelConfigId);
         if (config.modelConfigId && !model) return c.json({ error: "Unknown model" }, 400);
-        const effectiveKind = model?.kind ?? config.executorType ?? project.defaultExecutorType;
-        const effectivePreset = model
-          ? model.localCliPreset
-          : config.localCliPreset ?? project.defaultLocalCliPreset ?? settings.defaultLocalCliPreset;
+        const { executorType: effectiveKind, localCliPreset: effectivePreset } =
+          await services.getExecutorAssignment(settings, config, project);
+        const codexExecution = config.mode === "execute" && effectiveKind === "local-cli" && effectivePreset === "codex";
+        if (!codexExecution && (config.codexSandbox || config.requiredCapabilities)) {
+          return c.json({ error: "Codex permissions require Codex CLI in execute mode." }, 400);
+        }
+        const sandbox = config.codexSandbox ?? "workspace-write";
         const alreadyAuthorized =
           Boolean(project.workspacePath) &&
           item?.config.mode === "execute" &&
-          item.config.authorizedWorkspace === project.workspacePath;
+          item.config.authorizedWorkspace === project.workspacePath &&
+          (item.config.codexSandbox ?? "workspace-write") === sandbox;
         const hasValidAuthorization =
           alreadyAuthorized || (Boolean(project.workspacePath) && input.authorize === project.workspacePath);
         if (config.mode === "execute" && (!hasValidAuthorization || !project.workspacePath ||
@@ -131,6 +140,7 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         });
         const savedConfig = {
           ...config,
+          ...(codexExecution ? { codexSandbox: sandbox } : {}),
           schedule: normalizedSchedule,
           intervalMinutes: automationScheduleIntervalMinutes(normalizedSchedule),
           ...(config.mode === "execute" ? { authorizedWorkspace: project.workspacePath! } : {})
@@ -210,13 +220,14 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
                 ...(project.workspacePath ? { directory: project.workspacePath } : {})
               }
             });
+            const succeeded = run.status === "succeeded";
             const reportMarkdown = formatRunReportMarkdown(
               item.config.name,
               item.config.goal,
               run.startedAt,
-              run.result.summary,
+              succeeded ? run.result.summary : `Automation status: ${run.status}\n\n${run.result.summary}`,
               finding ? [finding] : run.result.findings,
-              run.status === "failed" ? run.result.errorDetail : undefined
+              run.result.errorDetail
             );
             const { workflowRun, nodeRuns } = await workflowRuns.createWorkflowRunWithNodes({
               taskId: created.id,
@@ -224,25 +235,27 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               executorAssignments: { execute: primary!.executor },
               nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
             });
-            const nodeStatus = run.status === "failed" ? "failed" : "succeeded";
+            const nodeStatus = succeeded ? "succeeded" : "failed";
+            // Codex resume can inherit the original sandbox when the new task uses CLI defaults.
+            const elevated = run.result.codexSandbox && run.result.codexSandbox !== "workspace-write";
             await workflowRuns.updateNodeRunStatus({
               id: nodeRuns[0]!.id,
               status: nodeStatus,
               attemptCount: 1,
               output: reportMarkdown,
               trace: run.result.trace ?? [],
-              sessionId: run.result.sessionId ?? null,
+              sessionId: elevated ? null : run.result.sessionId ?? null,
               startedAt: run.startedAt,
               finishedAt: run.finishedAt ?? new Date().toISOString(),
-              errorMessage: run.status === "failed" ? run.result.summary : null
+              errorMessage: succeeded ? null : run.result.summary
             });
             await workflowRuns.updateWorkflowRunStatus({
               id: workflowRun.id,
-              status: nodeStatus
+              status: run.status === "cancelled" ? "cancelled" : nodeStatus
             });
             const finalizedTask = await tasks.updateTaskStatus({
               id: created.id,
-              status: run.status === "failed" ? "failed" : "completed"
+              status: run.status === "cancelled" ? "cancelled" : succeeded ? "completed" : "failed"
             });
             if (finding) {
               finding.targetId = finalizedTask.id;

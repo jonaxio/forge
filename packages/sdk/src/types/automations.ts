@@ -1,4 +1,4 @@
-import type { AutomationSchedule, ReasoningEffort } from "@forge/core";
+import type { AutomationSchedule, CodexCapability, CodexSandbox, ReasoningEffort } from "@forge/core";
 import type { NodeRunTraceItem } from "./workflows.js";
 
 export type { AutomationSchedule };
@@ -9,6 +9,8 @@ export type AutomationConfig = {
   effort?: ReasoningEffort;
   model?: string;
   authorizedWorkspace?: string;
+  codexSandbox?: CodexSandbox;
+  requiredCapabilities?: CodexCapability[];
   name: string;
   goal: string;
   intervalMinutes: number;
@@ -40,12 +42,13 @@ export type AutomationRun = {
   automationId: string;
   startedAt: string;
   finishedAt: string | null;
-  status: "running" | "succeeded" | "failed" | "cancelled";
+  status: "running" | "succeeded" | "partial" | "blocked" | "failed" | "cancelled";
   unread: boolean;
   result: {
     summary: string;
     findings: AutomationFinding[];
     mode: AutomationConfig["mode"];
+    codexSandbox?: CodexSandbox;
     executor?: string;
     trace?: NodeRunTraceItem[];
     liveOutput?: string;

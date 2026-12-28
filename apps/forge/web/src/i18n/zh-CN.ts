@@ -111,6 +111,27 @@ export const zh: Messages = {
     smartTeamHint: "按任务难度选择模型。复杂任务可由强力模型规划和评审。",
     parallelScopeHint: "目标中每行写一项独立修改及路径，可自动填入分工范围。应用前请核对。成员在独立工作树中修改，合并后统一验证。",
     automations: "自动化任务", newAutomation: "新建自动化任务", runHistory: "执行历史",
+    automationStatus: {
+      running: "运行中", succeeded: "成功", failed: "失败",
+      partial: "部分完成", blocked: "环境受阻", cancelled: "已停止"
+    },
+    codexSandbox: "Codex 执行权限",
+    sandboxNames: {
+      "workspace-write": "仅工作区", "workspace-write-network": "工作区和网络",
+      "danger-full-access": "完全访问（关闭沙箱）"
+    },
+    sandboxConsent: {
+      "workspace-write": "允许定时修改此目录，命令行禁止联网。",
+      "workspace-write-network": "允许定时修改工作区、访问网络和监听本地端口。",
+      "danger-full-access": "允许定时在沙箱外运行命令、联网和修改此目录之外的文件，包括 Git 和 Skill 文件。"
+    },
+    requiredCapabilities: "任务所需能力",
+    capabilityNames: {
+      network: "访问网络", listen: "监听本地端口", browser: "启动浏览器",
+      "git-write": "写入 .git", "agents-write": "写入 .agents"
+    },
+    capabilityHint: "每次运行前，Forge 会核对勾选的权限。目标站点能否访问、浏览器能否启动，仍需由 Agent 在执行环境中验证。",
+    missingCapabilities: names => `当前权限无法满足以下需求：${names}。`,
     moreSettings: "更多设置",
     taskSettings: "任务设置",
     preview: "本地预览与验证",

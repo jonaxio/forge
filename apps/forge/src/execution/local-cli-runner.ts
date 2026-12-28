@@ -4,6 +4,7 @@ import {
   getLocalCliPreset,
   localCliPresets,
   nvmCliDirectories,
+  type CodexSandbox,
   type ExecutionTraceItem,
   type LocalCliPermissionMode,
   type LocalCliPresetId
@@ -57,6 +58,7 @@ export type ExecuteLocalCliPromptInput = {
   extraArgs?: string;
   model?: string;
   permissionMode?: LocalCliPermissionMode;
+  codexSandbox?: CodexSandbox;
   streamJson?: boolean;
   sessionId?: string | null;
   sessionTitle?: string;
@@ -302,6 +304,7 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
     extraArgs: input.extraArgs,
     model: input.model,
     permissionMode: input.permissionMode ?? "auto-approve",
+    codexSandbox: input.codexSandbox,
     presetId: input.presetId,
     prompt: combinedPrompt,
     sessionId: effectiveSessionId,

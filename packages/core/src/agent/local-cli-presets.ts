@@ -29,6 +29,20 @@ export type LocalCliPresetId = (typeof localCliPresetIds)[number];
 export const localCliPermissionModes = ["default", "auto-approve"] as const;
 export type LocalCliPermissionMode = (typeof localCliPermissionModes)[number];
 
+export const codexSandboxes = ["workspace-write", "workspace-write-network", "danger-full-access"] as const;
+export type CodexSandbox = (typeof codexSandboxes)[number];
+
+export const codexCapabilities = ["network", "listen", "browser", "git-write", "agents-write"] as const;
+export type CodexCapability = (typeof codexCapabilities)[number];
+
+export function missingCodexCapabilities(sandbox: CodexSandbox, required: CodexCapability[]) {
+  if (sandbox === "danger-full-access") return [];
+  if (sandbox === "workspace-write-network") {
+    return required.filter(capability => capability === "git-write" || capability === "agents-write");
+  }
+  return required;
+}
+
 export const reasoningEfforts = ["low", "medium", "high"] as const;
 export type ReasoningEffort = (typeof reasoningEfforts)[number];
 
@@ -279,6 +293,7 @@ export type LocalCliInvocationInput = {
   extraArgs?: string;
   model?: string;
   permissionMode?: LocalCliPermissionMode;
+  codexSandbox?: CodexSandbox;
   streamJson?: boolean;
   sessionId?: string | null;
 };
@@ -402,6 +417,17 @@ export function buildLocalCliInvocation(
 
     case "trae":
     case "codex": {
+      const profile = preset.id === "codex" ? input.codexSandbox : undefined;
+      const sandbox = profile === "danger-full-access" ? profile : "workspace-write";
+      const permissionArgs = permissionMode === "auto-approve" ? [
+        ...(sessionId && preset.supportsSessionResume
+          ? ["-c", `sandbox_mode="${sandbox}"`]
+          : ["--sandbox", sandbox]),
+        "-c", 'approval_policy="never"',
+        ...(profile && profile !== "danger-full-access"
+          ? ["-c", `sandbox_workspace_write.network_access=${profile === "workspace-write-network"}`]
+          : [])
+      ] : [];
       if (sessionId && preset.supportsSessionResume) {
         const args = ["exec", "resume"];
 
@@ -410,14 +436,7 @@ export function buildLocalCliInvocation(
         }
         args.push("--skip-git-repo-check");
 
-        if (permissionMode === "auto-approve") {
-          args.push(
-            "-c",
-            'sandbox_mode="workspace-write"',
-            "-c",
-            'approval_policy="never"'
-          );
-        }
+        args.push(...permissionArgs);
         if (model) {
           args.push("-m", model);
         }
@@ -438,9 +457,7 @@ export function buildLocalCliInvocation(
       }
       args.push("--skip-git-repo-check");
 
-      if (permissionMode === "auto-approve") {
-        args.push("--sandbox", "workspace-write", "-c", 'approval_policy="never"');
-      }
+      args.push(...permissionArgs);
       if (cwd) {
         args.push("-C", cwd);
       }

@@ -50,6 +50,8 @@ export {
 
 export {
   buildLocalCliInvocation,
+  codexCapabilities,
+  codexSandboxes,
   extractReasoningEffortFromArgs,
   getLocalCliPreset,
   isLocalCliPresetId,
@@ -57,11 +59,14 @@ export {
   localCliPermissionModes,
   localCliPresetIds,
   localCliPresets,
+  missingCodexCapabilities,
   nvmCliDirectories,
   reasoningEfforts,
   splitShellArgs,
   stripReasoningEffortArgs,
   supportsReasoningEffort,
+  type CodexCapability,
+  type CodexSandbox,
   type LocalCliInvocation,
   type LocalCliInvocationInput,
   type LocalCliPermissionMode,

@@ -11,6 +11,19 @@ import {
 import { runVerifyCommands } from "./verify-runner.js";
 
 describe("local-cli-runner", () => {
+  it("passes the selected sandbox to the Codex process", async ({ onTestFinished }) => {
+    const cwd = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+    onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+    const binaryPath = join(cwd, "codex");
+    await writeFile(binaryPath, '#!/bin/sh\nread -r prompt\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+    const result = await executeLocalCliPrompt({
+      cwd, binaryPath, presetId: "codex", prompt: "check", permissionMode: "auto-approve",
+      codexSandbox: "danger-full-access"
+    });
+    expect(result.stdout).toContain("--sandbox\ndanger-full-access");
+    expect(result.stdout).not.toContain("workspace-write");
+  });
+
   it.for([
     ["missing final", "echo '{\"type\":\"thinking\",\"text\":\"hidden\"}'", "final response"],
     ["started session", "echo '{\"type\":\"status\",\"phase\":\"step_start\"}'\necho 'unknown session' >&2\nexit 1", "dsh execution failed"],

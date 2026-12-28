@@ -21,7 +21,8 @@ import {
   ForgeTextarea,
   SegmentedControl,
   StatusBadge,
-  StatusBeacon
+  StatusBeacon,
+  type StatusBadgeTone
 } from "@forge/ui";
 import { getMessages, type Locale } from "../../i18n";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
@@ -34,7 +35,16 @@ import {
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
 import { filterVisibleTrace, TraceTimelineList } from "./TaskExecutionTrace";
 
-type RunFilter = "all" | "findings" | "failed" | "unread";
+type RunFilter = "all" | "findings" | "incomplete" | "unread";
+
+export const automationStatusTone: Record<AutomationRun["status"], StatusBadgeTone> = {
+  running: "info", succeeded: "success", failed: "danger", cancelled: "neutral",
+  partial: "warning", blocked: "warning"
+};
+
+function incomplete(run: AutomationRun) {
+  return run.status === "failed" || run.status === "partial" || run.status === "blocked";
+}
 
 type Props = {
   project: Project;
@@ -62,8 +72,8 @@ function formatElapsed(startedAt: string, finishedAt: string | null, nowMs: numb
   return `${hours}h ${String(mins % 60).padStart(2, "0")}m`;
 }
 
-function buildCopyMarkdown(item: AutomationEntry, run: AutomationRun): string {
-  const parts = [`# ${item.config.name} (${run.startedAt})`, run.result.summary];
+function buildCopyMarkdown(item: AutomationEntry, run: AutomationRun, status: string): string {
+  const parts = [`# ${item.config.name} (${run.startedAt})`, status, run.result.summary];
   if (run.result.findings.length > 0) {
     parts.push(
       run.result.findings
@@ -244,7 +254,7 @@ export function AutomationStageView({
   const filteredRuns = useMemo(() => {
     const all = item?.runs ?? [];
     if (runFilter === "findings") return all.filter((r) => r.result.findings.length > 0);
-    if (runFilter === "failed") return all.filter((r) => r.status === "failed");
+    if (runFilter === "incomplete") return all.filter(incomplete);
     if (runFilter === "unread") return all.filter((r) => r.unread);
     return all;
   }, [item?.runs, runFilter]);
@@ -285,29 +295,7 @@ export function AutomationStageView({
           ? "直接自动改"
           : "Auto-edit";
 
-  const statusText = (status: AutomationRun["status"]) =>
-    status === "running"
-      ? copy.running
-      : status === "failed"
-        ? zh
-          ? "失败"
-          : "Failed"
-        : status === "cancelled"
-          ? zh
-            ? "已停止"
-            : "Stopped"
-          : zh
-            ? "成功"
-            : "Succeeded";
-
-  const statusTone = (status: AutomationRun["status"]) =>
-    status === "running"
-      ? "info"
-      : status === "failed"
-        ? "danger"
-        : status === "cancelled"
-          ? "neutral"
-          : "success";
+  const statusText = (status: AutomationRun["status"]) => copy.automationStatus[status];
 
   async function submit(command: AutomationCommand) {
     setBusy(true);
@@ -360,7 +348,7 @@ export function AutomationStageView({
   async function handleCopyReport(run: AutomationRun) {
     if (!item || typeof navigator === "undefined" || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(buildCopyMarkdown(item, run));
+      await navigator.clipboard.writeText(buildCopyMarkdown(item, run, statusText(run.status)));
       setCopiedRunId(run.id);
       window.setTimeout(() => {
         setCopiedRunId((prev) => (prev === run.id ? "" : prev));
@@ -415,7 +403,7 @@ export function AutomationStageView({
   const totalRuns = item.runs.length;
   const runNumberById = new Map(item.runs.map((r, index) => [r.id, totalRuns - index]));
   const hasFindings = item.runs.some((r) => r.result.findings.length > 0);
-  const hasFailed = item.runs.some((r) => r.status === "failed");
+  const hasIncomplete = item.runs.some(incomplete);
   const activeRunNumber = activeRun ? (runNumberById.get(activeRun.id) ?? 0) : 0;
   const activeExecutor = activeRun ? parseExecutorDisplay(activeRun.result.executor) : null;
   const activeDuration = activeRun
@@ -587,7 +575,7 @@ export function AutomationStageView({
                   options={[
                     { value: "all", label: zh ? "全部" : "All" },
                     ...(hasFindings ? [{ value: "findings" as const, label: zh ? "有发现" : "Findings" }] : []),
-                    ...(hasFailed ? [{ value: "failed" as const, label: zh ? "失败" : "Failed" }] : []),
+                    ...(hasIncomplete ? [{ value: "incomplete" as const, label: zh ? "未完成" : "Incomplete" }] : []),
                     ...(item.unread > 0 ? [{ value: "unread" as const, label: zh ? `未读 (${item.unread})` : `Unread (${item.unread})` }] : [])
                   ]}
                   size="sm"
@@ -647,7 +635,7 @@ export function AutomationStageView({
                         <StatusBeacon
                           size="sm"
                           pulse={run.status === "running"}
-                          tone={statusTone(run.status)}
+                          tone={automationStatusTone[run.status]}
                         />
                         <span className="automation-run-pill-num">#{num}</span>
                         <span>{time(run.startedAt)}</span>
@@ -683,7 +671,7 @@ export function AutomationStageView({
                       <div className="automation-card-title-row">
                         <StatusBadge
                           pulse={activeRun.status === "running"}
-                          tone={statusTone(activeRun.status)}
+                          tone={automationStatusTone[activeRun.status]}
                         >
                           {statusText(activeRun.status)}
                         </StatusBadge>
@@ -711,6 +699,7 @@ export function AutomationStageView({
                             <span>{activeExecutor.label}</span>
                           </span>
                         ) : null}
+                        {activeRun.result.codexSandbox && <span>{copy.sandboxNames[activeRun.result.codexSandbox]}</span>}
                         {activeDuration ? (
                           <span className="automation-run-duration">
                             {activeDuration}
@@ -756,7 +745,7 @@ export function AutomationStageView({
                                   : "Copy report"}
                             </ForgeButton>
                           ) : null}
-                          {(activeRun.status === "failed" || activeRun.status === "cancelled") && !running ? (
+                          {activeRun.status !== "succeeded" && !running ? (
                             <ForgeButton
                               size="sm"
                               disabled={busy}
@@ -806,7 +795,7 @@ export function AutomationStageView({
                       <div className="automation-stage-markdown">
                         <MarkdownMessage
                           content={
-                            activeRun.status === "failed"
+                            activeRun.status === "failed" || activeRun.status === "blocked"
                               ? formatFailedAutomationSummary(activeRun, locale)
                               : activeRun.status === "cancelled"
                                 ? zh
@@ -820,7 +809,7 @@ export function AutomationStageView({
                     </section>
                   ) : null}
 
-                  {activeRun.status === "failed" && activeRun.result.errorDetail ? (
+                  {activeRun.result.errorDetail ? (
                     <ForgeDetails className="automation-trace-details automation-error-details">
                       <ForgeSummary className="automation-trace-summary">
                         <StatusBeacon size="sm" tone="danger" />

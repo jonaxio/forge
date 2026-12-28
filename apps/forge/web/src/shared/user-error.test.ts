@@ -17,6 +17,8 @@ describe("userError", () => {
     ["Local CLI hit a rate limit or quota limit. Check plan quota or switch models.", "配额或速率限制", "rate or quota limit"],
     ["Local CLI authentication failed. Sign in again or check credentials.", "登录或鉴权失效", "Sign in again"],
     ["Local CLI permission denied. Check workspace and tool permissions.", "权限不足", "workspace or tool permissions"],
+    ["Codex sandbox workspace-write lacks required permissions: network, listen. Edit the automation and review its permissions.", "访问网络、监听本地端口", "Network access, Listen on local ports"],
+    ["Host permission check failed: git-write. Check the workspace and local permissions.", "写入 .git", "git-write"],
     ["Local CLI network connection failed. Check network or proxy settings.", "网络连接异常", "network or proxy settings"],
     ["Local CLI exited with an error. Expand error details to inspect the failure.", "查看错误详情", "View error details"],
     ["Automation reported: VPN disconnected", "巡检主动中止：VPN disconnected", "Automation stopped: VPN disconnected"],
@@ -74,6 +76,10 @@ describe("userError", () => {
     };
     expect(formatFailedAutomationHint(resumableFailedRun, true)).toContain("继续对话");
     expect(formatFailedAutomationHint(resumableFailedRun, false)).toContain("Continue conversation");
+    expect(formatFailedAutomationHint({
+      ...resumableFailedRun, status: "partial",
+      result: { ...resumableFailedRun.result, codexSandbox: "danger-full-access" }
+    }, true)).toContain("开启新会话");
 
     expect(
       formatLegacyPeerWarning([{ port: 18666, revision: null, legacySchedulerRisk: true }], true)

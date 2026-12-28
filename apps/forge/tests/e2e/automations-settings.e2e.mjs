@@ -93,6 +93,64 @@ test("a scheduled proposal stays out of task history until accepted", async t =>
   assert.deepEqual(errors, []);
 });
 
+test("Codex automation checks permissions and shows incomplete outcomes at both widths", async t => {
+  const workspacePath = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  const calls = [];
+  const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined, async input => {
+    calls.push(input.codexSandbox);
+    return { stdout: JSON.stringify({ status: calls.length === 1 ? "partial" : "blocked", summary: "WebKit unavailable" }) };
+  });
+  const updated = await context.request.patch("/api/projects/" + project.id, {
+    data: { workspacePath, defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex" }
+  });
+  assert.ok(updated.ok());
+  for (const zh of [false, true]) {
+    if (zh) await context.addInitScript(() => localStorage.setItem("forge.locale", "zh"));
+    const page = await open("/tasks", zh ? 320 : 1400);
+    const dialog = page.getByRole("dialog");
+    const button = name => dialog.getByRole("button", { name, exact: true });
+    await page.getByRole("button", { name: zh ? /自动化任务/ : /Automations/ }).first().click();
+    await button(zh ? "新建自动化任务" : "New automation").click();
+    await dialog.getByLabel(zh ? "名称" : "Name", { exact: true }).fill(zh ? "巡检" : "Patrol");
+    await dialog.getByLabel(zh ? "持续目标" : "Recurring goal").fill("Test a local page");
+    const sandbox = dialog.getByRole("combobox", { name: zh ? "Codex 执行权限" : "Codex execution permissions" });
+    assert.equal(await sandbox.count(), 0);
+    await dialog.getByRole("radio", { name: zh ? /直接自动改/ : /Act automatically/ }).click();
+    assert.equal(await sandbox.inputValue(), "workspace-write");
+    const save = button(zh ? "保存" : "Save");
+    const consent = dialog.locator(".automation-auth-card").getByRole("checkbox");
+    await consent.check();
+    await dialog.getByRole("checkbox", { name: zh ? "启动浏览器" : "Launch browsers" }).check();
+    await dialog.getByText(zh ? /当前权限无法满足/ : /do not cover/).waitFor();
+    assert.ok(await save.isDisabled());
+    await sandbox.selectOption("danger-full-access");
+    assert.equal(await consent.isChecked(), false);
+    assert.ok(await save.isDisabled());
+    await consent.check();
+    for (const width of [320, 1400]) {
+      await page.setViewportSize({ width, height: 850 });
+      await assertStableHover(save);
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
+    await save.click();
+    await button(zh ? "编辑" : "Edit").click();
+    assert.equal(await sandbox.inputValue(), "danger-full-access");
+    assert.ok(await consent.isChecked());
+    await button(zh ? "取消" : "Cancel").click();
+    await button(zh ? "立即执行" : "Run now").click();
+    const label = zh ? "环境受阻" : "Partially completed";
+    await dialog.getByText(label, { exact: true }).waitFor();
+    await button(zh ? "在主视图查看" : "Open full view").click();
+    const stage = page.getByTestId("automation-stage-view");
+    await stage.getByText(label, { exact: true }).waitFor();
+    await stage.getByRole("button", { name: zh ? "重新运行" : "Retry", exact: true }).waitFor();
+    await page.close();
+  }
+  assert.deepEqual(calls, ["danger-full-access", "danger-full-access"]);
+  assert.deepEqual(errors, []);
+});
+
 test("a running automation opens full-stage view from the sidebar and continues into a conversation", async t => {
   let releaseRun;
   const runBlocked = new Promise(resolve => { releaseRun = resolve; });
@@ -411,7 +469,9 @@ test("analytics shows project completion and usage shares at both widths", async
 });
 
 test("CLI discovery shows missing tools on demand and isolates edits by preset", async t => {
-  const { open, context, errors } = await setupWorkspace(t, ["codex", "pi", "trae", "copilot", "gemini"]);
+  const { open, context, errors } = await setupWorkspace(t, [], undefined, undefined, {
+    detectedClis: ["codex", "pi", "trae", "copilot", "gemini"]
+  });
   const scans = [];
   await context.route(/\/api\/local-clis(\/test)?(\?.*)?$/, async route => {
     const url = new URL(route.request().url());
@@ -456,7 +516,9 @@ test("CLI discovery shows missing tools on demand and isolates edits by preset",
 });
 
 test("model configuration keeps a custom name while switching providers and discards cancelled edits", async t => {
-  const { open, errors } = await setupWorkspace(t, ["codex", "dsh", "pi", "trae", "copilot"]);
+  const { open, errors } = await setupWorkspace(t, [], undefined, undefined, {
+    detectedClis: ["codex", "dsh", "pi", "trae", "copilot"]
+  });
   const page = await open("/settings", 1400);
   await page.getByRole("button", { name: "Model settings", exact: true }).click();
   const add = page.locator(".model-config-header-actions").getByRole("button", { name: "+ Add model" });
