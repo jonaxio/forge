@@ -259,15 +259,16 @@ Deep dives: [ARCHITECTURE.md](./ARCHITECTURE.md) · [Docs Index](./docs/README.m
 
 ### Codex automation permissions
 
-In **Automations**, choose **Act automatically** with Codex CLI. Select the permissions for this automation, mark the capabilities the goal needs, and confirm the workspace. Changing the permission level requires fresh confirmation. Report and review runs stay read-only. Existing automatic runs default to workspace access. Automatic approval controls prompts separately from the sandbox.
+In **Automations**, choose **Act automatically** with Codex CLI. New automations in this mode default to **Full access**. Confirm the workspace and permissions once for manual and scheduled runs. Changing either requires fresh confirmation. Report and review runs stay read-only. The default for ordinary Tasks is unchanged.
 
 | Execution permissions | `config.codexSandbox` | Shell access |
 | --- | --- | --- |
-| Workspace only | `workspace-write` | Workspace edits with shell networking disabled |
-| Workspace and network | `workspace-write-network` | Adds network access and local listeners for site and browser checks |
-| Full access | `danger-full-access` | Disables the Codex sandbox. Commands can modify files outside the workspace and access credentials available to the host account. Use only for trusted goals in isolated environments. |
+| Full access (default) | `danger-full-access` | Disables the Codex sandbox. Commands can modify files outside the workspace and access credentials available to the host account. Use only for trusted goals. |
+| Workspace access | `workspace-write-network` | Allows workspace edits, network access and local listeners. The sandbox can restrict Git commits and Skill sync in protected directories. |
 
-Before each run Forge checks `config.requiredCapabilities` (`network`, `listen`, `browser`, `git-write`, `agents-write`) against the selected permissions. Writing Git metadata or syncing into `.agents` requires full access. Forge checks the workspace and, when requested, local port binding and directory permissions. Conflicting model flags or insufficient permissions block execution without escalating access. The agent must still verify actual connectivity, browser startup and credentials inside its execution environment.
+Existing automations keep their saved permissions. To upgrade an offline automation, edit it, confirm **Full access** and save. Automatic approval controls prompts separately from the sandbox.
+
+Before each run Forge verifies the authorized directory, executor and conflicting CLI flags. The agent checks the goal's prerequisites inside its execution environment before acting, including connectivity, browser startup and write permissions. Full access is still subject to host permissions and available credentials.
 
 Reports use a JSON `status` of `succeeded`, `partial`, `blocked` or `failed` alongside `summary` and optional `findings`. Use `partial` for completed work with gaps and `blocked` when the environment prevents execution. Both trigger change notifications even without new findings. Continuing either as a direct Task preserves the report as a failed run so the Task stays unfinished. For runs with network or full access, the Task gets the report and trace in a fresh session to prevent inheriting the automation's permissions.
 

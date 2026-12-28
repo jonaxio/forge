@@ -1,13 +1,14 @@
 import type Database from "better-sqlite3";
 import { and, count, desc, eq, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { initializeSqliteSchema } from "../migrations/sqlite.js";
+import { initializeSqliteSchema, migrateAutomationPermissions } from "../migrations/sqlite.js";
 import { automations, automationRuns } from "../schema/index.js";
 import type { Automation, AutomationRun } from "../contracts.js";
 
 export function createAutomationRepository(sqlite: Database.Database) {
   const db = drizzle(sqlite);
   initializeSqliteSchema(db, sqlite);
+  migrateAutomationPermissions(db);
   const running = eq(automationRuns.status, "running");
   return {
     list(projectId: string) {

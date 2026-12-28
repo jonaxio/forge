@@ -44,7 +44,6 @@ export type AutomationConfig = {
   model?: string;
   authorizedWorkspace?: string;
   codexSandbox?: "workspace-write" | "workspace-write-network" | "danger-full-access";
-  requiredCapabilities?: ("network" | "listen" | "browser" | "git-write" | "agents-write")[];
   name: string;
   goal: string;
   intervalMinutes: number;

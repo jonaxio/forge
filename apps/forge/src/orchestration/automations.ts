@@ -277,13 +277,13 @@ export function createAutomations(services: Services & ExecutorResolver) {
       const effectiveEffort = resolveEffectiveEffort(settings, executor);
       run.result.executor = executor.executorLabel;
       const codexExecution = write && executor.executorType === "local-cli" && executor.localCliPreset === "codex";
-      if (!codexExecution && (config.codexSandbox || config.requiredCapabilities)) {
+      if (!codexExecution && config.codexSandbox) {
         throw new AutomationBlocked("Codex permissions require Codex CLI in execute mode.");
       }
       if (codexExecution) {
+        // A saved authorization without an explicit sandbox only covers workspace writes.
         run.result.codexSandbox = config.codexSandbox ?? "workspace-write";
-        await checkCodexPermissions(project.workspacePath!, run.result.codexSandbox,
-          config.requiredCapabilities ?? [], effective.localCliExtraArgs);
+        await checkCodexPermissions(project.workspacePath!, effective.localCliExtraArgs);
         controller.signal.throwIfAborted();
       }
       const history = automations.history(item.id).filter(r => r.status === "succeeded" || r.status === "partial");
@@ -302,7 +302,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
         'Return JSON: {"status":"succeeded|partial|blocked|failed","summary":"result with evidence","findings":[{"key":"stable identifier","title":"short title","action":"details with evidence and next step"}]}.',
         "Include new, regressed, or materially updated findings. Use [] when there are no notable updates. Reuse stable keys across runs.",
         JSON.stringify({ project: project.name, time: run.startedAt, previous, goal: config.goal,
-          codexSandbox: run.result.codexSandbox, requiredCapabilities: config.requiredCapabilities })
+          codexSandbox: run.result.codexSandbox })
       ].join("\n");
       let output: string;
       const presetId = executor.localCliPreset;

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   automationScheduleIntervalMinutes,
+  defaultCodexAutomationSandbox,
   formatAutomationSchedule,
   getLocalCliPreset,
-  missingCodexCapabilities,
   normalizeAutomationSchedule,
   type AutomationSchedule
 } from "@forge/core";
@@ -161,8 +161,7 @@ export function Automations({
   const [draft, edit] = useState<AutomationConfig | null>(null);
   const [rawTimeout, setRawTimeout] = useState("");
   const [scheduleValid, setScheduleValid] = useState(true);
-  const [authorizedWorkspace, authorize] = useState<string | null>(null);
-  const authorized = Boolean(authorizedWorkspace && authorizedWorkspace === project.workspacePath);
+  const [authorization, authorize] = useState<Pick<AutomationConfig, "authorizedWorkspace" | "codexSandbox"> | null>(null);
   const [template, setTemplate] = useState("");
   const [removing, remove] = useState(false);
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -348,8 +347,10 @@ export function Automations({
     (selectedModel ? null : project.defaultLocalCliPreset);
   const cli = resolvedExecutorType === "local-cli";
   const codexExecution = cli && resolvedLocalCliPreset === "codex" && draft?.mode === "execute";
-  const sandbox = draft?.codexSandbox ?? "workspace-write";
-  const missing = codexExecution ? missingCodexCapabilities(sandbox, draft.requiredCapabilities ?? []) : [];
+  const sandbox = draft?.codexSandbox === "workspace-write-network" ? draft.codexSandbox : defaultCodexAutomationSandbox;
+  const codexSandbox = codexExecution ? sandbox : undefined;
+  const authorized = Boolean(project.workspacePath &&
+    authorization?.authorizedWorkspace === project.workspacePath && authorization.codexSandbox === codexSandbox);
 
   const draftSchedule = useMemo(
     () =>
@@ -382,7 +383,6 @@ export function Automations({
       draft.goal.trim() &&
       scheduleValid &&
       timeoutValid &&
-      missing.length === 0 &&
       (draft.mode !== "execute" || (authorized && executeReady))
   );
 
@@ -397,13 +397,12 @@ export function Automations({
       if (!executeReady) {
         return zh ? "需指定本地 CLI 执行模型" : "Choose a Local CLI executor";
       }
-      if (missing.length) return zh ? "请核对执行权限" : "Review execution permissions";
       if (!authorized) {
         return zh ? "请先勾选「自动修改确认」" : "Confirm automatic edits first";
       }
     }
     return "";
-  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, authorized, missing.length, zh]);
+  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, authorized, zh]);
 
   function reset() {
     remove(false);
@@ -429,7 +428,7 @@ export function Automations({
       schedule: normalizeAutomationSchedule(item.config)
     });
     setRawTimeout(item.config.timeoutMinutes ? String(item.config.timeoutMinutes) : "");
-    authorize(item.config.mode === "execute" ? item.config.authorizedWorkspace ?? null : null);
+    authorize(item.config.mode === "execute" ? item.config : null);
   }
 
   async function submit(command: AutomationCommand) {
@@ -535,10 +534,9 @@ export function Automations({
         ...draft,
         schedule: draftSchedule,
         intervalMinutes: automationScheduleIntervalMinutes(draftSchedule),
-        codexSandbox: codexExecution ? sandbox : undefined,
-        requiredCapabilities: codexExecution ? draft.requiredCapabilities : undefined
+        codexSandbox
       },
-      authorize: draft.mode === "execute" ? authorizedWorkspace ?? undefined : undefined
+      authorize: draft.mode === "execute" ? authorization?.authorizedWorkspace : undefined
     });
   }
 
@@ -896,13 +894,10 @@ export function Automations({
                       <AutomationPermissions
                         locale={locale}
                         sandbox={sandbox}
-                        required={draft.requiredCapabilities ?? []}
-                        missing={missing}
                         onSandboxChange={codexSandbox => {
                           authorize(null);
                           edit({ ...draft, codexSandbox });
                         }}
-                        onRequiredChange={requiredCapabilities => edit({ ...draft, requiredCapabilities })}
                       />
                     )}
                     {draft.mode === "execute" ? (
@@ -974,7 +969,9 @@ export function Automations({
                             <label className="automation-auth-check">
                               <ForgeCheckbox
                                 checked={authorized}
-                                onChange={(e) => authorize(e.target.checked ? project.workspacePath ?? null : null)}
+                                onChange={e => authorize(e.target.checked
+                                  ? { authorizedWorkspace: project.workspacePath ?? undefined, codexSandbox }
+                                  : null)}
                               />
                               <span>
                                 {codexExecution ? copy.sandboxConsent[sandbox] : zh

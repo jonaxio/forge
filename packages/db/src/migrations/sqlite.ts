@@ -347,6 +347,11 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
   db.run("CREATE INDEX IF NOT EXISTS nodes_by_run ON node_runs(workflow_run_id, sort_order)");
 }
 
+export function migrateAutomationPermissions(db: BetterSQLite3Database) {
+  db.run(`UPDATE automations SET config = json_remove(config, '$.requiredCapabilities')
+    WHERE json_valid(config) AND json_type(config, '$.requiredCapabilities') IS NOT NULL`);
+}
+
 export function migrateShortIds(db: BetterSQLite3Database, sqlite: Database.Database) {
   sqlite.transaction(() => {
     ensureSqliteColumn(db, "projects", "short_id", "TEXT");

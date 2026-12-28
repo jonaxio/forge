@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildLocalCliInvocation } from "@forge/core";
 import { createSqliteAutomationRepository, createInMemoryWorkflowFileRepository } from "@forge/db";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createApp } from "../../../src/app.js";
 import type { LocalCliPromptExecutor } from "../../../src/execution/providers.js";
 import { readSseEvent } from "./sse-fixtures.js";
@@ -43,24 +43,31 @@ async function setup(enableCronScheduler = false, executor?: LocalCliPromptExecu
   return { app, id, repo, prompts, send, path, project, workflowFileRepository };
 }
 
+async function setupCodex(report: object, scheduled = false) {
+  const workspace = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+  onTestFinished(() => rm(workspace, { recursive: true, force: true }));
+  const calls: string[][] = [];
+  const context = await setup(scheduled, async input => {
+    calls.push(buildLocalCliInvocation(input).args);
+    return {
+      stdout: JSON.stringify(report), stderr: "", exitCode: 0, durationMs: 0,
+      command: "", args: [], trace: [], sessionId: "thread"
+    };
+  }, workspace);
+  return { ...context, workspace, calls };
+}
+
 describe("project automations", () => {
-  it("checks capabilities before invoking Codex and binds authorization to the automation sandbox", async ({ onTestFinished }) => {
-    const workspace = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
-    onTestFinished(() => rm(workspace, { recursive: true, force: true }));
-    const calls: string[][] = [];
-    const { id, send, repo, app, project } = await setup(false, async input => {
-      calls.push(buildLocalCliInvocation(input).args);
-      return {
-        stdout: JSON.stringify({ status: "partial", summary: "Checked routes. WebKit unavailable.",
-          findings: [{ key: "a", title: "A", action: "Install WebKit" }] }),
-        stderr: "", exitCode: 0, durationMs: 0, command: "", args: [], trace: [], sessionId: "thread"
-      };
-    }, workspace);
-    const execute = { ...config, mode: "execute", requiredCapabilities: ["network", "listen"] };
+  it("defaults Codex execution to full access and binds authorization to the selected sandbox", async () => {
+    const { id, send, repo, app, project, workspace, calls } = await setupCodex({
+      status: "partial", summary: "Checked routes. WebKit unavailable.",
+      findings: [{ key: "a", title: "A", action: "Install WebKit" }]
+    });
+    const execute = { ...config, mode: "execute" };
     const save = (patch: object, authorize?: string) =>
       send({ op: "save", id, config: { ...execute, ...patch }, authorize });
-    const full = { codexSandbox: "danger-full-access", requiredCapabilities: ["browser", "agents-write"] };
-    for (const patch of [ { codexSandbox: "all" }, { requiredCapabilities: ["shell"] },
+    const full = { codexSandbox: "danger-full-access" };
+    for (const patch of [ { codexSandbox: "all" }, { codexSandbox: "workspace-write" },
       { ...full, mode: "review" }, { ...full, mode: "report" }, { ...full, localCliPreset: "claude" } ]) {
       expect((await save(patch, workspace)).status).toBe(400);
     }
@@ -69,27 +76,14 @@ describe("project automations", () => {
       await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
       return repo.history(id)[0]!;
     };
+    expect((await save({})).status).toBe(400);
     expect((await save({}, workspace)).status).toBe(200);
-    expect(await run()).toMatchObject({ status: "blocked", unread: true, result: {
-      summary: expect.stringMatching(/network.*listen/), codexSandbox: "workspace-write"
-    } });
-    expect(calls).toHaveLength(0);
-    const network = { codexSandbox: "workspace-write-network" };
-    expect((await save(network)).status).toBe(400);
-    expect((await save(network, workspace)).status).toBe(200);
-    expect(await run()).toMatchObject({ status: "partial", unread: true,
-      result: { sessionId: "thread", findings: [{ key: "a" }] } });
-    expect(calls[0]).toContain("sandbox_workspace_write.network_access=true");
-    expect((await save({ ...network, requiredCapabilities: ["git-write", "agents-write", "browser"] })).status).toBe(200);
-    expect((await run()).status).toBe("blocked");
-    expect(calls).toHaveLength(1);
-    expect((await save(full)).status).toBe(400);
-    expect((await save(full, workspace)).status).toBe(200);
     expect(repo.list(project.id)[0]?.config).toMatchObject(full);
     const partial = await run();
-    expect(partial).toMatchObject({ status: "partial", unread: true, result: { codexSandbox: "danger-full-access" } });
-    expect(calls[1]).toContain("danger-full-access");
-    expect(calls[1]).not.toContain("workspace-write");
+    expect(partial).toMatchObject({ status: "partial", unread: true,
+      result: { ...full, sessionId: "thread", findings: [{ key: "a" }] } });
+    expect(calls[0]).toContain("danger-full-access");
+    expect(calls[0]).not.toContain("workspace-write");
     const continued = await (await send({ op: "continue", id, runId: partial.id })).json();
     expect(continued.task.status).toBe("failed");
     const { workflowRuns } = await (await app.request(`/api/tasks/${continued.taskId}/workflow-runs`)).json();
@@ -97,11 +91,55 @@ describe("project automations", () => {
     expect(workflowRuns[0].nodeRuns[0].output).toContain("partial");
     expect(workflowRuns[0].nodeRuns[0].sessionId).toBeNull();
     expect(repo.history(id)[0]?.result.sessionId).toBe("thread");
+    const network = { codexSandbox: "workspace-write-network" };
+    expect((await save(network)).status).toBe(400);
+    expect((await save(network, workspace)).status).toBe(200);
+    expect((await save({ goal: "Check the browser, then commit the report" })).status).toBe(200);
+    expect(repo.list(project.id)[0]?.config).toMatchObject(network);
+    expect(await run()).toMatchObject({ status: "partial", unread: true,
+      result: { ...network, sessionId: "thread", findings: [] } });
+    expect(calls[1]).toContain("sandbox_workspace_write.network_access=true");
+    expect(calls[1]).not.toContain("danger-full-access");
+    expect((await save(full)).status).toBe(400);
     await app.request("/api/projects/" + project.id, {
       method: "PATCH", body: JSON.stringify({ defaultLocalCliPreset: "claude" })
     });
     expect((await run()).status).toBe("blocked");
     expect(calls).toHaveLength(2);
+  });
+
+  it("reuses the initial full access grant on every scheduled Codex run", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, repo, send, workspace, calls } = await setupCodex({ status: "succeeded", summary: "Done" }, true);
+      const { id } = await (await send({
+        op: "save", config: { ...config, mode: "execute", intervalMinutes: 5 }, authorize: workspace
+      })).json();
+      await app.recoverWorkflows();
+      for (const count of [1, 2]) {
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+        await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
+        expect(repo.history(id)).toHaveLength(count);
+        expect(calls[count - 1]).toContain("danger-full-access");
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([undefined, "workspace-write"] as const)("preserves earlier workspace-only grants (%s)", async codexSandbox => {
+    const { id, repo, project, send, calls } = await setupCodex({ status: "blocked", summary: "No network" });
+    const item = repo.list(project.id)[0]!;
+    const execute = { ...config, mode: "execute" } as const;
+    repo.save({ ...item, config: { ...execute, authorizedWorkspace: project.workspacePath, codexSandbox } });
+    const updated = { op: "save", id, config: { ...execute, codexSandbox: "danger-full-access" } };
+    expect((await send(updated)).status).toBe(400);
+    await send({ op: "run", id });
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+    expect(calls[0]).toContain("sandbox_workspace_write.network_access=false");
+    expect(repo.history(id)[0]).toMatchObject({ status: "blocked", result: { codexSandbox: "workspace-write" } });
+    expect((await send({ ...updated, authorize: project.workspacePath })).status).toBe(200);
+    expect(repo.list(project.id)[0]?.config.codexSandbox).toBe("danger-full-access");
   });
 
   it.each([
@@ -288,7 +326,7 @@ describe("project automations", () => {
     });
 
     const claudeUpdated = await post(path, {
-      op: "save", id,
+      op: "save", id, authorize: "/tmp",
       config: { ...config, mode: "execute", executorType: "local-cli", localCliPreset: "claude" }
     });
     expect(claudeUpdated.status).toBe(200);

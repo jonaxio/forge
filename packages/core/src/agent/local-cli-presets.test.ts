@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLocalCliInvocation,
-  missingCodexCapabilities,
+  codexAutomationSandboxes,
+  defaultCodexAutomationSandbox,
   extractReasoningEffortFromArgs,
   getLocalCliPreset,
   localCliPresetIds,
@@ -11,10 +12,12 @@ import {
 } from "../index.js";
 
 describe("local CLI presets", () => {
-  it("allows networked browser checks without granting writes to protected directories", () => {
-    expect(missingCodexCapabilities("workspace-write-network",
-      ["network", "listen", "browser", "git-write", "agents-write"])).toEqual(["git-write", "agents-write"]);
-    const input = { prompt: "inspect", codexSandbox: "danger-full-access" } as const;
+  it("limits the full-access default to Codex automation execution", () => {
+    expect(codexAutomationSandboxes).toEqual(["danger-full-access", "workspace-write-network"]);
+    expect(defaultCodexAutomationSandbox).toBe("danger-full-access");
+    const input = { prompt: "inspect", codexSandbox: defaultCodexAutomationSandbox };
+    expect(buildLocalCliInvocation({ presetId: "codex", permissionMode: "auto-approve", prompt: "edit" }).args)
+      .toContain("workspace-write");
     const readOnly = buildLocalCliInvocation({
       ...input, presetId: "codex", permissionMode: "default", extraArgs: getLocalCliPreset("codex")?.readOnlyArgs
     });

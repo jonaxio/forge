@@ -1,3 +1,4 @@
+import type { CodexAutomationSandbox } from "@forge/core";
 import type { Automation, AutomationConfig, AutomationRun, Task } from "../types/index.js";
 import { apiUrl } from "./http.js";
 
@@ -6,8 +7,9 @@ export type AutomationEntry = Automation & {
   unread: number;
   running?: boolean;
 };
+type AutomationInput = Omit<AutomationConfig, "codexSandbox"> & { codexSandbox?: CodexAutomationSandbox };
 export type AutomationCommand =
-  | { op: "save"; config: AutomationConfig; id?: string; authorize?: string; runNow?: boolean }
+  | { op: "save"; config: AutomationInput; id?: string; authorize?: string; runNow?: boolean }
   | { op: "enable"; id: string; enabled: boolean }
   | { op: "delete" | "run" | "cancel"; id: string }
   | { op: "read"; id: string; runId?: string }

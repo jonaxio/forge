@@ -117,21 +117,14 @@ export const en: Messages = {
     },
     codexSandbox: "Codex execution permissions",
     sandboxNames: {
-      "workspace-write": "Workspace only", "workspace-write-network": "Workspace and network",
+      "workspace-write": "Workspace only (offline)", "workspace-write-network": "Workspace access",
       "danger-full-access": "Full access (no sandbox)"
     },
     sandboxConsent: {
-      "workspace-write": "I allow scheduled changes to this folder with shell network access disabled.",
       "workspace-write-network": "I allow scheduled workspace changes, network requests and local listeners.",
-      "danger-full-access": "I allow unsandboxed commands with network access and writes outside this folder, including Git and Skill files."
+      "danger-full-access": "I allow this automation to run unsandboxed commands, use the network, read and write files outside the workspace and use my account’s credentials."
     },
-    requiredCapabilities: "Required for this goal",
-    capabilityNames: {
-      network: "Network access", listen: "Listen on local ports", browser: "Launch browsers",
-      "git-write": "Write .git", "agents-write": "Write .agents"
-    },
-    capabilityHint: "Forge checks the selected permissions before each run. The agent must verify actual access to sites and browsers.",
-    missingCapabilities: names => `The selected permissions do not cover these requirements: ${names}.`,
+    workspacePermissionHint: "Allows network access and local listeners. The sandbox may restrict Git commits and Skill sync.",
     moreSettings: "More settings",
     taskSettings: "Task settings",
     preview: "Local preview and checks",

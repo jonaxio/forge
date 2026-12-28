@@ -93,7 +93,7 @@ test("a scheduled proposal stays out of task history until accepted", async t =>
   assert.deepEqual(errors, []);
 });
 
-test("Codex automation checks permissions and shows incomplete outcomes at both widths", async t => {
+test("Codex automation defaults to full access and shows incomplete outcomes at both widths", async t => {
   const workspacePath = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
   t.after(() => rm(workspacePath, { recursive: true, force: true }));
   const calls = [];
@@ -117,17 +117,20 @@ test("Codex automation checks permissions and shows incomplete outcomes at both 
     const sandbox = dialog.getByRole("combobox", { name: zh ? "Codex 执行权限" : "Codex execution permissions" });
     assert.equal(await sandbox.count(), 0);
     await dialog.getByRole("radio", { name: zh ? /直接自动改/ : /Act automatically/ }).click();
-    assert.equal(await sandbox.inputValue(), "workspace-write");
+    assert.equal(await sandbox.inputValue(), "danger-full-access");
+    assert.equal(await sandbox.locator("option").count(), 2);
     const save = button(zh ? "保存" : "Save");
     const consent = dialog.locator(".automation-auth-card").getByRole("checkbox");
-    await consent.check();
-    await dialog.getByRole("checkbox", { name: zh ? "启动浏览器" : "Launch browsers" }).check();
-    await dialog.getByText(zh ? /当前权限无法满足/ : /do not cover/).waitFor();
-    assert.ok(await save.isDisabled());
-    await sandbox.selectOption("danger-full-access");
     assert.equal(await consent.isChecked(), false);
     assert.ok(await save.isDisabled());
     await consent.check();
+    if (zh) {
+      await sandbox.selectOption("workspace-write-network");
+      await dialog.getByText(/可联网和监听本地端口/).waitFor();
+      assert.equal(await consent.isChecked(), false);
+      assert.ok(await save.isDisabled());
+      await consent.check();
+    }
     for (const width of [320, 1400]) {
       await page.setViewportSize({ width, height: 850 });
       await assertStableHover(save);
@@ -135,7 +138,7 @@ test("Codex automation checks permissions and shows incomplete outcomes at both 
     }
     await save.click();
     await button(zh ? "编辑" : "Edit").click();
-    assert.equal(await sandbox.inputValue(), "danger-full-access");
+    assert.equal(await sandbox.inputValue(), zh ? "workspace-write-network" : "danger-full-access");
     assert.ok(await consent.isChecked());
     await button(zh ? "取消" : "Cancel").click();
     await button(zh ? "立即执行" : "Run now").click();
@@ -147,7 +150,7 @@ test("Codex automation checks permissions and shows incomplete outcomes at both 
     await stage.getByRole("button", { name: zh ? "重新运行" : "Retry", exact: true }).waitFor();
     await page.close();
   }
-  assert.deepEqual(calls, ["danger-full-access", "danger-full-access"]);
+  assert.deepEqual(calls, ["danger-full-access", "workspace-write-network"]);
   assert.deepEqual(errors, []);
 });
 

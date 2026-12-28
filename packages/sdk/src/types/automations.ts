@@ -1,4 +1,4 @@
-import type { AutomationSchedule, CodexCapability, CodexSandbox, ReasoningEffort } from "@forge/core";
+import type { AutomationSchedule, CodexSandbox, ReasoningEffort } from "@forge/core";
 import type { NodeRunTraceItem } from "./workflows.js";
 
 export type { AutomationSchedule };
@@ -10,7 +10,6 @@ export type AutomationConfig = {
   model?: string;
   authorizedWorkspace?: string;
   codexSandbox?: CodexSandbox;
-  requiredCapabilities?: CodexCapability[];
   name: string;
   goal: string;
   intervalMinutes: number;

@@ -3,8 +3,8 @@ import {
   automationScheduleIntervalMinutes,
   automationScheduleSchema,
   automationSchedulesEqual,
-  codexCapabilities,
-  codexSandboxes,
+  codexAutomationSandboxes,
+  defaultCodexAutomationSandbox,
   getLocalCliPreset,
   localCliPresetIds,
   normalizeAutomationSchedule,
@@ -23,9 +23,7 @@ const command = z.discriminatedUnion("op", [
     config: z.object({
       executorType: z.enum(["local-cli", "model-api"]).optional(),
       localCliPreset: z.enum(localCliPresetIds).nullable().optional(),
-      codexSandbox: z.enum(codexSandboxes).optional(),
-      requiredCapabilities: z.array(z.enum(codexCapabilities)).max(codexCapabilities.length)
-        .refine(values => new Set(values).size === values.length).optional(),
+      codexSandbox: z.enum(codexAutomationSandboxes).optional(),
       effort: z.enum(reasoningEfforts).optional(),
       model: z.string().trim().min(1).max(256).optional(),
       name: id.max(120), goal: id.max(12000),
@@ -115,15 +113,17 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         const { executorType: effectiveKind, localCliPreset: effectivePreset } =
           await services.getExecutorAssignment(settings, config, project);
         const codexExecution = config.mode === "execute" && effectiveKind === "local-cli" && effectivePreset === "codex";
-        if (!codexExecution && (config.codexSandbox || config.requiredCapabilities)) {
+        if (!codexExecution && config.codexSandbox) {
           return c.json({ error: "Codex permissions require Codex CLI in execute mode." }, 400);
         }
-        const sandbox = config.codexSandbox ?? "workspace-write";
+        const sandbox = codexExecution
+          ? config.codexSandbox ?? item?.config.codexSandbox ?? defaultCodexAutomationSandbox
+          : undefined;
         const alreadyAuthorized =
           Boolean(project.workspacePath) &&
           item?.config.mode === "execute" &&
           item.config.authorizedWorkspace === project.workspacePath &&
-          (item.config.codexSandbox ?? "workspace-write") === sandbox;
+          item.config.codexSandbox === sandbox;
         const hasValidAuthorization =
           alreadyAuthorized || (Boolean(project.workspacePath) && input.authorize === project.workspacePath);
         if (config.mode === "execute" && (!hasValidAuthorization || !project.workspacePath ||

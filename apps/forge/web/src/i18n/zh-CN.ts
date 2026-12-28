@@ -117,21 +117,14 @@ export const zh: Messages = {
     },
     codexSandbox: "Codex 执行权限",
     sandboxNames: {
-      "workspace-write": "仅工作区", "workspace-write-network": "工作区和网络",
+      "workspace-write": "仅工作区（离线）", "workspace-write-network": "工作区权限",
       "danger-full-access": "完全访问（关闭沙箱）"
     },
     sandboxConsent: {
-      "workspace-write": "允许定时修改此目录，命令行禁止联网。",
       "workspace-write-network": "允许定时修改工作区、访问网络和监听本地端口。",
-      "danger-full-access": "允许定时在沙箱外运行命令、联网和修改此目录之外的文件，包括 Git 和 Skill 文件。"
+      "danger-full-access": "允许此任务定时在沙箱外运行命令、联网、读写工作区外的文件，并使用本机账号可用的凭据。"
     },
-    requiredCapabilities: "任务所需能力",
-    capabilityNames: {
-      network: "访问网络", listen: "监听本地端口", browser: "启动浏览器",
-      "git-write": "写入 .git", "agents-write": "写入 .agents"
-    },
-    capabilityHint: "每次运行前，Forge 会核对勾选的权限。目标站点能否访问、浏览器能否启动，仍需由 Agent 在执行环境中验证。",
-    missingCapabilities: names => `当前权限无法满足以下需求：${names}。`,
+    workspacePermissionHint: "可联网和监听本地端口。沙箱可能限制 Git 提交和 Skill 同步。",
     moreSettings: "更多设置",
     taskSettings: "任务设置",
     preview: "本地预览与验证",

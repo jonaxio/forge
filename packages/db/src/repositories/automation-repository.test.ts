@@ -3,6 +3,22 @@ import { expect, it } from "vitest";
 import { createAutomationRepository } from "./automation-repository.js";
 import type { AutomationRun } from "../contracts.js";
 
+it("removes obsolete capability selections once without widening saved permissions", () => {
+  const sqlite = new Database(":memory:");
+  createAutomationRepository(sqlite);
+  const config = {
+    name: "Patrol", goal: "Check", intervalMinutes: 60, mode: "execute", notify: "changes",
+    modelConfigId: null, authorizedWorkspace: "/tmp", codexSandbox: "workspace-write"
+  };
+  sqlite.prepare("INSERT INTO automations VALUES ('a', 'p', ?, 1, '2026')")
+    .run(JSON.stringify({ ...config, requiredCapabilities: ["network"] }));
+  for (let i = 0; i < 2; i++) {
+    const repo = createAutomationRepository(sqlite);
+    expect(repo.list("p")).toEqual([{ id: "a", projectId: "p", enabled: true, nextAt: "2026", config }]);
+  }
+  sqlite.close();
+});
+
 it("upgrades existing projects twice, claims one run and preserves enabled state after crash recovery", () => {
   const sqlite = new Database(":memory:");
   sqlite.exec(`CREATE TABLE projects (
