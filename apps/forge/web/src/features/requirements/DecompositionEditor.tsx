@@ -1,5 +1,5 @@
 import { ExecutorSelect } from "../../shared/components/ExecutorSelect";
-import { ForgeButton, ForgeForm, ForgeInput, ForgeSelect, ForgeTextarea } from "@forge/ui";
+import { ForgeButton, ForgeCheckbox, ForgeForm, ForgeInput, ForgeTextarea } from "@forge/ui";
 import type { getMessages } from "../../i18n";
 import { readExecutorOptionValue, type ExecutorOption } from "../settings";
 import type { EditableDecompositionItem } from "./planning";
@@ -20,6 +20,48 @@ export function DecompositionEditor({
 }) {
   function updateItem(index: number, change: Partial<EditableDecompositionItem>) {
     onChangeItems(items.map((item, i) => i === index ? { ...item, ...change } : item));
+  }
+
+  function addItem() {
+    const template = items[items.length - 1];
+    const fallbackOption = executorOptions[0];
+    const usedIds = new Set(items.map((entry) => entry.id));
+    let seq = items.length + 1;
+    while (usedIds.has(`item_${seq}`)) seq += 1;
+    const nextItem: EditableDecompositionItem = {
+      id: `item_${seq}`,
+      title: "",
+      body: "",
+      dependsOn: template ? [template.id] : [],
+      executorType:
+        template?.executorType ??
+        (fallbackOption
+          ? readExecutorOptionValue(fallbackOption.value, executorOptions).executorType
+          : "model-api"),
+      executorLabel:
+        template?.executorLabel ??
+        fallbackOption?.label ??
+        t.workspace.modelApiExecutorLabel
+    };
+    onChangeItems([...items, nextItem]);
+  }
+
+  function removeItem(index: number) {
+    if (items.length <= 1) return;
+    const removedId = items[index]?.id;
+    onChangeItems(
+      items
+        .filter((_, i) => i !== index)
+        .map((entry) =>
+          removedId
+            ? {
+                ...entry,
+                dependsOn: entry.dependsOn.filter((id) => id !== removedId),
+                orderOnly: entry.orderOnly?.filter((id) => id !== removedId)
+              }
+            : entry
+        )
+    );
   }
 
   return (
@@ -50,10 +92,23 @@ export function DecompositionEditor({
       </label>
       <div className="decomposition-item-list">
         {items.map((item, index) => (
-          <fieldset disabled={busy} className="decomposition-item-editor" key={index}>
+          <fieldset disabled={busy} className="decomposition-item-editor" key={item.id || index}>
             <legend>
               {t.workspace.decompositionItemLabel} {index + 1}
             </legend>
+            {items.length > 1 ? (
+              <div className="decomposition-item-toolbar">
+                <ForgeButton
+                  disabled={busy}
+                  onClick={() => removeItem(index)}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t.workspace.removeDecompositionItem}
+                </ForgeButton>
+              </div>
+            ) : null}
             <label className="decomposition-item-title-field">
               {t.workspace.decompositionItemTitleLabel}
               <ForgeInput
@@ -73,28 +128,58 @@ export function DecompositionEditor({
                 value={item.body}
               />
             </label>
-            {items.length > 1 && <label className="decomposition-item-dependency-field">
-              {t.workspace.decompositionItemDependenciesLabel}
-              <ForgeSelect
-                multiple
-                onChange={(event) => {
-                  const dependsOn = Array.from(event.target.selectedOptions, option => option.value);
-                  updateItem(index, { dependsOn, orderOnly: item.orderOnly?.filter(id => dependsOn.includes(id)) });
-                }}
-                value={item.dependsOn}
+            {items.length > 1 && (
+              <div
+                className="decomposition-item-dependency-field"
+                role="group"
+                aria-label={t.workspace.decompositionItemDependenciesLabel}
               >
-                {items
-                  .filter((candidate) => candidate.id !== item.id)
-                  .map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.title}{item.orderOnly?.includes(candidate.id) ? t.workspace.orderOnlySuffix : ""}
-                    </option>
-                  ))}
-              </ForgeSelect>
-              <span className="form-helper">
-                {t.workspace.decompositionItemDependenciesHelp}
-              </span>
-            </label>}
+                <span className="decomposition-field-label">
+                  {t.workspace.decompositionItemDependenciesLabel}
+                </span>
+                <div className="decomposition-dep-chips">
+                  {items
+                    .filter((candidate) => candidate.id !== item.id)
+                    .map((candidate) => {
+                      const checked = item.dependsOn.includes(candidate.id);
+                      const candidateIndex = items.indexOf(candidate);
+                      return (
+                        <label
+                          key={candidate.id}
+                          className={`decomposition-dep-chip${checked ? " is-checked" : ""}`}
+                        >
+                          <ForgeCheckbox
+                            checked={checked}
+                            disabled={busy}
+                            onChange={(event) => {
+                              const nextChecked = event.target.checked;
+                              const dependsOn = nextChecked
+                                ? [...item.dependsOn, candidate.id]
+                                : item.dependsOn.filter((id) => id !== candidate.id);
+                              updateItem(index, {
+                                dependsOn,
+                                orderOnly: item.orderOnly?.filter((id) =>
+                                  dependsOn.includes(id)
+                                )
+                              });
+                            }}
+                          />
+                          <span>
+                            {candidate.title.trim() ||
+                              `${t.workspace.decompositionItemLabel} ${candidateIndex + 1}`}
+                            {item.orderOnly?.includes(candidate.id)
+                              ? t.workspace.orderOnlySuffix
+                              : ""}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+                <span className="form-helper">
+                  {t.workspace.decompositionItemDependenciesHelp}
+                </span>
+              </div>
+            )}
             <label className="decomposition-item-executor-field">
               {t.workspace.executorLabel}
               <ExecutorSelect options={executorOptions}
@@ -123,6 +208,17 @@ export function DecompositionEditor({
             </label>
           </fieldset>
         ))}
+        <div className="decomposition-add-row">
+          <ForgeButton
+            disabled={busy}
+            onClick={addItem}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            + {t.workspace.addDecompositionItem}
+          </ForgeButton>
+        </div>
       </div>
     </ForgeForm>
   );

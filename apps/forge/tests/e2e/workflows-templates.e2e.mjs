@@ -552,3 +552,122 @@ test("smart workflow starts from an empty library and waits for acceptance", asy
   assert.deepEqual(calls, ["write"]);
   assert.deepEqual(errors, []);
 });
+
+test("decomposition editor manages drafts with checkbox dependencies and inbox locates tasks or retries failed planning", async t => {
+  const { open, context, project, errors } = await setupWorkspace(t, [], undefined, undefined, {
+    requirementPlanner: async () => ({
+      kind: "tasks",
+      summary: "Two initial steps",
+      steps: ["write"],
+      items: [
+        { id: "step_a", title: "Step A", body: "Implement A", sortOrder: 0, dependsOn: [] },
+        { id: "step_b", title: "Step B", body: "Implement B", sortOrder: 1, dependsOn: ["step_a"] }
+      ]
+    })
+  });
+  await context.request.patch("/api/execution-settings", { data: { modelApiKey: "test-key" } });
+
+  const page = await open("/requirements", 1400);
+  const button = name => page.getByRole("button", { name, exact: true });
+  await button("New Requirement").click();
+  await page.getByTestId("requirement-body-textarea").fill("Multi-step checkout");
+  await page.getByText("Preview before running", { exact: true }).click();
+  await button("Generate plan").click();
+
+  await page.locator(".decomposition-editor").waitFor();
+  assert.equal(await page.locator(".decomposition-item-editor").count(), 2);
+  await page.getByRole("button", { name: "+ Add task draft", exact: true }).click();
+  assert.equal(await page.locator(".decomposition-item-editor").count(), 3);
+  const thirdEditor = page.locator(".decomposition-item-editor").nth(2);
+  await thirdEditor.locator(".decomposition-item-title-field input").fill("Step C");
+  await thirdEditor.locator(".decomposition-item-body-field textarea").fill("Verify C");
+  const stepAChip = thirdEditor.locator(".decomposition-dep-chip").filter({ hasText: "Step A" }).locator("input[type='checkbox']");
+  await stepAChip.check();
+  assert.equal(await stepAChip.isChecked(), true);
+  await page.setViewportSize({ width: 320, height: 850 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await thirdEditor.getByRole("button", { name: "Remove item", exact: true }).click();
+  assert.equal(await page.locator(".decomposition-item-editor").count(), 2);
+  await page.close();
+
+  const now = new Date().toISOString();
+  const base = { projectId: project.id, createdAt: now, updatedAt: now, deletedAt: null };
+  const requirements = [
+    {
+      ...base,
+      id: "req_err",
+      title: "Broken planning",
+      body: "Retry me",
+      status: "decomposition_failed",
+      workflowFileId: "wf_1",
+      errorMessage: "Upstream planner timed out"
+    },
+    {
+      ...base,
+      id: "req_active",
+      title: "Active delivery",
+      body: "Ship feature",
+      status: "tasks_generated",
+      workflowFileId: "wf_1",
+      errorMessage: null
+    }
+  ];
+  const tasks = [
+    {
+      ...base,
+      id: "tsk_locate",
+      title: "Verify migration",
+      body: "Run DB migration checks",
+      mode: "workflow",
+      requirementId: "req_active",
+      dependsOn: [],
+      executorLabel: "Model API",
+      executorType: "model-api",
+      status: "failed"
+    }
+  ];
+  const items = [
+    {
+      id: "inbox_failed_locate",
+      kind: "node_failed",
+      projectId: project.id,
+      requirementId: "req_active",
+      requirementTitle: "Active delivery",
+      taskId: "tsk_locate",
+      taskTitle: "Verify migration",
+      workflowRunId: "wfr_locate",
+      nodeRunId: "ndr_locate",
+      nodeId: "verify",
+      summary: 'Node "verify" on "Verify migration" failed',
+      detail: "Exit code 1",
+      updatedAt: now
+    },
+    {
+      id: "inbox_plan_retry",
+      kind: "requirement_clarification",
+      projectId: project.id,
+      requirementId: "req_err",
+      requirementTitle: "Broken planning",
+      summary: 'Requirement "Broken planning" needs clarification or retry',
+      detail: "Upstream planner timed out",
+      updatedAt: now
+    }
+  ];
+  const overviewPage = await open("/main", 1400);
+  await context.route("**/api/requirements**", route => route.fulfill({ json: { requirements } }));
+  await context.route("**/api/tasks**", route => route.fulfill({ json: { tasks } }));
+  await context.route("**/api/attention-inbox**", route => route.fulfill({ json: { items } }));
+  await overviewPage.reload();
+
+  const inbox = overviewPage.getByTestId("attention-inbox");
+  await inbox.getByRole("button", { name: "Show all", exact: true }).click();
+  await inbox.getByRole("button", { name: "Locate", exact: true }).click();
+  const taskDrawer = overviewPage.getByRole("dialog", { name: "Verify migration" });
+  await taskDrawer.getByText("Run DB migration checks").waitFor();
+  await overviewPage.keyboard.press("Escape");
+  await taskDrawer.waitFor({ state: "hidden" });
+
+  await inbox.getByRole("button", { name: /Retry planning for Broken planning/ }).click();
+  await overviewPage.getByRole("dialog").getByText("Broken planning").first().waitFor();
+  assert.deepEqual(errors, []);
+});

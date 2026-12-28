@@ -81,19 +81,23 @@ export function workflowActions(
     }
   }
 
-  async function handleInboxAcceptTask(item: AttentionInboxItem) {
-    if (!item.taskId) {
-      return;
-    }
+  async function handleAcceptWorkflowTask(taskId: string) {
     try {
-      const targetTask = projectTasks.find((candidate) => candidate.id === item.taskId);
+      const targetTask = projectTasks.find((candidate) => candidate.id === taskId);
       const force = targetTask ? shouldForceStatusOnlyAcceptance(targetTask) : false;
-      const accepted = await acceptTask(item.taskId, "", undefined, force || undefined);
+      const accepted = await acceptTask(taskId, "", undefined, force || undefined);
       dispatchTasks({ type: "merge", tasks: [accepted] });
       await refreshAttentionInbox();
     } catch (error) {
       setTaskBoardStatus(errorStatus(error, "taskAcceptanceFailed"));
     }
+  }
+
+  async function handleInboxAcceptTask(item: AttentionInboxItem) {
+    if (!item.taskId) {
+      return;
+    }
+    await handleAcceptWorkflowTask(item.taskId);
   }
 
   async function handleImportWorkflow(workflowSource: string, projectId?: string) {
@@ -427,7 +431,7 @@ export function workflowActions(
   }
 
   return {
-    handleReviewWorkflowNodeRun, handleCancelWorkflowRun, handleInboxAcceptTask,
+    handleReviewWorkflowNodeRun, handleCancelWorkflowRun, handleAcceptWorkflowTask, handleInboxAcceptTask,
     handleImportWorkflow, handleUpdateWorkflowFile, getSelectedTaskWorkflowId,
     handleSelectTaskWorkflow, handleSelectTaskBoardRequirement,
     handleOpenWorkflowRunExecutorDialog, handleStartTaskWorkflowRun, handleRunAllTaskWorkflows,

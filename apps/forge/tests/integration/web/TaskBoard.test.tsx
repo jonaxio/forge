@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { App } from "../../../web/src/App";
+import { ControlRoom } from "../../../web/src/app/ControlRoom";
+import { useWorkbench } from "../../../web/src/app/useWorkbench";
 import { applyRealtimeTaskEvent, applyRealtimeWorkflowRunEvent } from "../../../web/src/features/tasks/task-state";
 import { getTaskRunOrder, getVisibleTaskBoardTasks } from "../../../web/src/features/tasks/board";
 import { formatManagementTimestamp } from "../../../web/src/shared/time";
@@ -441,6 +443,40 @@ describe("Task Board", () => {
     expect(markup).toContain("Project A task");
     expect(markup).not.toContain("Project B requirement");
     expect(markup).not.toContain("Project B task");
+  });
+
+  it("offers a way out of empty filters and only links to active Requirements", () => {
+    function Board({ filter }: { filter: string }) {
+      const timestamp = "2026-06-14T00:00:00.000Z";
+      const base = {
+        body: "Body", projectId: "proj", workflowFileId: "wf", errorMessage: null,
+        createdAt: timestamp, updatedAt: timestamp, deletedAt: null
+      };
+      const workbench = useWorkbench({
+        initialProjects: [{
+          id: "proj", name: "Project", createdAt: timestamp, updatedAt: timestamp,
+          artifactStorageMode: "local-only", dbStrategy: "sqlite"
+        }],
+        initialRequirements: [
+          { ...base, id: "active", title: "Draft", status: "init" },
+          { ...base, id: "done", title: "Archived", status: "completed" }
+        ]
+      });
+      return <ControlRoom workbench={{ ...workbench, board: {
+        ...workbench.board, workflowView: "board", activeTaskBoardRequirementId: filter
+      } }} />;
+    }
+
+    const empty = renderToStaticMarkup(<Board filter="" />);
+    expect(empty).toContain(">No Tasks<");
+    expect(empty).not.toContain(">Show all Tasks<");
+    const active = renderToStaticMarkup(<Board filter="active" />);
+    expect(active).toContain("This Requirement has no Tasks yet.");
+    expect(active).toContain(">View Requirement</button>");
+    expect(active).toContain(">Show all Tasks</button>");
+    const done = renderToStaticMarkup(<Board filter="done" />);
+    expect(done).not.toContain(">View Requirement</button>");
+    expect(done).toContain(">Show all Tasks</button>");
   });
 
   it("filters Task Board tasks by Requirement", () => {
@@ -899,5 +935,143 @@ describe("Task Board", () => {
     expect(markup).not.toContain("Task Workflow Template");
     expect(markup).not.toContain(">Rerun Workflow</button>");
     expect(markup).not.toContain(">Start Run</button>");
+  });
+
+  it("shows requirement acceptance, mark-complete, clickable source, and inline retry actions in the Task drawer", () => {
+    const timestamp = "2026-06-14T00:00:00.000Z";
+    const projects = [
+      {
+        artifactStorageMode: "local-only" as const,
+        createdAt: timestamp,
+        dbStrategy: "sqlite" as const,
+        id: "proj_a",
+        name: "Project A",
+        updatedAt: timestamp
+      }
+    ];
+    const requirements = [
+      {
+        body: "Deliver checkout",
+        createdAt: timestamp,
+        deletedAt: null,
+        errorMessage: null,
+        id: "req_a",
+        projectId: "proj_a",
+        status: "tasks_generated" as const,
+        title: "Checkout Requirement",
+        updatedAt: timestamp,
+        workflowFileId: "wf_1"
+      }
+    ];
+    const pendingMarkup = renderToStaticMarkup(
+      <App
+        initialProjects={projects}
+        initialRequirements={requirements}
+        initialTaskDetailId="tsk_done_pending"
+        initialTasks={[
+          {
+            body: "Verify checkout",
+            createdAt: timestamp,
+            deletedAt: null,
+            dependsOn: [],
+            executorLabel: "Model API",
+            executorType: "model-api",
+            id: "tsk_done_pending",
+            projectId: "proj_a",
+            requirementId: "req_a",
+            sourceItemId: "item_1",
+            status: "pending_acceptance",
+            title: "Verify checkout",
+            updatedAt: timestamp
+          }
+        ]}
+      />
+    );
+    expect(pendingMarkup).toContain("workflow-task-drawer");
+    expect(pendingMarkup).toContain("<dd>Checkout Requirement</dd>");
+    expect(pendingMarkup).toContain(">Accept</button>");
+    expect(pendingMarkup).toContain(">Mark complete</button>");
+
+    function BoardWithDrawer() {
+      const workbench = useWorkbench({
+        initialProjects: projects,
+        initialRequirements: requirements,
+        initialTaskDetailId: "tsk_done_pending",
+        initialTasks: [
+          {
+            body: "Verify checkout",
+            createdAt: timestamp,
+            deletedAt: null,
+            dependsOn: [],
+            executorLabel: "Model API",
+            executorType: "model-api",
+            id: "tsk_done_pending",
+            projectId: "proj_a",
+            requirementId: "req_a",
+            sourceItemId: "item_1",
+            status: "pending_acceptance",
+            title: "Verify checkout",
+            updatedAt: timestamp
+          }
+        ]
+      });
+      return <ControlRoom workbench={{ ...workbench, board: { ...workbench.board, workflowView: "board" } }} />;
+    }
+    expect(renderToStaticMarkup(<BoardWithDrawer />)).toContain(">Checkout Requirement</button>");
+
+    const failedMarkup = renderToStaticMarkup(
+      <App
+        initialProjects={projects}
+        initialRequirements={requirements}
+        initialTaskDetailId="tsk_failed"
+        initialTasks={[
+          {
+            body: "Run migration",
+            createdAt: timestamp,
+            deletedAt: null,
+            dependsOn: [],
+            executorLabel: "Model API",
+            executorType: "model-api",
+            id: "tsk_failed",
+            projectId: "proj_a",
+            requirementId: "req_a",
+            sourceItemId: "item_2",
+            status: "failed",
+            title: "Run migration",
+            updatedAt: timestamp
+          }
+        ]}
+        initialWorkflowRunsByTaskId={{
+          tsk_failed: [
+            {
+              nodeRuns: [
+                {
+                  createdAt: timestamp,
+                  dependsOn: [],
+                  errorMessage: "Migration failed",
+                  id: "ndr_fail",
+                  nodeId: "migrate",
+                  output: null,
+                  sortOrder: 0,
+                  status: "failed",
+                  updatedAt: timestamp,
+                  workflowRunId: "wfr_fail"
+                }
+              ],
+              workflowRun: {
+                createdAt: timestamp,
+                executorAssignments: {},
+                id: "wfr_fail",
+                status: "failed",
+                taskId: "tsk_failed",
+                updatedAt: timestamp,
+                workflowFileId: "wf_2"
+              }
+            }
+          ]
+        }}
+      />
+    );
+    expect(failedMarkup).toContain(">Retry node</button>");
   });
 });

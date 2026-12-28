@@ -9,8 +9,10 @@ type AttentionInboxPanelProps = {
   onOpenDirectTask?: (task: Task) => void;
   locale: "zh" | "en";
   items: AttentionInboxItem[];
+  planningErrorIds?: ReadonlySet<string>;
   workflowRunsByTaskId: Record<string, WorkflowRunWithNodes[]>;
   onOpenRun: (selection: { taskId: string; workflowRunId: string }) => void;
+  onLocate?: (item: AttentionInboxItem) => void;
   onApproveNode: (item: AttentionInboxItem) => Promise<void>;
   onRequestChangesNode: (item: AttentionInboxItem, feedback: string) => Promise<void>;
   onRetryNode: (item: AttentionInboxItem) => Promise<void>;
@@ -54,8 +56,10 @@ export function AttentionInboxPanel({
   onOpenDirectTask,
   locale,
   items,
+  planningErrorIds,
   workflowRunsByTaskId,
   onOpenRun,
+  onLocate,
   onApproveNode,
   onRequestChangesNode,
   onRetryNode,
@@ -115,6 +119,9 @@ export function AttentionInboxPanel({
         {items.map((item, index) => {
           const isBusy = busyIds.has(item.id);
           const openRun = getInboxRunAction(item, workflowRunsByTaskId, onOpenRun);
+          const isPlanningError =
+            item.kind === "requirement_clarification" &&
+            Boolean(planningErrorIds?.has(item.requirementId));
           const badge =
             item.kind === "node_review"
               ? { label: isZh ? "待评审" : "Review", tone: "warning" as const }
@@ -124,7 +131,9 @@ export function AttentionInboxPanel({
                   ? { label: isZh ? "失败" : "Failed", tone: "danger" as const }
                   : item.kind === "task_acceptance"
                     ? { label: copy.taskViews.reviewStatus, tone: "info" as const }
-                    : { label: isZh ? "待澄清" : "Clarify", tone: "warning" as const };
+                    : isPlanningError
+                      ? { label: isZh ? "拆解失败" : "Plan failed", tone: "danger" as const }
+                      : { label: isZh ? "待澄清" : "Clarify", tone: "warning" as const };
 
           return (
             <article hidden={!expanded && index > 0} className="attention-inbox-item" key={item.id}>
@@ -132,6 +141,9 @@ export function AttentionInboxPanel({
                 <div className="integration-card-title">
                   <StatusBadge showBeacon={false} tone={badge.tone}>{badge.label}</StatusBadge>
                   {isBusy && <span role="status">{copy.workspace.processing}</span>}
+                  {item.taskTitle && item.requirementTitle ? (
+                    <span className="attention-inbox-req">{item.requirementTitle}</span>
+                  ) : null}
                   <strong>{isZh && item.taskTitle ? [item.taskTitle, item.nodeId].filter(Boolean).join(" · ") : item.summary}</strong>
                   {typeof item.attemptCount === "number" && item.attemptCount > 0 ? (
                     <StatusBadge showBeacon={false}>
@@ -147,6 +159,16 @@ export function AttentionInboxPanel({
               </div>
 
               <div className="attention-inbox-actions">
+                {onLocate && item.kind !== "requirement_clarification" && (item.taskId || item.requirementId) ? (
+                  <ForgeButton
+                    type="button"
+                    variant="ghost"
+                    disabled={isBusy}
+                    onClick={() => onLocate(item)}
+                  >
+                    {copy.workspace.locateInWorkspace}
+                  </ForgeButton>
+                ) : null}
                 {openRun && (
                   <ForgeButton type="button" variant="ghost" aria-haspopup="dialog" disabled={isBusy} onClick={openRun}>
                     {copy.workspace.viewRun}
@@ -208,12 +230,18 @@ export function AttentionInboxPanel({
                   </ForgeButton>
                 ) : (
                   <ForgeButton
-                    variant="secondary"
-                    aria-label={copy.workspace.answerClarificationAriaLabel(item.requirementTitle)}
+                    variant={isPlanningError ? "ember" : "secondary"}
+                    aria-label={
+                      isPlanningError
+                        ? copy.workspace.retryDecompositionAriaLabel(item.requirementTitle)
+                        : copy.workspace.answerClarificationAriaLabel(item.requirementTitle)
+                    }
                     onClick={() => onOpenClarification(item)}
                     type="button"
                   >
-                    {copy.workspace.answerClarification}
+                    {isPlanningError
+                      ? copy.workspace.retryDecomposition
+                      : copy.workspace.answerClarification}
                   </ForgeButton>
                 )}
               </div>

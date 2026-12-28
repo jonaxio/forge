@@ -5,7 +5,12 @@ import type { getMessages } from "../../i18n";
 import { MascotLaneEmpty, getNodeRunTone, type StatusTone } from "../../shared/components/Feedback";
 import { formatManagementTimestamp } from "../../shared/time";
 import { getOrderedWorkflowRuns, getWorkflowTemplateDisplayName } from "../workflows";
-import { areTaskDependenciesSatisfied, canStartTaskWorkflow, hasSucceededWorkflowRun } from "./board";
+import {
+  areTaskDependenciesSatisfied,
+  canStartTaskWorkflow,
+  getRequirementUnfinishedTaskCount,
+  hasSucceededWorkflowRun
+} from "./board";
 import { getStatusText } from "./task-presentation";
 
 const taskStatuses = [
@@ -31,11 +36,20 @@ function getTaskStatusTone(status: Task["status"]): StatusTone {
 }
 
 export function TaskBoard({
-  compact, detailId, onDetail, t, visibleTaskBoardTasks, projectTasks, projectRequirements, workflowRunsByTaskId,
+  compact, detailId, onDetail, onClearFilter, onViewRequirement, onFocusRequirement,
+  onAcceptTask, onAcceptRequirement, onRetryNode, retryingNodeRunIds,
+  t, visibleTaskBoardTasks, projectTasks, projectRequirements, workflowRunsByTaskId,
   taskWorkflowFiles, getSelectedTaskWorkflowId, handleSelectTaskWorkflow,
   handleOpenWorkflowRunExecutorDialog, setWorkflowRunDetailDialog
 }: {
   compact: boolean;
+  onClearFilter?: () => void;
+  onViewRequirement?: () => void;
+  onFocusRequirement?: (requirementId: string) => void;
+  onAcceptTask?: (taskId: string) => Promise<void> | void;
+  onAcceptRequirement?: (requirementId: string) => void;
+  onRetryNode?: (taskId: string, workflowRunId: string, nodeRunId: string) => Promise<void> | void;
+  retryingNodeRunIds?: ReadonlySet<string>;
   detailId: string;
   onDetail: (id: string) => void;
   t: ReturnType<typeof getMessages>;
@@ -84,7 +98,17 @@ export function TaskBoard({
           </section>
         );
       })}
-      {!visibleTaskBoardTasks.length && <MascotLaneEmpty quiet variant="guide">{t.workspace.noTasks}</MascotLaneEmpty>}
+      {!visibleTaskBoardTasks.length && (onClearFilter ? (
+        <div>
+          <MascotLaneEmpty quiet>{t.workspace.noRequirementTasks}</MascotLaneEmpty>
+          <div className="workflow-actions">
+            {onViewRequirement && <ForgeButton size="sm" variant="ghost" onClick={onViewRequirement}>
+              {t.workspace.viewRequirement}
+            </ForgeButton>}
+            <ForgeButton size="sm" onClick={onClearFilter}>{t.workspace.showAllTasks}</ForgeButton>
+          </div>
+        </div>
+      ) : <MascotLaneEmpty quiet>{t.workspace.noTasks}</MascotLaneEmpty>)}
     </div>
   );
   const task = visibleTaskBoardTasks.find(item => item.id === detailId);
@@ -92,8 +116,16 @@ export function TaskBoard({
 
   const close = () => onDetail("");
   const taskTitles = new Map(projectTasks.map(item => [item.id, item.title]));
-  const bound = projectRequirements.find(item => item.id === task.requirementId)?.workflowMode;
+  const projectTaskIds = new Set(projectTasks.map(item => item.id));
+  const ownerRequirement = projectRequirements.find(item => item.id === task.requirementId);
+  const bound = ownerRequirement?.workflowMode;
   const sourceRequirement = requirements.get(task.requirementId);
+  const canJumpToRequirement = Boolean(
+    onFocusRequirement && sourceRequirement && ownerRequirement && ownerRequirement.status !== "completed"
+  );
+  const siblingTasks = projectTasks.filter(item => item.requirementId === task.requirementId);
+  const siblingUnfinished = getRequirementUnfinishedTaskCount(siblingTasks);
+  const requirementReadyForAcceptance = siblingTasks.length > 0 && siblingUnfinished === 0;
   const runs = getOrderedWorkflowRuns(
     workflowRunsByTaskId[task.id] ?? []
   );
@@ -115,7 +147,23 @@ export function TaskBoard({
           {task.body && task.body.trim() !== task.title.trim() && <p>{task.body}</p>}
           <dl className="workflow-task-meta">
             <dt>{t.workspace.sourceLabel}</dt>
-            <dd>{sourceRequirement ?? task.requirementId}</dd>
+            <dd>
+              {canJumpToRequirement ? (
+                <ForgeButton
+                  variant="ghost"
+                  size="xs"
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onFocusRequirement?.(task.requirementId);
+                  }}
+                >
+                  {sourceRequirement}
+                </ForgeButton>
+              ) : (
+                sourceRequirement ?? task.requirementId
+              )}
+            </dd>
             <dt>{t.workspace.executorLabel}</dt>
             <dd>{task.executorLabel}</dd>
             {task.dependsOn.length > 0 && <>
@@ -126,8 +174,16 @@ export function TaskBoard({
                   const satisfied = hasSucceededWorkflowRun(id, workflowRunsByTaskId);
                   return (
                     <div key={id}>
-                      {visibleIds.has(id) ? (
-                        <ForgeButton variant="secondary" size="xs" onClick={() => onDetail(id)}>
+                      {visibleIds.has(id) || (Boolean(onClearFilter) && projectTaskIds.has(id)) ? (
+                        <ForgeButton
+                          variant="secondary"
+                          size="xs"
+                          type="button"
+                          onClick={() => {
+                            if (!visibleIds.has(id)) onClearFilter?.();
+                            onDetail(id);
+                          }}
+                        >
                           {title}
                         </ForgeButton>
                       ) : <span>{title}</span>}
@@ -145,7 +201,48 @@ export function TaskBoard({
           {t.taskStatus[task.status]}
         </StatusBadge>
       </div>
-      {canStart ? (
+      {task.status === "pending_acceptance" && (onAcceptTask || onAcceptRequirement) ? (
+        <div className="task-run-controls">
+          <div className="workflow-actions">
+            {requirementReadyForAcceptance && onAcceptRequirement ? (
+              <>
+                <ForgeButton
+                  variant="ember"
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onAcceptRequirement(task.requirementId);
+                  }}
+                >
+                  {t.workspace.acceptRequirement}
+                </ForgeButton>
+                {onAcceptTask ? (
+                  <ForgeButton
+                    variant="secondary"
+                    type="button"
+                    onClick={() => void onAcceptTask(task.id)}
+                  >
+                    {t.taskViews.complete}
+                  </ForgeButton>
+                ) : null}
+              </>
+            ) : onAcceptTask ? (
+              <ForgeButton
+                variant="ember"
+                type="button"
+                onClick={() => void onAcceptTask(task.id)}
+              >
+                {t.taskViews.complete}
+              </ForgeButton>
+            ) : null}
+          </div>
+          {!requirementReadyForAcceptance && siblingUnfinished > 0 ? (
+            <p className="task-dependency-note">
+              {t.workspace.requirementAcceptanceBlocked(siblingUnfinished)}
+            </p>
+          ) : null}
+        </div>
+      ) : canStart ? (
         <div className="task-run-controls">
           {bound ? <span>{t.workbench[bound]}</span> : <label>
             {t.workspace.runWorkflowTemplateLabel}
@@ -278,6 +375,19 @@ export function TaskBoard({
                           <strong className="node-run-status">
                             {getStatusText(nodeRun.status, t.locale === "zh")}
                           </strong>
+                          {onRetryNode && (nodeRun.status === "failed" || nodeRun.status === "blocked") ? (
+                            <ForgeButton
+                              variant="secondary"
+                              size="xs"
+                              type="button"
+                              disabled={retryingNodeRunIds?.has(nodeRun.id)}
+                              onClick={() => void onRetryNode(task.id, run.workflowRun.id, nodeRun.id)}
+                            >
+                              {retryingNodeRunIds?.has(nodeRun.id)
+                                ? t.workspace.retryingWorkflowNode
+                                : t.workspace.retryWorkflowNode}
+                            </ForgeButton>
+                          ) : null}
                         </div>
                       );
                     })}

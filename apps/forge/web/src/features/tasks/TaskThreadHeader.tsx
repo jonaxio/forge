@@ -80,18 +80,30 @@ export function TaskThreadHeader({
             <StatusBadge
               showBeacon={false}
               tone="warning"
-              data-forge-hint={isZh ? `独立工作树：${workspace.path}` : `Isolated worktree: ${workspace.path}`}
+              data-forge-hint={isZh ? `独立工作树（尚未合入主目录）：${workspace.path}` : `Isolated worktree (not yet applied): ${workspace.path}`}
             >
-              Worktree
+              {isZh ? "独立目录 · 待合入" : "Worktree · Unapplied"}
             </StatusBadge>
-          ) : selectedTask.execution?.directory || workspace?.applied ? (
+          ) : workspace?.applied ? (
+            <StatusBadge
+              showBeacon={false}
+              tone="success"
+              data-forge-hint={
+                isZh
+                  ? `独立工作树改动已合入主目录：${workspace.root}`
+                  : `Worktree changes merged into main directory: ${workspace.root}`
+              }
+            >
+              {isZh ? "已合入主目录" : "Merged to main"}
+            </StatusBadge>
+          ) : selectedTask.execution?.directory ? (
             <StatusBadge
               showBeacon={false}
               tone="neutral"
               data-forge-hint={
                 isZh
-                  ? `项目主目录：${selectedTask.execution?.directory ?? workspace?.root}`
-                  : `Main project directory: ${selectedTask.execution?.directory ?? workspace?.root}`
+                  ? `直接在项目主目录执行：${selectedTask.execution.directory}`
+                  : `Executed directly in main project directory: ${selectedTask.execution.directory}`
               }
             >
               {isZh ? "主目录" : "Main dir"}

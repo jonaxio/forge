@@ -629,6 +629,10 @@ export function TaskModeWorkspace({
       const rawMessage = error instanceof Error ? error.message : typeof error === "string" ? error : "";
       const text = userError(error, locale);
       if (/^No unapplied changes\.$/i.test(rawMessage.trim())) {
+        if (!complete && task.execution?.workspace && !task.execution.workspace.applied) {
+          const cleaned = await taskWorkspaceAction(task.id, "discard").catch(() => null);
+          if (cleaned) onTaskUpdated(cleaned.task);
+        }
         if (complete) {
           setMergeProgress(task.id, { phase: "completing", startedAt, completeAfter: true });
           if (await handleAcceptTask(task)) {
@@ -636,6 +640,23 @@ export function TaskModeWorkspace({
           }
         } else {
           setNotice({ tone: "success", text: labels.applied });
+        }
+        return;
+      }
+      if (/^(?:Run again to verify this version\.|Code changed since verification\. Run again\.)$/i.test(rawMessage.trim())) {
+        try {
+          setMergeProgress(task.id, { phase: "verifying", startedAt, completeAfter: complete });
+          const verified = await taskWorkspaceAction(task.id, "verify");
+          onTaskUpdated(verified.task);
+          if (verified.results?.some((r) => !r.passed)) {
+            setNotice({ tone: "danger", text: labels.failedChecks });
+            return;
+          }
+          setMergeProgress(task.id, { phase: "applying", startedAt, completeAfter: complete });
+          const applied = await taskWorkspaceAction(task.id, "apply");
+          await finishAppliedTask(applied.task, complete, startedAt);
+        } catch (verifyError) {
+          setNotice({ tone: "danger", text: userError(verifyError, locale) });
         }
         return;
       }

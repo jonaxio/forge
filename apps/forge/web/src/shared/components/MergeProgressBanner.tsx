@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { StatusBeacon } from "@forge/ui";
 
 export type MergeProgressPhase =
+  | "verifying"
   | "applying"
   | "rebasing"
   | "resolving"
@@ -18,6 +19,8 @@ export type MergeProgressState = {
 export function getMergeButtonLabel(phase: MergeProgressPhase, isZh: boolean): string {
   if (isZh) {
     switch (phase) {
+      case "verifying":
+        return "校验中…";
       case "applying":
         return "合入中…";
       case "rebasing":
@@ -31,6 +34,8 @@ export function getMergeButtonLabel(phase: MergeProgressPhase, isZh: boolean): s
     }
   }
   switch (phase) {
+    case "verifying":
+      return "Verifying…";
     case "applying":
       return "Applying…";
     case "rebasing":
@@ -65,6 +70,13 @@ export function MergeProgressBanner({ state, isZh }: MergeProgressBannerProps) {
     state.phase === "rebasing" || state.phase === "resolving" || state.phase === "reapplying";
 
   const copy = {
+    verifying: {
+      title: zh("正在重新校验独立工作树改动…", "Re-verifying isolated worktree changes…"),
+      detail: zh(
+        "检测到工作树有未校验改动，正在自动执行检查以刷新快照，无需重跑模型。",
+        "Detected unverified worktree edits — running checks automatically without re-running the model."
+      )
+    },
     applying: {
       title: zh("正在自动合入本地项目…", "Auto-merging into project…"),
       detail: zh(

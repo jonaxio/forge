@@ -118,7 +118,10 @@ export function registerDirectTaskRoutes(api: Hono, {
           command, passed, stdout: stdout.slice(-8000), stderr: stderr.slice(-8000)
         }));
         diagnostic("workspace.verified", { taskId: task.id, count: checks.length, failed: checks.filter(r => !r.passed).length });
-        const rechecked = tree && results.length && results.every(r => r.passed) && await canRecheckTask(task, cwd, tree);
+        const allPassed = results.every(r => r.passed);
+        const rechecked = Boolean(
+          tree && allPassed && (ws ? true : results.length > 0 && await canRecheckTask(task, cwd, tree))
+        );
         if (tree && tree !== await workspaceTree(cwd)) throw new Error("Files changed during verification.");
         if ((await tasks.getTask(task.id))?.updatedAt !== task.updatedAt) throw new Error("Task changed. Refresh before acceptance.");
         const scope = task.execution.smartReview;
@@ -173,8 +176,7 @@ export function registerDirectTaskRoutes(api: Hono, {
           throw new Error("Files changed during verification.");
         }
         const passed = results.every(r => r.passed);
-        const wasVerified = task.execution.verifiedTree === rebased.preRebaseTree;
-        const verifiedTree = passed && (commands.length > 0 || wasVerified) ? rebased.tree : undefined;
+        const verifiedTree = passed ? rebased.tree : undefined;
         if (rebased.changedBase && passed) {
           checkpoints.push(await checkpoint(rebased.workspace, "Rebased", rebased.tree));
         }

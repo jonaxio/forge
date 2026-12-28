@@ -1041,4 +1041,53 @@ describe("P0 & P2 Web UI components", () => {
     expect(createDialogHtml).toContain('data-testid="project-create-dialog"');
     expect(createDialogHtml).toContain('id="project-create-dialog-heading"');
   });
+
+  it("distinguishes planning errors from clarification prompts and renders task locate controls in Attention Inbox", () => {
+    const html = renderToStaticMarkup(
+      <AttentionInboxPanel
+        items={[
+          {
+            detail: "Model planning timed out",
+            id: "inbox_plan_err",
+            kind: "requirement_clarification",
+            projectId: "proj_1",
+            requirementId: "req_err",
+            requirementTitle: "Billing export",
+            summary: 'Requirement "Billing export" needs clarification or retry',
+            updatedAt: "2026-12-16T00:00:00.000Z"
+          },
+          {
+            attemptCount: 2,
+            detail: "Unit test failed",
+            id: "inbox_failed_node",
+            kind: "node_failed",
+            nodeId: "verify",
+            nodeRunId: "ndr_verify",
+            projectId: "proj_1",
+            requirementId: "req_2",
+            requirementTitle: "Checkout flow",
+            summary: 'Node "verify" on "Run checks" failed',
+            taskId: "tsk_1",
+            taskTitle: "Run checks",
+            updatedAt: "2026-12-16T00:00:00.000Z",
+            workflowRunId: "wfr_1"
+          }
+        ]}
+        locale="zh"
+        onAcceptTask={vi.fn()}
+        onApproveNode={vi.fn()}
+        onLocate={vi.fn()}
+        onOpenClarification={vi.fn()}
+        onOpenRun={vi.fn()}
+        onRequestChangesNode={vi.fn()}
+        onRetryNode={vi.fn()}
+        planningErrorIds={new Set(["req_err"])}
+        workflowRunsByTaskId={runs}
+      />
+    );
+    expect(html).toContain("拆解失败");
+    expect(html).toContain("重新拆解");
+    expect(html).toContain("Checkout flow");
+    expect(html).toContain("定位任务");
+  });
 });

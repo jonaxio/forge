@@ -52,12 +52,23 @@ export function RequirementWorkspacePanel({
     const startedAt = Date.now();
     setBusy(true);
     if (action === "apply") {
-      setMergeProgress({ phase: "applying", startedAt, completeAfter: false });
+      setMergeProgress({ phase: ws?.verifiedTree ? "applying" : "verifying", startedAt, completeAfter: false });
     } else if (action === "rebase") {
       setMergeProgress({ phase: "rebasing", startedAt, completeAfter: false });
+    } else if (action === "verify") {
+      setMergeProgress({ phase: "verifying", startedAt, completeAfter: false });
     }
     setNotice(null);
     try {
+      if (action === "apply" && ws && !ws.verifiedTree) {
+        const verified = await requirementWorkspaceAction(requirement.id, "verify");
+        onUpdated(verified.requirement);
+        if (verified.results?.some((item) => !item.passed)) {
+          setNotice({ tone: "danger", text: t.taskViews.failedChecks });
+          return;
+        }
+        setMergeProgress({ phase: "applying", startedAt, completeAfter: false });
+      }
       const result = await requirementWorkspaceAction(
         requirement.id,
         action,
@@ -96,6 +107,30 @@ export function RequirementWorkspacePanel({
     } catch (error) {
       const rawMessage = error instanceof Error ? error.message : typeof error === "string" ? error : "";
       const text = userError(error, t.locale);
+      if (
+        action === "apply" &&
+        (/Run verification before applying changes|Code changed since verification/i.test(rawMessage) ||
+          /重新运行以通过验证|代码变更后尚未重新验证/i.test(text))
+      ) {
+        try {
+          setMergeProgress({ phase: "verifying", startedAt, completeAfter: false });
+          const verified = await requirementWorkspaceAction(requirement.id, "verify");
+          onUpdated(verified.requirement);
+          if (verified.results?.some((item) => !item.passed)) {
+            setNotice({ tone: "danger", text: t.taskViews.failedChecks });
+            return;
+          }
+          setMergeProgress({ phase: "applying", startedAt, completeAfter: false });
+          const applied = await requirementWorkspaceAction(requirement.id, "apply");
+          onUpdated(applied.requirement);
+          setDialogMode(null);
+          setPatch(null);
+          setNotice({ tone: "success", text: t.taskViews.applied });
+        } catch (verifyError) {
+          setNotice({ tone: "danger", text: userError(verifyError, t.locale) });
+        }
+        return;
+      }
       if (action === "apply" && (/冲突|conflict/i.test(rawMessage) || /冲突|conflict/i.test(text))) {
         try {
           setMergeProgress({ phase: "rebasing", startedAt, completeAfter: false });
@@ -175,7 +210,7 @@ export function RequirementWorkspacePanel({
               {t.taskViews.rebase}
             </ForgeButton>
           ) : null}
-          {!ws.applied && allTasksFinished && ws.verifiedTree ? (
+          {!ws.applied && allTasksFinished ? (
             <ForgeButton
               className={mergeProgress ? "forge-merge-btn is-merging" : undefined}
               disabled={busy}

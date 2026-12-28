@@ -315,21 +315,37 @@ export function RequirementsPage({ workbench }: { workbench: Workbench }) {
                     {requirement.workflowMode === "dynamic" && requirement.status === "completed" &&
                       <SaveTemplate requirement={requirement} workbench={workbench} />}
                     {hasWork && !clarificationPrompt && (
-                      <ForgeButton variant={readyForAcceptance ? "ember" : "secondary"} onClick={() => {
-                        if (readyForAcceptance) {
-                          setRequirementAcceptanceDialogRequirementId(requirement.id);
-                        } else {
-                          setFocusedRequirementId(requirement.id);
-                          setWorkflowView("requirements");
-                          handleNavigatePage("control-room");
-                        }
-                      }}>
-                        {readyForAcceptance ? t.workspace.acceptRequirement : t.workspace.nextActionTrackTasks}
-                      </ForgeButton>
+                      <>
+                        <ForgeButton
+                          variant={readyForAcceptance || !loopActive ? "ember" : "secondary"}
+                          onClick={() => {
+                            if (readyForAcceptance) {
+                              setRequirementAcceptanceDialogRequirementId(requirement.id);
+                            } else {
+                              setFocusedRequirementId(requirement.id);
+                              setWorkflowView("requirements");
+                              handleNavigatePage("control-room");
+                            }
+                          }}
+                        >
+                          {readyForAcceptance ? t.workspace.acceptRequirement : t.workspace.nextActionTrackTasks}
+                        </ForgeButton>
+                        <ForgeButton
+                          variant="secondary"
+                          type="button"
+                          onClick={() => {
+                            setWorkflowView("board");
+                            workbench.workflowActions.openTaskBoard(requirement.id);
+                            handleNavigatePage("control-room");
+                          }}
+                        >
+                          {t.workspace.taskBoardLabel}
+                        </ForgeButton>
+                      </>
                     )}
                     {clarificationPrompt ? (
                       <ForgeButton
-                        variant="secondary"
+                        variant="ember"
                         aria-label={t.workspace.answerClarificationAriaLabel(
                           requirement.title
                         )}
@@ -350,7 +366,7 @@ export function RequirementsPage({ workbench }: { workbench: Workbench }) {
                     ) : null}
                     {canViewDecompositionProgress ? (
                       <ForgeButton
-                        variant="secondary"
+                        variant="ember"
                         onClick={() => openDecompositionDialog(requirement)}
                         type="button"
                       >
@@ -371,7 +387,8 @@ export function RequirementsPage({ workbench }: { workbench: Workbench }) {
                           {requirement.workflowMode ? t.workbench.pause : locale === "zh" ? "停止 Auto-Loop" : "Stop Auto-Loop"}
                         </ForgeButton>
                       ) : (
-                        <ForgeButton variant="secondary"
+                        <ForgeButton
+                          variant={requirement.workflowMode && !hasWork ? "ember" : "secondary"}
                           disabled={autoLoopBusyRequirementIds.has(requirement.id)}
                           onClick={() =>
                             void handleStartRequirementAutoLoop(requirement.id)
@@ -384,7 +401,7 @@ export function RequirementsPage({ workbench }: { workbench: Workbench }) {
                     ) : null}
                     {!requirement.workflowMode && canGenerateTasks ? (
                       <ForgeButton
-                        variant="secondary"
+                        variant="ember"
                         disabled={autoLoopBusyRequirementIds.has(requirement.id)}
                         onClick={() =>
                           handleGenerateTasksFromDecompositionResult(

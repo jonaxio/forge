@@ -33,6 +33,7 @@ export function TaskWorklist({ task, runId, busy, isZh, onSave, onRun, models, r
   const [notes, edit] = useState((execution?.decisions ?? []).join("\n"));
   if (!execution || task.mode !== "direct") return null;
   const read = ["analysis", "plan"].includes(execution.strategy);
+  if (!read && findings.length === 0 && !(execution.decisions?.length)) return null;
   const ready = !busy && !execution.pending.length && !execution.workspace?.applied &&
     ["pending_acceptance", "completed"].includes(task.status);
   const canChange = ready && (read || execution.strategy === "quick");

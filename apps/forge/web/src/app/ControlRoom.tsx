@@ -10,6 +10,7 @@ import {
   getRequirementClarificationPrompt
 } from "../features/requirements/planning";
 import { getRequirementNextActionLabel } from "../features/requirements/RequirementDetails";
+import { RequirementWorkspacePanel } from "../features/requirements/RequirementWorkspacePanel";
 import { TaskBoard } from "../features/tasks/TaskBoard";
 import type { Workbench } from "./useWorkbench";
 import { requirementControls } from "./requirementControls";
@@ -20,10 +21,11 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
     planning: {
       setEditedRequirementTitles, setEditedRequirementBodies, setEditingRequirementId,
       setRequirementAcceptanceDialogRequirementId, autoLoopBusyRequirementIds, projectRequirements,
-      decompositionResultByRequirementId
+      decompositionResultByRequirementId, setRequirements
     },
     board: {
       focusedRequirementId, setFocusedRequirementId, workflowView: view, setWorkflowView: setView,
+      taskDetailId, setTaskDetailId, retryingNodeRunIds,
       taskBoardStatus, setWorkflowRunDetailDialog, workflowRunsByTaskId, isRunningAllTaskWorkflows,
       visibleTaskBoardTasks, projectTasks, activeTaskBoardRequirementId, runAllTaskCandidates
     },
@@ -35,21 +37,27 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
     templates: { taskWorkflowFiles, visibleWorkflowTemplateCount },
     workflowActions: {
       getSelectedTaskWorkflowId, handleSelectTaskWorkflow, handleSelectTaskBoardRequirement,
-      handleOpenWorkflowRunExecutorDialog, handleRunAllTaskWorkflows, openTaskBoard
+      handleOpenWorkflowRunExecutorDialog, handleRunAllTaskWorkflows, openTaskBoard,
+      handleAcceptWorkflowTask, handleRetryTaskWorkflowNodeRun
     },
     artifacts: { projectArtifacts }
   } = workbench;
   const { renderDecompositionResultEditor, renderRequirementActions } = requirementControls(workbench);
   const activeRequirements = projectRequirements.filter(requirement => requirement.status !== "completed");
-  const [detailId, setDetailId] = useState(initialTaskDetailId);
+  const [fallbackDetailId, setFallbackDetailId] = useState(initialTaskDetailId);
+  const detailId = taskDetailId || fallbackDetailId;
+  const setDetailId = (nextId: string) => {
+    setFallbackDetailId(nextId);
+    setTaskDetailId(nextId);
+  };
   const boardView = view === "board" || (!activeRequirements.length && projectTasks.length > 0);
   const tasksByRequirement = groupTasksByRequirement(projectTasks);
   const requirement = activeRequirements.find(item => item.id === focusedRequirementId)
     ?? activeRequirements[0];
   const linkedTasks = tasksByRequirement.get(requirement?.id) ?? [];
   const result = decompositionResultByRequirementId.get(requirement?.id);
-  const finished = linkedTasks.filter(task => task.status === "completed").length;
   const unfinished = getRequirementUnfinishedTaskCount(linkedTasks);
+  const finished = linkedTasks.length - unfinished;
   const canAccept = linkedTasks.length > 0 && !unfinished;
   const loopActive = (requirement?.workflowMode || requirement?.autoLoop) && ["running", "waiting_human"].includes(requirement.loopStatus ?? "");
   const canStart = requirement && !loopActive && !linkedTasks.length &&
@@ -117,6 +125,21 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
     <TaskBoard
       t={t}
       compact={!boardView}
+      onClearFilter={boardView && activeTaskBoardRequirementId ? () => handleSelectTaskBoardRequirement("") : undefined}
+      onViewRequirement={activeRequirements.some(item => item.id === activeTaskBoardRequirementId) ? () => {
+        setFocusedRequirementId(activeTaskBoardRequirementId);
+        setView("requirements");
+      } : undefined}
+      onFocusRequirement={boardView ? (reqId) => {
+        if (activeRequirements.some((item) => item.id === reqId)) {
+          setFocusedRequirementId(reqId);
+          setView("requirements");
+        }
+      } : undefined}
+      onAcceptTask={handleAcceptWorkflowTask}
+      onAcceptRequirement={(reqId) => setRequirementAcceptanceDialogRequirementId(reqId)}
+      onRetryNode={handleRetryTaskWorkflowNodeRun}
+      retryingNodeRunIds={retryingNodeRunIds}
       detailId={detailId}
       onDetail={setDetailId}
       visibleTaskBoardTasks={boardView ? visibleTaskBoardTasks : linkedTasks}
@@ -243,7 +266,8 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
                       const tasks = tasksByRequirement.get(item.id) ?? [];
                       const hint = taskHint(tasks);
                       const pending = hint?.task ?? tasks.find(task => task.status === "init" || task.status === "cancelled");
-                      const status = pending && getRequirementUnfinishedTaskCount(tasks)
+                      const remaining = getRequirementUnfinishedTaskCount(tasks);
+                      const status = pending && remaining
                         ? t.taskStatus[pending.status]
                         : getRequirementNextActionLabel(t, item, tasks, decompositionResultByRequirementId.get(item.id));
                       return (
@@ -251,7 +275,7 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
                           aria-pressed={item.id === requirement.id} onClick={() => setFocusedRequirementId(item.id)}>
                           <strong>{item.title}</strong>
                           <span data-status={hint?.task.status}>{status}</span>
-                          {tasks.length > 0 && <small>{tasks.filter(task => task.status === "completed").length}/{tasks.length}</small>}
+                          {tasks.length > 0 && <small>{copy.finishedTasks} {tasks.length - remaining}/{tasks.length}</small>}
                         </ForgeButton>
                       );
                     })}
@@ -274,7 +298,7 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
                   {requirement.errorMessage && <p>{userError(requirement.errorMessage, locale)}</p>}
                   <div className="workflow-actions" role="group" aria-label={copy.nextActionLabel}>
                     {primaryAction()}
-                    {!requirement.workflowMode && !canStart && (loopActive || linkedTasks.length > 0 || result) &&
+                    {!requirement.workflowMode && !canStart && (loopActive || (!canAccept && (linkedTasks.length > 0 || result))) &&
                       <ForgeButton disabled={autoLoopBusyRequirementIds.has(requirement.id)}
                       onClick={() => void (loopActive ? handleStopRequirementAutoLoop : handleStartRequirementAutoLoop)(requirement.id)}>
                       {loopActive ? (locale === "zh" ? "停止 Auto-Loop" : "Stop Auto-Loop")
@@ -287,6 +311,16 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
                     }}>{copy.editRequirement}</ForgeButton>
                     {renderRequirementActions(requirement, linkedTasks)}
                   </div>
+                  <RequirementWorkspacePanel
+                    t={t}
+                    requirement={requirement}
+                    linkedTasks={linkedTasks}
+                    onUpdated={(updated) =>
+                      setRequirements((prev) =>
+                        prev.map((item) => (item.id === updated.id ? updated : item))
+                      )
+                    }
+                  />
                   {requirement.status === "ready_to_generate_tasks" && result && !linkedTasks.length &&
                     renderDecompositionResultEditor(result)}
                   {linkedTasks.length > 0 && <>

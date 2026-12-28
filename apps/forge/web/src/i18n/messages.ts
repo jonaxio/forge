@@ -609,6 +609,9 @@ export type Messages = {
     taskBoardFilterAll: string;
     taskBoardRequirementFilterLabel: string;
     noTasks: string;
+    noRequirementTasks: string;
+    viewRequirement: string;
+    showAllTasks: string;
     sourceLabel: string;
     runWorkflowTemplateLabel: string;
     importTaskWorkflowTemplateFirst: string;
@@ -649,6 +652,9 @@ export type Messages = {
     incompleteDelivery: string;
     attention: string;
     viewRun: string;
+    locateInWorkspace: string;
+    retryDecomposition: string;
+    retryDecompositionAriaLabel: (title: string) => string;
     processing: string;
     pendingRequirementAcceptance: string;
     acceptRequirement: string;
@@ -756,6 +762,8 @@ export type Messages = {
     decompositionItemDependenciesLabel: string;
     orderOnlySuffix: string;
     decompositionItemDependenciesHelp: string;
+    addDecompositionItem: string;
+    removeDecompositionItem: string;
     saveDecompositionResult: string;
     executorLabel: string;
     modelApiExecutorLabel: string;

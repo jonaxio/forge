@@ -4,8 +4,10 @@ import type { NodeRun, Task, WorkflowRunWithNodes } from "@forge/sdk";
 import {
   DiagnosticCallout,
   ForgeButton,
+  ForgeDetails,
   ForgeHint,
   ForgeProgress,
+  ForgeSummary,
   SegmentedControl,
   StatusBadge,
   StatusBeacon
@@ -812,7 +814,30 @@ export function TaskConversation({
                 )}
 
                 {sortedNodes.length > 0 ? (
-                  renderRunExecutionTimeline(run, selectedTask, isLatestTurn)
+                  !isLatestTurn &&
+                  (run.workflowRun.status === "failed" ||
+                    run.workflowRun.status === "cancelled") ? (
+                    <ForgeDetails className="codex-superseded-run">
+                      <ForgeSummary className="codex-superseded-summary">
+                        <StatusBadge
+                          showBeacon={false}
+                          tone={getStatusTone(run.workflowRun.status)}
+                        >
+                          {getStatusText(run.workflowRun.status, isZh)}
+                        </StatusBadge>
+                        <span>
+                          {isZh
+                            ? "早期未完成尝试已折叠（点击展开详情）"
+                            : "Earlier attempt folded (click to inspect)"}
+                        </span>
+                      </ForgeSummary>
+                      <div className="codex-superseded-body">
+                        {renderRunExecutionTimeline(run, selectedTask, isLatestTurn)}
+                      </div>
+                    </ForgeDetails>
+                  ) : (
+                    renderRunExecutionTimeline(run, selectedTask, isLatestTurn)
+                  )
                 ) : (
                   <div className="codex-chat-row is-assistant">
                     <div className="codex-chat-bubble is-assistant">

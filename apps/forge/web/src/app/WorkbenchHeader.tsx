@@ -23,6 +23,15 @@ export function WorkbenchHeader({ workbench }: { workbench: Workbench }) {
   const hasProjectName = trimmedProjectName.length > 0;
   const firstRequirement = Boolean(selectedProjectId) && !workbench.navigation.hasGeneratedWork &&
     !attentionInboxItems.length && !directAttention.length;
+  const planningErrorIds = new Set(
+    workbench.planning.projectRequirements
+      .filter(
+        (row) =>
+          row.status === "decomposition_failed" &&
+          !getRequirementClarificationPrompt(row)
+      )
+      .map((row) => row.id)
+  );
 
   return (
     <>
@@ -31,8 +40,19 @@ export function WorkbenchHeader({ workbench }: { workbench: Workbench }) {
           directTasks={directAttention}
           onOpenDirectTask={task => handleNavigatePage("tasks", { project: selectedProjectId, task: task.id })}
           items={attentionInboxItems}
+          planningErrorIds={planningErrorIds}
           workflowRunsByTaskId={workflowRunsByTaskId}
           onOpenRun={setWorkflowRunDetailDialog}
+          onLocate={(item) => {
+            if (item.requirementId) {
+              workbench.board.setFocusedRequirementId(item.requirementId);
+              workbench.board.setWorkflowView("requirements");
+            }
+            if (item.taskId) {
+              workbench.board.setTaskDetailId(item.taskId);
+            }
+            document.getElementById("task-board")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
           locale={locale}
           onAcceptTask={async item => {
             if (item.taskId) await handleInboxAcceptTask(item);
@@ -50,10 +70,12 @@ export function WorkbenchHeader({ workbench }: { workbench: Workbench }) {
           }}
           onOpenClarification={item => {
             const requirement = workbench.planning.projectRequirements.find(row => row.id === item.requirementId);
-            if (requirement && getRequirementClarificationPrompt(requirement)) {
+            if (!requirement) {
+              handleNavigatePage("requirements");
+            } else if (getRequirementClarificationPrompt(requirement)) {
               workbench.requirementActions.openClarificationDialog(requirement);
             } else {
-              handleNavigatePage("requirements");
+              workbench.requirementActions.openDecompositionDialog(requirement);
             }
           }}
           onRequestChangesNode={async (item, feedback) => {

@@ -480,8 +480,7 @@ export function registerRequirementRoutes(api: Hono, {
             }))
           : ws.checks;
         const passed = results.every(r => r.passed);
-        const wasVerified = ws.verifiedTree === rebased.preRebaseTree;
-        const verifiedTree = passed && (commands.length > 0 || wasVerified) ? rebased.tree : undefined;
+        const verifiedTree = passed ? rebased.tree : undefined;
         if (rebased.changedBase && passed) {
           checkpoints.push(await checkpoint(rebased.workspace, "Rebased", rebased.tree));
         }

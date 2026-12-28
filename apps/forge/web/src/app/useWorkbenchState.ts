@@ -107,6 +107,7 @@ export function useWorkbenchState({
   initialPreviewWorkflowId = "",
   initialRequirementAcceptanceDialog = "",
   initialArtifactPreviewDialog = null,
+  initialTaskDetailId = "",
   initialWorkflowRunDetailDialog = null,
   initialWorkflowRunsByTaskId = {},
   initialWorkflowFiles = []
@@ -128,10 +129,14 @@ export function useWorkbenchState({
   const [activeWorkflowTemplateDialog, setActiveWorkflowTemplateDialog] =
     useState<WorkflowTemplateDialog>(initialWorkflowTemplateDialog);
   const [selectedProjectId, setSelectedProjectId] = useState(() => {
-    if (typeof window !== "undefined" && window.location?.pathname === "/tasks") {
+    if (typeof window !== "undefined" && window.location?.search) {
       const linkedProject = new URLSearchParams(window.location.search).get("project");
       if (linkedProject) {
-        return normalizedInitialProjects.find(project => project.shortId === linkedProject)?.id ?? linkedProject;
+        return (
+          normalizedInitialProjects.find(
+            (project) => project.shortId === linkedProject || project.id === linkedProject
+          )?.id ?? linkedProject
+        );
       }
     }
     const storedProjectId = readStoredProjectId(getBrowserStorage());
@@ -184,6 +189,7 @@ export function useWorkbenchState({
     useState(() => readStoredTaskBoardRequirementId(getBrowserStorage()));
   const [focusedRequirementId, setFocusedRequirementId] = useState(selectedTaskBoardRequirementId);
   const [workflowView, setWorkflowView] = useState<"requirements" | "board">("requirements");
+  const [taskDetailId, setTaskDetailId] = useState(initialTaskDetailId);
 
   const [selectedTaskWorkflowIds, setSelectedTaskWorkflowIds] = useState<
     Record<string, string>
@@ -413,6 +419,7 @@ export function useWorkbenchState({
       directAttention: directTasks.filter(task => task.status === "failed" || task.status === "pending_acceptance")
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
       focusedRequirementId, setFocusedRequirementId, workflowView, setWorkflowView,
+      taskDetailId, setTaskDetailId,
       ...taskWorkspace, setSelectedTaskBoardRequirementId, selectedTaskWorkflowIds,
       setSelectedTaskWorkflowIds, taskBoardStatus, setTaskBoardStatus, workflowRunExecutorDialog,
       setWorkflowRunExecutorDialog, workflowRunDetailDialog, setWorkflowRunDetailDialog,

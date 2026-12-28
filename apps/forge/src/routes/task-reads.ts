@@ -94,6 +94,13 @@ export function registerTaskReadRoutes(
 
     for (const task of allTasks) {
       const req = reqById.get(task.requirementId);
+      if (
+        task.status === "completed" ||
+        task.status === "cancelled" ||
+        req?.status === "completed"
+      ) {
+        continue;
+      }
       const entry = latest.get(task.id);
       if (entry) {
         const { workflowRun: latestRun, nodeRuns } = entry;

@@ -537,7 +537,7 @@ describe("Requirements", () => {
     expect(getPathForPage("requirements")).toBe("/requirements");
   });
 
-  it("shows Requirement acceptance as blocked until all linked Tasks finish", () => {
+  it.each(["init", "running"] as const)("blocks acceptance while a linked Task is %s", (status) => {
     const timestamp = "2026-06-14T00:00:00.000Z";
     const markup = renderToStaticMarkup(
       <App
@@ -577,7 +577,7 @@ describe("Requirements", () => {
             projectId: "proj_a",
             requirementId: "req_a",
             sourceItemId: "item_first",
-            status: "init",
+            status,
             title: "First task",
             updatedAt: timestamp
           },
@@ -600,6 +600,8 @@ describe("Requirements", () => {
       />
     );
 
+    expect(markup.match(/Execution complete 1\/2/g)).toHaveLength(2);
+    expect(markup).toContain('aria-label="Execution complete" value="1" max="2"');
     expect(markup).toContain("1 Task unfinished");
     expect(markup).not.toContain(">Accept</button>");
     expect(markup).not.toContain(">Accept Task</button>");
@@ -730,6 +732,9 @@ describe("Requirements", () => {
     );
 
     expect(markup).toContain(">Accept</button>");
+    expect(markup.match(/Execution complete 2\/2/g)).toHaveLength(2);
+    expect(markup).toContain('aria-label="Execution complete" value="2" max="2"');
+    expect(markup).toContain("Pending acceptance");
     expect(markup).toContain("Review final Artifact");
     expect(markup).toContain("final-packet.md");
     expect(markup).toContain("artifact-file-button-md");
@@ -926,5 +931,128 @@ describe("Requirements", () => {
     expect(markup).toContain("View file changes");
     expect(markup).toContain("Sync &amp; re-verify");
     expect(markup).toContain("Apply to project");
+
+    const overviewMarkup = renderToStaticMarkup(
+      <App
+        initialProjects={[
+          {
+            artifactStorageMode: "local-only",
+            createdAt: timestamp,
+            dbStrategy: "sqlite",
+            id: "proj_test",
+            name: "Forge Ops",
+            updatedAt: timestamp,
+            workspacePath: "/tmp/forge-repo"
+          }
+        ]}
+        initialRequirements={[
+          {
+            body: "Deliver feature inside an isolated worktree.",
+            createdAt: timestamp,
+            deletedAt: null,
+            errorMessage: null,
+            id: "req_isolated",
+            isolated: true,
+            projectId: "proj_test",
+            status: "tasks_generated",
+            title: "Isolated Requirement",
+            updatedAt: timestamp,
+            workflowFileId: "wf_requirement",
+            workspace: {
+              base: "abcdef1234567890",
+              path: "/tmp/.forge/worktrees/req-demo",
+              root: "/tmp/forge-repo"
+            }
+          }
+        ]}
+        initialTasks={[
+          {
+            body: "Build feature",
+            createdAt: timestamp,
+            deletedAt: null,
+            dependsOn: [],
+            executorLabel: "Codex CLI",
+            executorType: "local-cli",
+            id: "tsk_isolated_1",
+            projectId: "proj_test",
+            requirementId: "req_isolated",
+            sourceItemId: "item_1",
+            status: "pending_acceptance",
+            title: "Build feature",
+            updatedAt: timestamp
+          }
+        ]}
+      />
+    );
+    expect(overviewMarkup).toContain("Requirement worktree");
+    expect(overviewMarkup).toContain("Apply to project");
+    expect(overviewMarkup).not.toContain("Start Auto-Loop");
+  });
+
+  it("renders clickable dependency chips and task draft add/remove controls in DecompositionEditor", () => {
+    const timestamp = "2026-06-15T08:30:00.000Z";
+    const markup = renderToStaticMarkup(
+      <App
+        initialDecompositionResults={[
+          {
+            createdAt: timestamp,
+            id: "dcr_multi",
+            items: [
+              {
+                body: "First step",
+                dependsOn: [],
+                executorLabel: "Model API",
+                executorType: "model-api",
+                id: "item_1",
+                sortOrder: 0,
+                title: "Design schema"
+              },
+              {
+                body: "Second step",
+                dependsOn: ["item_1"],
+                executorLabel: "Model API",
+                executorType: "model-api",
+                id: "item_2",
+                sortOrder: 1,
+                title: "Build endpoint"
+              }
+            ],
+            projectId: "proj_test",
+            requirementId: "req_multi",
+            summary: "Two linked drafts",
+            updatedAt: timestamp
+          }
+        ]}
+        initialPage="requirements"
+        initialProjects={[
+          {
+            artifactStorageMode: "local-only",
+            createdAt: timestamp,
+            dbStrategy: "sqlite",
+            id: "proj_test",
+            name: "Forge Ops",
+            updatedAt: timestamp
+          }
+        ]}
+        initialRequirements={[
+          {
+            body: "Ship multi-step feature.",
+            createdAt: timestamp,
+            deletedAt: null,
+            errorMessage: null,
+            id: "req_multi",
+            projectId: "proj_test",
+            status: "ready_to_generate_tasks",
+            title: "Multi-step Requirement",
+            updatedAt: timestamp,
+            workflowFileId: "wf_requirement"
+          }
+        ]}
+      />
+    );
+
+    expect(markup).toContain("decomposition-dep-chip");
+    expect(markup).toContain("Add task draft");
+    expect(markup).toContain("Remove item");
   });
 });

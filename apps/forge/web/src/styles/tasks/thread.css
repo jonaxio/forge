@@ -1090,6 +1090,33 @@
 
 .codex-user-message-toggle-btn {
   flex-shrink: 0;
+  border: 1px solid var(--forge-border-default);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.codex-superseded-run {
+  border: 1px dashed var(--forge-border-default);
+  border-radius: var(--forge-radius-card);
+  background: rgba(255, 255, 255, 0.02);
+  padding: 8px 12px;
+}
+
+.codex-superseded-summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--forge-ink-muted);
+}
+
+.codex-superseded-summary:hover {
+  color: var(--forge-ink-primary);
+}
+
+.codex-superseded-body {
+  margin-top: 10px;
 }
 
 .codex-user-message-fold-hint {

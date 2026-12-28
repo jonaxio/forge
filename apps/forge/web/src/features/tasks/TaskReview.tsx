@@ -26,6 +26,7 @@ import {
 import { userError } from "../../shared/user-error";
 import { getMessages } from "../../i18n";
 import {
+  formatDuration,
   formatNodeRoleLabel,
   stripAnsiText,
   traceTitle
@@ -55,12 +56,22 @@ type Props = {
 
 export function reviewLayout(task: Task, run: WorkflowRunWithNodes | null) {
   const execution = task.execution;
+  const settledCompleted =
+    task.status === "completed" &&
+    (!execution?.workspace || Boolean(execution.workspace.applied)) &&
+    !execution?.pending?.length &&
+    !execution?.preview &&
+    !execution?.checks?.some((check) => !check.passed);
   if (
     !run || run.workflowRun.status !== "succeeded" ||
     (task.status !== "pending_acceptance" && task.status !== "completed") ||
-    execution?.workspace || execution?.pending?.length || execution?.parentId ||
-    execution?.preview || execution?.checks?.length || task.verifyCommands?.length ||
-    run.nodeRuns.some(node => node.status !== "succeeded" || node.verificationOutput ||
+    execution?.pending?.length || execution?.parentId ||
+    execution?.preview ||
+    (!settledCompleted && (
+      execution?.workspace || execution?.checks?.length || task.verifyCommands?.length ||
+      run.nodeRuns.some(node => node.verificationOutput)
+    )) ||
+    run.nodeRuns.some(node => node.status !== "succeeded" ||
       node.trace?.some(item => item.kind === "command" && item.status === "running"))
   ) return "full";
 
@@ -359,7 +370,8 @@ export function TaskReview({
       mono: true,
       value: running
         ? zh("运行中", "Running")
-        : `${(elapsed / 1000).toFixed(1)}s`
+        : formatDuration(run.workflowRun.createdAt, run.workflowRun.updatedAt, null) ??
+          `${(elapsed / 1000).toFixed(1)}s`
     });
     const retries = run.nodeRuns.reduce(
       (count, n) => count + Math.max(0, (n.attemptCount ?? 1) - 1),
@@ -405,15 +417,16 @@ export function TaskReview({
   const runningCommands = trace.filter(
     (t) => t.kind === "command" && t.status === "running"
   );
-  const verificationBlocks = !running
-    ? (run?.nodeRuns
-        .map((n) =>
-          n.verificationOutput
-            ? { id: n.id, text: verificationSummary(n.verificationOutput) }
-            : null
-        )
-        .filter((x): x is { id: string; text: string } => Boolean(x)) ?? [])
-    : [];
+  const verificationBlocks =
+    !running && task.mode !== "direct"
+      ? (run?.nodeRuns
+          .map((n) =>
+            n.verificationOutput
+              ? { id: n.id, text: verificationSummary(n.verificationOutput) }
+              : null
+          )
+          .filter((x): x is { id: string; text: string } => Boolean(x)) ?? [])
+      : [];
 
   // Avoid repeating identical nodeRun.errorMessage already rendered in the chat turn above;
   // only surface reviewFeedback / blocked reason when distinct from errorMessage.
