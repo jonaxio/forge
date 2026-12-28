@@ -40,6 +40,7 @@ export const publisherEvents = [
   "run.failed"
 ] as const;
 export const localCliPermissionModes = ["default", "auto-approve"] as const;
+export const reasoningEfforts = ["low", "medium", "high"] as const;
 export const modelProviderKinds = [
   "openai-compatible",
   "openai",
@@ -78,4 +79,5 @@ export type TriggerKind = (typeof triggerKinds)[number];
 export type PublisherKind = (typeof publisherKinds)[number];
 export type PublisherEvent = (typeof publisherEvents)[number];
 export type LocalCliPermissionMode = (typeof localCliPermissionModes)[number];
+export type ReasoningEffort = (typeof reasoningEfforts)[number];
 export type ModelProviderKind = (typeof modelProviderKinds)[number];

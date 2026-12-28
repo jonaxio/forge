@@ -1,8 +1,8 @@
 import { StatusBadge, ForgeButton, ForgeInput, ForgeSelect } from "@forge/ui";
 import { getLocalCliPreset } from "@forge/core";
 import { useState, type Dispatch, type SetStateAction } from "react";
-import type { DetectedLocalCli, LocalCliPermissionMode, ModelProviderKind } from "@forge/sdk";
-import { getProviderLabel, switchCli, type EditorDraft } from "./model-config";
+import type { DetectedLocalCli, LocalCliPermissionMode, ModelConfig, ModelProviderKind, ReasoningEffort } from "@forge/sdk";
+import { createEditEditorDraft, getProviderLabel, switchCli, type EditorDraft } from "./model-config";
 import { ModelLogo } from "../../shared/components/ModelLogo";
 import { getModelSettingsForProviderChange, modelProviderOptions } from "./model-settings";
 
@@ -24,9 +24,11 @@ type FieldProps = {
 };
 
 export function LocalCliFields({
-  busy, cliScanFailed, lastTest,
+  busy, cliScanFailed, lastTest, activeDefaultId = "", existingConfigs = [],
   editorDraft, setEditorDraft, isZh, effectiveLocalClis, detectingLocalClis, onRefreshLocalClis
 }: FieldProps & {
+  activeDefaultId?: string;
+  existingConfigs?: ModelConfig[];
   effectiveLocalClis: DetectedLocalCli[];
   detectingLocalClis: boolean;
   onRefreshLocalClis: (id?: DetectedLocalCli["id"]) => Promise<void>;
@@ -35,6 +37,17 @@ export function LocalCliFields({
   lastTest?: { passed: boolean; time: number } | null;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const existingByPreset = new Map(
+    existingConfigs
+      .filter(
+        (cfg) =>
+          cfg.kind === "local-cli" &&
+          cfg.localCliPreset &&
+          cfg.localCliPreset !== "custom" &&
+          cfg.id !== editorDraft.editingId
+      )
+      .map((cfg) => [cfg.localCliPreset!, cfg])
+  );
   const selected = effectiveLocalClis.find(cli => cli.id === editorDraft.localCliPreset);
   const ready = effectiveLocalClis.filter(cli => cli.installed && cli.id !== "custom");
   const custom = effectiveLocalClis.filter(cli => cli.id === "custom");
@@ -86,10 +99,12 @@ export function LocalCliFields({
       >
         {visible.map((cli) => {
           const isSelected = editorDraft.localCliPreset === cli.id;
+          const existingConfig = cli.id !== "custom" ? existingByPreset.get(cli.id) : undefined;
+          const lockedWhileEditing = Boolean(editorDraft.editingId && existingConfig);
           return (
             <ForgeButton variant="custom"
               aria-checked={isSelected}
-              disabled={busy}
+              disabled={busy || lockedWhileEditing}
               className={`local-cli-card${isSelected ? " is-selected" : ""}${
                 !cli.installed && cli.id !== "custom"
                   ? " is-missing"
@@ -97,25 +112,47 @@ export function LocalCliFields({
               }`}
               key={cli.id}
               onClick={() =>
-                setEditorDraft(current => current && switchCli(current, cli))
+                setEditorDraft((current) => {
+                  if (!current) return current;
+                  if (!current.editingId && existingConfig) {
+                    return createEditEditorDraft(
+                      existingConfig,
+                      existingConfig.id === activeDefaultId
+                    );
+                  }
+                  return switchCli(current, cli);
+                })
               }
               role="radio"
               type="button"
             >
               <div className="local-cli-card-top">
                 <strong><ModelLogo brand={cli.id} />{cli.name}</strong>
-                <StatusBadge showBeacon={false} tone={cli.id !== "custom" && cli.installed ? "success" : "neutral"}>
-                  {cli.id === "custom"
+                <StatusBadge
+                  showBeacon={false}
+                  tone={
+                    existingConfig
+                      ? "info"
+                      : cli.id !== "custom" && cli.installed
+                        ? "success"
+                        : "neutral"
+                  }
+                >
+                  {existingConfig
                     ? isZh
-                      ? "自定义"
-                      : "Custom"
-                    : cli.installed
+                      ? "已配置"
+                      : "Configured"
+                    : cli.id === "custom"
                       ? isZh
-                        ? "已安装"
-                        : "Installed"
-                      : isZh
-                        ? "未检测到"
-                        : "Not found"}
+                        ? "自定义"
+                        : "Custom"
+                      : cli.installed
+                        ? isZh
+                          ? "已安装"
+                          : "Installed"
+                        : isZh
+                          ? "未检测到"
+                          : "Not found"}
                 </StatusBadge>
               </div>
               <code className="local-cli-path" data-forge-hint={cli.resolvedPath ?? cli.docsHint}>
@@ -220,6 +257,29 @@ export function LocalCliFields({
               value={editorDraft.localCliModel}
             />
           </label>
+          {preset?.effortArgPrefix ? (
+            <label>
+              {isZh ? "默认思考强度" : "Default reasoning effort"}
+              <ForgeSelect
+                disabled={busy}
+                onChange={(event) =>
+                  setEditorDraft((current) =>
+                    current
+                      ? { ...current, effort: event.target.value as ReasoningEffort | "" }
+                      : current
+                  )
+                }
+                value={editorDraft.effort}
+              >
+                <option value="">
+                  {isZh ? "遵循 CLI 默认" : "CLI default"}
+                </option>
+                <option value="low">{isZh ? "低 (low)" : "Low"}</option>
+                <option value="medium">{isZh ? "中 (medium)" : "Medium"}</option>
+                <option value="high">{isZh ? "高 (high)" : "High"}</option>
+              </ForgeSelect>
+            </label>
+          ) : null}
           <label>
             {editorDraft.localCliPreset === "custom"
               ? isZh
@@ -262,7 +322,7 @@ export function LocalCliFields({
                     : current
                 )
               }
-              placeholder="--effort high"
+              placeholder="--verbose"
               type="text"
               value={editorDraft.localCliExtraArgs}
             />
@@ -292,6 +352,7 @@ export function ModelApiFields({ editorDraft, setEditorDraft, isZh }: FieldProps
                 current
                   ? {
                       ...current,
+                      effort: nextProvider === "openai" ? current.effort : "",
                       modelBaseUrl: nextDefaults.modelBaseUrl,
                       modelName: nextDefaults.modelName,
                       modelProvider: nextDefaults.modelProvider,
@@ -334,6 +395,28 @@ export function ModelApiFields({ editorDraft, setEditorDraft, isZh }: FieldProps
             value={editorDraft.modelName}
           />
         </label>
+        {editorDraft.modelProvider === "openai" ? (
+          <label>
+            {isZh ? "默认思考强度" : "Default reasoning effort"}
+            <ForgeSelect
+              onChange={(event) =>
+                setEditorDraft((current) =>
+                  current
+                    ? { ...current, effort: event.target.value as ReasoningEffort | "" }
+                    : current
+                )
+              }
+              value={editorDraft.effort}
+            >
+              <option value="">
+                {isZh ? "遵循 API 默认" : "API default"}
+              </option>
+              <option value="low">{isZh ? "低 (low)" : "Low"}</option>
+              <option value="medium">{isZh ? "中 (medium)" : "Medium"}</option>
+              <option value="high">{isZh ? "高 (high)" : "High"}</option>
+            </ForgeSelect>
+          </label>
+        ) : null}
         <label>
           {isZh ? "模型 Base URL" : "Model base URL"}
           <ForgeInput

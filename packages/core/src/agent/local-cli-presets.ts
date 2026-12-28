@@ -29,6 +29,24 @@ export type LocalCliPresetId = (typeof localCliPresetIds)[number];
 export const localCliPermissionModes = ["default", "auto-approve"] as const;
 export type LocalCliPermissionMode = (typeof localCliPermissionModes)[number];
 
+export const reasoningEfforts = ["low", "medium", "high"] as const;
+export type ReasoningEffort = (typeof reasoningEfforts)[number];
+
+export function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return typeof value === "string" && (reasoningEfforts as readonly string[]).includes(value);
+}
+
+export function supportsReasoningEffort(input: {
+  executorType: "local-cli" | "model-api";
+  localCliPreset?: string | null;
+  modelProvider?: string | null;
+}): boolean {
+  if (input.executorType === "local-cli") {
+    return Boolean(getLocalCliPreset(input.localCliPreset)?.effortArgPrefix);
+  }
+  return input.modelProvider === "openai";
+}
+
 export type LocalCliPreset = {
   id: LocalCliPresetId;
   name: string;
@@ -575,4 +593,119 @@ export function splitShellArgs(input: string): string[] {
   }
 
   return parts;
+}
+
+function formatShellArg(token: string): string {
+  if (!token) return '""';
+  if (!/[\s"'\\]/.test(token)) return token;
+  return `"${token.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+function matchEffortConfigPair(pair: string): string | null {
+  const match = /^model_reasoning_effort=["']?([a-z]+)["']?$/i.exec(pair.trim());
+  return match?.[1]?.toLowerCase() ?? null;
+}
+
+export function extractReasoningEffortFromArgs(
+  rawExtraArgs?: string | null
+): { effort?: ReasoningEffort; extraArgs: string } {
+  const trimmed = rawExtraArgs?.trim() ?? "";
+  if (!trimmed) {
+    return { extraArgs: "" };
+  }
+  let tokens: string[];
+  try {
+    tokens = splitShellArgs(trimmed);
+  } catch {
+    return { extraArgs: trimmed };
+  }
+
+  let extracted: ReasoningEffort | undefined;
+  let removed = false;
+  const kept: string[] = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    if (token === "--effort" && tokens[i + 1]) {
+      const candidate = tokens[i + 1]!.trim().toLowerCase();
+      if (isReasoningEffort(candidate)) {
+        extracted = candidate;
+        removed = true;
+        i += 1;
+        continue;
+      }
+    }
+    if (token.startsWith("--effort=")) {
+      const candidate = token.slice("--effort=".length).trim().replace(/^["']|["']$/g, "").toLowerCase();
+      if (isReasoningEffort(candidate)) {
+        extracted = candidate;
+        removed = true;
+        continue;
+      }
+    }
+    if ((token === "-c" || token === "--config") && tokens[i + 1]) {
+      const candidate = matchEffortConfigPair(tokens[i + 1]!);
+      if (candidate && isReasoningEffort(candidate)) {
+        extracted = candidate;
+        removed = true;
+        i += 1;
+        continue;
+      }
+    }
+    if (token.startsWith("-c=") || token.startsWith("--config=")) {
+      const pair = token.slice(token.indexOf("=") + 1);
+      const candidate = matchEffortConfigPair(pair);
+      if (candidate && isReasoningEffort(candidate)) {
+        extracted = candidate;
+        removed = true;
+        continue;
+      }
+    }
+    kept.push(token);
+  }
+
+  return {
+    ...(extracted ? { effort: extracted } : {}),
+    extraArgs: removed ? kept.map(formatShellArg).join(" ") : trimmed
+  };
+}
+
+export function stripReasoningEffortArgs(rawExtraArgs?: string | null): string {
+  const trimmed = rawExtraArgs?.trim() ?? "";
+  if (!trimmed) {
+    return "";
+  }
+  let tokens: string[];
+  try {
+    tokens = splitShellArgs(trimmed);
+  } catch {
+    return trimmed;
+  }
+
+  let removed = false;
+  const kept: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    if (token === "--effort" && tokens[i + 1]) {
+      removed = true;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--effort=")) {
+      removed = true;
+      continue;
+    }
+    if ((token === "-c" || token === "--config") && tokens[i + 1] && matchEffortConfigPair(tokens[i + 1]!)) {
+      removed = true;
+      i += 1;
+      continue;
+    }
+    if ((token.startsWith("-c=") || token.startsWith("--config=")) && matchEffortConfigPair(token.slice(token.indexOf("=") + 1))) {
+      removed = true;
+      continue;
+    }
+    kept.push(token);
+  }
+
+  return removed ? kept.map(formatShellArg).join(" ") : trimmed;
 }

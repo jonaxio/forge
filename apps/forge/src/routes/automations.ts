@@ -5,7 +5,8 @@ import {
   automationSchedulesEqual,
   getLocalCliPreset,
   localCliPresetIds,
-  normalizeAutomationSchedule
+  normalizeAutomationSchedule,
+  reasoningEfforts
 } from "@forge/core";
 import type { Hono } from "hono";
 import { z } from "zod";
@@ -20,6 +21,8 @@ const command = z.discriminatedUnion("op", [
     config: z.object({
       executorType: z.enum(["local-cli", "model-api"]).optional(),
       localCliPreset: z.enum(localCliPresetIds).nullable().optional(),
+      effort: z.enum(reasoningEfforts).optional(),
+      model: z.string().trim().min(1).max(256).optional(),
       name: id.max(120), goal: id.max(12000),
       intervalMinutes: z.number().int().min(1).max(525600).optional(),
       schedule: automationScheduleSchema.optional(),

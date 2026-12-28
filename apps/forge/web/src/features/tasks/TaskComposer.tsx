@@ -2,7 +2,7 @@ import { TaskImages, TaskImageTrigger, useTaskImages } from "./TaskImages";
 import {
   createDirectTask, goalStrategy, runDirectTask, updateProject,
   type TaskStrategy, type TaskCollaborationMode, type Project, type ProjectGitStatus,
-  type ProjectTaskDefaults, type ExecutionSettings, type Task, type WorkflowRunWithNodes
+  type ProjectTaskDefaults, type ExecutionSettings, type ReasoningEffort, type Task, type WorkflowRunWithNodes
 } from "@forge/sdk";
 import {
   ForgeAlert,
@@ -202,11 +202,12 @@ export function TaskComposer({
   const automatic = canAuto && (automaticOverride ?? !project.taskDefaults);
   const strategy = automatic ? goalStrategy(prompt || customTitle, verifyCommandInput) : selectedStrategy;
   const [isPromptFocused, setIsPromptFocused] = useState(false);
-  const [panel, setPanel] = useState<"strategy" | "workspace" | "models" | "pair" | null>(null);
+  const [panel, setPanel] = useState<"strategy" | "workspace" | "models" | "pair" | "effort" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const activeStrategy = strategies.find(([value]) => value === strategy) ?? strategies[0];
   const strategyRef = useRef<HTMLButtonElement>(null);
   const workspaceRef = useRef<HTMLButtonElement>(null);
+  const effortRef = useRef<HTMLButtonElement>(null);
 
   const selectedModels = selectedModelIds
     .map((id) => modelChoices.find((choice) => choice.id === id))
@@ -223,6 +224,30 @@ export function TaskComposer({
   const pickerHint = [agentSummary, strategy === "pair" ? strategyHints.pair : taskHints[collaborationMode]]
     .filter(Boolean).join("\n");
   const primaryModel = selectedModels[0];
+  const canQuickPickEffort =
+    selectedModels.length === 1 &&
+    collaborators.length === 1 &&
+    Boolean(primaryModel?.supportsEffort);
+  const activeEffort = canQuickPickEffort ? collaborators[0]?.effort : undefined;
+  const effortShortNames = {
+    low: isZh ? "低" : "Low",
+    medium: isZh ? "中" : "Medium",
+    high: isZh ? "高" : "High"
+  } as const;
+  const configuredDefaultEffortText = primaryModel?.defaultEffort
+    ? effortShortNames[primaryModel.defaultEffort]
+    : null;
+  const effortPickerLabel = activeEffort
+    ? isZh
+      ? `思考 · ${effortShortNames[activeEffort]}`
+      : `Effort · ${effortShortNames[activeEffort]}`
+    : configuredDefaultEffortText
+      ? isZh
+        ? `思考 · 默认 (${configuredDefaultEffortText})`
+        : `Effort · Default (${configuredDefaultEffortText})`
+      : isZh
+        ? "思考 · 默认"
+        : "Effort · Default";
   const usesCli = selectedModels.some(model => model.executorType === "local-cli");
   const readOnly = strategy === "plan" || strategy === "analysis";
   const needsDirectory = usesCli || (!readOnly && Boolean(verifyCommandInput.trim()));
@@ -494,6 +519,23 @@ export function TaskComposer({
                 )}
                 <WorkspaceIcon name="arrow" />
               </ForgeButton>
+              {canQuickPickEffort && (
+                <ForgeButton
+                  variant="custom"
+                  type="button"
+                  ref={effortRef}
+                  data-testid="effort-picker"
+                  aria-haspopup="dialog"
+                  disabled={isSubmitting}
+                  aria-expanded={panel === "effort"}
+                  data-forge-hint={taskHints.effort}
+                  aria-label={isZh ? `思考强度，${effortPickerLabel}` : `Reasoning effort, ${effortPickerLabel}`}
+                  onClick={() => setPanel(panel === "effort" ? null : "effort")}
+                >
+                  <span>{effortPickerLabel}</span>
+                  <WorkspaceIcon name="arrow" />
+                </ForgeButton>
+              )}
               <ForgeButton variant="custom" type="button" ref={strategyRef} aria-haspopup="dialog" disabled={isSubmitting} aria-expanded={panel === "strategy"}
                 data-forge-hint={strategyHints[automatic ? "auto" : strategy]}
                 aria-label={isZh ? `执行策略，${activeStrategy[1]}` : `Strategy, ${activeStrategy[2]}`}
@@ -592,6 +634,48 @@ export function TaskComposer({
               setCollaborationMode(next.collaborationMode);
               setPanel(null);
             }} />
+        )}
+        {panel === "effort" && canQuickPickEffort && (
+          <AnchoredPanel anchor={effortRef} label={isZh ? "思考强度" : "Reasoning effort"} onClose={() => setPanel(null)}>
+            <div className="task-strategy-menu">
+              {(
+                [
+                  [
+                    "",
+                    configuredDefaultEffortText
+                      ? isZh
+                        ? `默认（跟随工具配置：${configuredDefaultEffortText}）`
+                        : `Default (tool setting: ${configuredDefaultEffortText})`
+                      : isZh
+                        ? "默认（跟随工具默认）"
+                        : "Default (tool default)"
+                  ],
+                  ["low", isZh ? "低 · 更快响应" : "Low · Faster"],
+                  ["medium", isZh ? "中 · 均衡思考" : "Medium · Balanced"],
+                  ["high", isZh ? "高 · 深度思考" : "High · Deep reasoning"]
+                ] as const
+              ).map(([val, text]) => {
+                const isCurrent = (activeEffort ?? "") === val;
+                return (
+                  <ForgeButton
+                    key={val || "default"}
+                    variant={isCurrent ? "secondary" : "ghost"}
+                    active={isCurrent}
+                    aria-pressed={isCurrent}
+                    onClick={() => {
+                      const nextEffort = (val || undefined) as ReasoningEffort | undefined;
+                      const currentPrimary = collaborators[0]!;
+                      setMembers([{ ...currentPrimary, effort: nextEffort }]);
+                      setPanel(null);
+                      effortRef.current?.focus();
+                    }}
+                  >
+                    {text}
+                  </ForgeButton>
+                );
+              })}
+            </div>
+          </AnchoredPanel>
         )}
         {panel === "strategy" && (
           <AnchoredPanel anchor={strategyRef} label={isZh ? "执行策略" : "Strategy"} onClose={() => setPanel(null)}>

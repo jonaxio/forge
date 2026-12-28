@@ -1,6 +1,13 @@
-import { getLocalCliPreset } from "@forge/core";
+import { getLocalCliPreset, supportsReasoningEffort } from "@forge/core";
 import { useMemo } from "react";
-import type { Task, DetectedLocalCli, ExecutionSettings, ExecutorType, TaskCollaborator } from "@forge/sdk";
+import type {
+  Task,
+  DetectedLocalCli,
+  ExecutionSettings,
+  ExecutorType,
+  ReasoningEffort,
+  TaskCollaborator
+} from "@forge/sdk";
 
 export type ModelChoice = {
   id: string;
@@ -10,6 +17,8 @@ export type ModelChoice = {
   localCliPreset?: string | null;
   localCliCommandOverride?: string;
   isDefault?: boolean;
+  defaultEffort?: ReasoningEffort;
+  supportsEffort?: boolean;
   modelProvider?: ExecutionSettings["modelProvider"];
   modelConfigId?: string | null;
   ready: boolean;
@@ -77,6 +86,7 @@ export function useTaskModels(
         const cliInfo = cliById.get(preset as DetectedLocalCli["id"]);
         const commandOverride = config.localCliCommandOverride?.trim() || undefined;
         choices.push({
+          defaultEffort: config.effort,
           executorType: "local-cli",
           id: `model-config:${config.id}`,
           isDefault: config.id === executionSettings?.defaultModelConfigId,
@@ -84,6 +94,7 @@ export function useTaskModels(
           localCliCommandOverride: commandOverride,
           localCliPreset: preset,
           defaultModel: config.localCliModel,
+          supportsEffort: supportsReasoningEffort({ executorType: "local-cli", localCliPreset: preset }),
           supportsModel: cliInfo?.supportsModelFlag ?? getLocalCliPreset(preset)?.supportsModelFlag,
           modelConfigId: config.id,
           ready: Boolean(commandOverride || (preset !== "custom" && cliInfo?.installed)),
@@ -95,12 +106,17 @@ export function useTaskModels(
         });
       } else {
         choices.push({
+          defaultEffort: config.effort,
           executorType: "model-api",
           id: `model-config:${config.id}`,
           isDefault: config.id === executionSettings?.defaultModelConfigId,
           label: config.name,
           modelProvider: config.modelProvider,
           defaultModel: config.modelName,
+          supportsEffort: supportsReasoningEffort({
+            executorType: "model-api",
+            modelProvider: config.modelProvider
+          }),
           modelConfigId: config.id,
           ready: config.configured,
           sublabel: config.configured

@@ -1,4 +1,4 @@
-import type { AutomationSchedule } from "@forge/core";
+import type { AutomationSchedule, ReasoningEffort } from "@forge/core";
 import type { NodeRunTraceItem } from "./workflows.js";
 
 export type { AutomationSchedule };
@@ -6,6 +6,8 @@ export type { AutomationSchedule };
 export type AutomationConfig = {
   executorType?: "local-cli" | "model-api";
   localCliPreset?: string | null;
+  effort?: ReasoningEffort;
+  model?: string;
   authorizedWorkspace?: string;
   name: string;
   goal: string;

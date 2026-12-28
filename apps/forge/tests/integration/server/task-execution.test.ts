@@ -418,7 +418,7 @@ describe("Direct task execution", () => {
     expect((await task.run()).status).toBe(201);
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith(expect.objectContaining({
       permissionMode: "default",
-      extraArgs: '--sandbox read-only -c approval_policy="never" --effort high --reasoning-summary detailed'
+      extraArgs: '--sandbox read-only -c approval_policy="never" --reasoning-summary detailed -c model_reasoning_effort=high'
     })));
   });
 

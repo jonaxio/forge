@@ -4,8 +4,7 @@ import {
   buildExitEvaluationPrompt,
   getLocalCliPreset,
   normalizeArtifactOutput,
-  parseExitEvaluationResponse,
-  splitShellArgs
+  parseExitEvaluationResponse
 } from "@forge/core";
 import { type ExecutorType, type NodeRun, type Skill, type Task, type WorkflowFileMetadata } from "@forge/db";
 import { getErrorMessage } from "../shared/errors.js";
@@ -14,6 +13,8 @@ import { allocateContext } from "./context-budget.js";
 import { type TaskWorkflowExitEvaluator, type TaskWorkflowNodeExecutor, type TaskDependencyOutput } from "../orchestration/task-workflow-runner.js";
 import { taskPatch } from "../workspace/task-workspace.js";
 import {
+  buildEffectiveCliExtraArgs,
+  resolveEffectiveEffort,
   resolveExecutorUsageModel,
   resolveSettingsForExecutor,
   isModelConfigured,
@@ -24,60 +25,6 @@ import { parseTaskImages, taskImageRef } from "@forge/core";
 import { generateText, streamText } from "ai";
 import { type LocalCliExecutionResult } from "./local-cli-runner.js";
 import type { ExecutorAssignment } from "../orchestration/workflow-runner-types.js";
-
-const SAFE_EFFORT_VALUES = new Set(["none", "low", "medium", "high", "xhigh", "max"]);
-const SAFE_REASONING_SUMMARY_VALUES = new Set(["auto", "concise", "detailed", "none"]);
-
-function safeReadOnlyReasoningArgs(extraArgs?: string, hasExplicitEffort?: boolean): string | undefined {
-  if (!extraArgs?.trim()) return undefined;
-  let tokens: string[];
-  try {
-    tokens = splitShellArgs(extraArgs);
-  } catch {
-    return undefined;
-  }
-  const safe: string[] = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i]!;
-    if (!hasExplicitEffort && token === "--effort" && tokens[i + 1] && SAFE_EFFORT_VALUES.has(tokens[i + 1]!)) {
-      safe.push("--effort", tokens[i + 1]!);
-      i += 1;
-    } else if (!hasExplicitEffort && token.startsWith("--effort=") && SAFE_EFFORT_VALUES.has(token.slice("--effort=".length))) {
-      safe.push(token);
-    } else if (token === "--reasoning-summary" && tokens[i + 1] && SAFE_REASONING_SUMMARY_VALUES.has(tokens[i + 1]!)) {
-      safe.push("--reasoning-summary", tokens[i + 1]!);
-      i += 1;
-    } else if (token.startsWith("--reasoning-summary=") && SAFE_REASONING_SUMMARY_VALUES.has(token.slice("--reasoning-summary=".length))) {
-      safe.push(token);
-    } else if ((token === "-c" || token === "--config") && tokens[i + 1]) {
-      const pair = tokens[i + 1]!;
-      const effortMatch = /^model_reasoning_effort=["']?([a-z]+)["']?$/.exec(pair);
-      const summaryMatch = /^model_reasoning_summary=["']?([a-z]+)["']?$/.exec(pair);
-      if (!hasExplicitEffort && effortMatch?.[1] && SAFE_EFFORT_VALUES.has(effortMatch[1])) {
-        safe.push("-c", `model_reasoning_effort=${effortMatch[1]}`);
-      } else if (summaryMatch?.[1] && SAFE_REASONING_SUMMARY_VALUES.has(summaryMatch[1])) {
-        safe.push("-c", `model_reasoning_summary=${summaryMatch[1]}`);
-      }
-      i += 1;
-    }
-  }
-  return safe.length ? safe.join(" ") : undefined;
-}
-
-function cliArgs(
-  preset: LocalCliPresetId,
-  args?: string,
-  effort?: ExecutorAssignment["effort"],
-  readOnlyUserArgs?: string
-) {
-  const safeUser = readOnlyUserArgs ? safeReadOnlyReasoningArgs(readOnlyUserArgs, Boolean(effort)) : undefined;
-  const combined = [args, safeUser].filter(Boolean).join(" ") || undefined;
-  if (!effort) return combined;
-  const prefix = getLocalCliPreset(preset)?.effortArgPrefix;
-  if (!prefix) throw new Error("Unsupported CLI reasoning effort.");
-  const flag = prefix + effort;
-  return [combined, flag].filter(Boolean).join(" ");
-}
 
 function apiOptions(effort: ExecutorAssignment["effort"], temperature: number) {
   return effort ? { providerOptions: { openai: { reasoningEffort: effort } } } : { temperature };
@@ -368,6 +315,7 @@ export async function executeTaskWorkflowNodeWithExecutor(
   skills: ExecutionSkill[] = []
 ) {
   const effectiveSettings = resolveSettingsForExecutor(settings, executor);
+  const effectiveEffort = resolveEffectiveEffort(settings, executor);
   diagnostic("executor.start", { taskId: task.id, nodeRunId: nodeRun.id, workflowRunId: nodeRun.workflowRunId,
     executorType: executor?.executorType ?? "model-api", attempt: nodeRun.attemptCount, timeoutMs });
   const executionRequest = buildTaskWorkflowNodeExecutionRequest({
@@ -411,10 +359,10 @@ export async function executeTaskWorkflowNodeWithExecutor(
       return runLocalCli({
         commandOverride: readOnly ? undefined : effectiveSettings.localCliCommandOverride || undefined,
         cwd: workspacePath ?? undefined,
-        extraArgs: cliArgs(
+        extraArgs: buildEffectiveCliExtraArgs(
           presetId,
           readOnly ? readOnlyArgs(presetId) : effectiveSettings.localCliExtraArgs || undefined,
-          executor.effort,
+          executor.effort ?? effectiveEffort,
           readOnly ? effectiveSettings.localCliExtraArgs || undefined : undefined
         ),
         model: effectiveSettings.localCliModel || undefined,
@@ -482,7 +430,7 @@ export async function executeTaskWorkflowNodeWithExecutor(
       model: createPlanningLanguageModel(effectiveSettings),
       prompt: imagePrompt(executionRequest.prompt, images),
       system: executionRequest.system,
-      ...apiOptions(executor?.effort, 0.2)
+      ...apiOptions(effectiveEffort, 0.2)
     });
     let accumulated = "";
     for await (const delta of streamed.textStream) {
@@ -498,7 +446,7 @@ export async function executeTaskWorkflowNodeWithExecutor(
     model: createPlanningLanguageModel(effectiveSettings),
     prompt: imagePrompt(executionRequest.prompt, images),
     system: executionRequest.system,
-    ...apiOptions(executor?.effort, 0.2)
+    ...apiOptions(effectiveEffort, 0.2)
   });
 
   return withUsage(text, totalUsage?.totalTokens, response?.modelId);
@@ -513,6 +461,7 @@ export async function evaluateTaskWorkflowNodeExit(
     input.settings,
     input.executor
   );
+  const effectiveEffort = resolveEffectiveEffort(input.settings, input.executor);
   const reviewWorkspace = input.task.execution?.workspace;
   const changes = reviewWorkspace ? await taskPatch(reviewWorkspace, "diff") : null;
   const evalPrompt = buildExitEvaluationPrompt({
@@ -537,10 +486,10 @@ export async function evaluateTaskWorkflowNodeExit(
     const result = await runLocalCli({
       commandOverride: readOnly ? undefined : effectiveSettings.localCliCommandOverride || undefined,
       cwd: input.workspacePath ?? undefined,
-      extraArgs: cliArgs(
+      extraArgs: buildEffectiveCliExtraArgs(
         presetId,
         readOnly ? readOnlyArgs(presetId) : effectiveSettings.localCliExtraArgs || undefined,
-        input.executor.effort,
+        input.executor.effort ?? effectiveEffort,
         readOnly ? effectiveSettings.localCliExtraArgs || undefined : undefined
       ),
       streamJson: Boolean(getLocalCliPreset(presetId)?.streamProtocol),
@@ -577,7 +526,7 @@ export async function evaluateTaskWorkflowNodeExit(
     model: createPlanningLanguageModel(effectiveSettings),
     prompt: imagePrompt(evalPrompt.prompt, images),
     system: evalPrompt.system,
-    ...apiOptions(input.executor?.effort, 0)
+    ...apiOptions(effectiveEffort, 0)
   });
 
   return {

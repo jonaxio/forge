@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLocalCliInvocation,
+  extractReasoningEffortFromArgs,
   getLocalCliPreset,
   localCliPresetIds,
-  localCliPresets
+  localCliPresets,
+  stripReasoningEffortArgs,
+  supportsReasoningEffort
 } from "../index.js";
 
 describe("local CLI presets", () => {
@@ -222,5 +225,26 @@ describe("local CLI presets", () => {
       "--skip-git-repo-check"
     ]);
     expect(codexResume.args.slice(-2)).toEqual(["019a-codex-thread", "-"]);
+  });
+
+  it("extracts and strips reasoning effort flags from CLI extraArgs cleanly", () => {
+    expect(extractReasoningEffortFromArgs("-c model_reasoning_effort=high")).toEqual({
+      effort: "high",
+      extraArgs: ""
+    });
+    expect(extractReasoningEffortFromArgs('--verbose --effort medium --tag "a b"')).toEqual({
+      effort: "medium",
+      extraArgs: '--verbose --tag "a b"'
+    });
+    expect(extractReasoningEffortFromArgs("-c 'approval_policy=\"never\"'")).toEqual({
+      extraArgs: "-c 'approval_policy=\"never\"'"
+    });
+    expect(stripReasoningEffortArgs("-c model_reasoning_effort=xhigh --effort low --verbose")).toBe(
+      "--verbose"
+    );
+    expect(supportsReasoningEffort({ executorType: "local-cli", localCliPreset: "trae" })).toBe(true);
+    expect(supportsReasoningEffort({ executorType: "local-cli", localCliPreset: "opencode" })).toBe(false);
+    expect(supportsReasoningEffort({ executorType: "model-api", modelProvider: "openai" })).toBe(true);
+    expect(supportsReasoningEffort({ executorType: "model-api", modelProvider: "deepseek" })).toBe(false);
   });
 });

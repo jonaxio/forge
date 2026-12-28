@@ -114,6 +114,15 @@ export function ModelConfigCard({
                 {config.localCliModel ? (
                   <span><code className="model-config-meta-pill">{config.localCliModel}</code></span>
                 ) : null}
+                {config.effort ? (
+                  <span>
+                    <code className="model-config-meta-pill">
+                      {isZh
+                        ? `思考: ${{ low: "低", medium: "中", high: "高" }[config.effort]}`
+                        : `Effort: ${config.effort}`}
+                    </code>
+                  </span>
+                ) : null}
                 <span>
                   {config.localCliPermissionMode === "default"
                     ? isZh
@@ -142,6 +151,15 @@ export function ModelConfigCard({
                 <span>{getProviderLabel(config.modelProvider)}</span>
                 {config.modelName ? (
                   <span><code className="model-config-meta-pill">{config.modelName}</code></span>
+                ) : null}
+                {config.effort ? (
+                  <span>
+                    <code className="model-config-meta-pill">
+                      {isZh
+                        ? `思考: ${{ low: "低", medium: "中", high: "高" }[config.effort]}`
+                        : `Effort: ${config.effort}`}
+                    </code>
+                  </span>
                 ) : null}
                 {config.modelBaseUrl ? (
                   <code

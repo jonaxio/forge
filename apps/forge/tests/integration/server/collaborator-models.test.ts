@@ -240,4 +240,85 @@ describe("Collaborator model selection", () => {
     });
     expect(result.status).toBe(400);
   });
+
+  it("inherits structured default effort from the single CLI tool config and lets task effort override without duplicate flags", async ({ onTestFinished }) => {
+    const workspacePath = await mkdtemp(join(tmpdir(), "forge-effort-"));
+    onTestFinished(() => rm(workspacePath, { recursive: true, force: true }));
+    const invoke = vi.fn(async () => ({
+      command: "traecli", args: [], stderr: "", durationMs: 1, exitCode: 0, sessionId: null, stdout: "ok"
+    }));
+    const app = createApp({ localCliExecutor: invoke });
+    const project = await (await app.request("/api/projects", {
+      method: "POST", body: JSON.stringify({ name: "TEST-测试项目", workspacePath })
+    })).json();
+
+    const firstCreate = await app.request("/api/execution-settings/models", {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "local-cli",
+        localCliPreset: "trae",
+        localCliModel: "gpt-6.2-sol",
+        effort: "high",
+        name: "TRAE CLI",
+        setAsDefault: true
+      })
+    });
+    expect(firstCreate.status).toBe(201);
+    const firstBody = await firstCreate.json();
+    expect(firstBody.modelConfig.effort).toBe("high");
+
+    // Re-adding the same built-in CLI preset updates in place instead of creating a second tool
+    const secondCreate = await app.request("/api/execution-settings/models", {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "local-cli",
+        localCliPreset: "trae",
+        localCliExtraArgs: "-c model_reasoning_effort=high --verbose",
+        name: "TRAE CLI · high"
+      })
+    });
+    expect(secondCreate.status).toBe(201);
+    const secondBody = await secondCreate.json();
+    expect(secondBody.executionSettings.modelConfigs.filter((c: { localCliPreset?: string }) => c.localCliPreset === "trae")).toHaveLength(1);
+    expect(secondBody.modelConfig).toMatchObject({
+      id: firstBody.modelConfig.id,
+      name: "TRAE CLI",
+      effort: "high",
+      localCliExtraArgs: "--verbose"
+    });
+
+    // Task without explicit collaborator effort inherits tool's default effort ("high")
+    const { task: inheritedTask } = await (await app.request("/api/tasks", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Inherit effort",
+        body: "Do work",
+        projectId: project.id,
+        collaborators: [{ executorType: "local-cli", localCliPreset: "trae", modelConfigId: firstBody.modelConfig.id }]
+      })
+    })).json();
+    expect((await app.request(`/api/tasks/${inheritedTask.id}/run`, { method: "POST", body: "{}" })).status).toBe(201);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    expect(invoke).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      extraArgs: "--verbose -c model_reasoning_effort=high",
+      model: "gpt-6.2-sol"
+    }));
+
+    // Task with explicit collaborator effort ("medium") overrides tool default without duplicate effort flags
+    const { task: overriddenTask } = await (await app.request("/api/tasks", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Override effort",
+        body: "Do work",
+        projectId: project.id,
+        collaborators: [{ executorType: "local-cli", localCliPreset: "trae", modelConfigId: firstBody.modelConfig.id, effort: "medium" }]
+      })
+    })).json();
+    expect((await app.request(`/api/tasks/${overriddenTask.id}/run`, { method: "POST", body: "{}" })).status).toBe(201);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    expect(invoke).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      extraArgs: "--verbose -c model_reasoning_effort=medium",
+      model: "gpt-6.2-sol"
+    }));
+  });
 });

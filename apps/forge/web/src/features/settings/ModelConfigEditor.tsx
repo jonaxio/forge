@@ -1,5 +1,5 @@
 import { StatusBadge, ForgeButton, ForgeCheckbox, ForgeDialog, ForgeForm, ForgeInput } from "@forge/ui";
-import type { DetectedLocalCli } from "@forge/sdk";
+import type { DetectedLocalCli, ModelConfig } from "@forge/sdk";
 import { getCliPresetLabel, getProviderLabel } from "./model-config";
 import type { useModelEditor } from "./use-model-editor";
 import { LocalCliFields, ModelApiFields } from "./ModelConfigFields";
@@ -7,6 +7,8 @@ import { LocalCliFields, ModelApiFields } from "./ModelConfigFields";
 type ModelConfigEditorProps = {
   editor: ReturnType<typeof useModelEditor>;
   isZh: boolean;
+  activeDefaultId?: string;
+  existingConfigs?: ModelConfig[];
   effectiveLocalClis: DetectedLocalCli[];
   detectingLocalClis: boolean;
   cliScanFailed?: boolean;
@@ -14,7 +16,7 @@ type ModelConfigEditorProps = {
 };
 
 export function ModelConfigEditor({
-  editor, isZh, effectiveLocalClis, detectingLocalClis, onRefreshLocalClis, cliScanFailed
+  editor, isZh, activeDefaultId = "", existingConfigs = [], effectiveLocalClis, detectingLocalClis, onRefreshLocalClis, cliScanFailed
 }: ModelConfigEditorProps) {
   const {
     editorDraft, setEditorDraft, editorAlert, setEditorAlert, editorBusy,
@@ -217,6 +219,8 @@ export function ModelConfigEditor({
               busy={Boolean(editorBusy)}
               cliScanFailed={cliScanFailed}
               lastTest={editor.lastTest}
+              activeDefaultId={activeDefaultId}
+              existingConfigs={existingConfigs}
               editorDraft={editorDraft}
               setEditorDraft={update => { setEditorAlert(null); setEditorDraft(update); }}
               isZh={isZh}

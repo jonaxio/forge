@@ -1,4 +1,11 @@
-import { getLocalCliPreset } from "@forge/core";
+import {
+  getLocalCliPreset,
+  splitShellArgs,
+  stripReasoningEffortArgs,
+  supportsReasoningEffort,
+  type LocalCliPresetId,
+  type ReasoningEffort
+} from "@forge/core";
 import { modelProviderDefaults, type ExecutionSettings, type ModelConfig, type ModelProviderKind } from "@forge/db";
 import { type ExecutorAssignment } from "../orchestration/task-workflow-runner.js";
 import { createAnthropic } from "@ai-sdk/anthropic";
@@ -47,6 +54,97 @@ export function applyModelConfigOverride(
   };
 }
 
+export function findModelConfigForExecutor(
+  settings: ExecutionSettings,
+  executor?: Pick<ExecutorAssignment, "executorType" | "localCliPreset" | "modelConfigId">
+): ModelConfig | undefined {
+  if (!executor) {
+    return undefined;
+  }
+  if (executor.modelConfigId) {
+    return settings.modelConfigs.find((item) => item.id === executor.modelConfigId);
+  }
+  if (executor.executorType === "local-cli" && executor.localCliPreset) {
+    return settings.modelConfigs.find(
+      (item) => item.kind === "local-cli" && item.localCliPreset === executor.localCliPreset
+    );
+  }
+  return undefined;
+}
+
+export function resolveEffectiveEffort(
+  settings: ExecutionSettings,
+  executor?: Pick<ExecutorAssignment, "effort" | "executorType" | "localCliPreset" | "modelConfigId">
+): ReasoningEffort | undefined {
+  const matched = findModelConfigForExecutor(settings, executor);
+  const candidate = executor?.effort ?? matched?.effort;
+  if (!candidate) {
+    return undefined;
+  }
+  const executorType = executor?.executorType ?? matched?.kind ?? settings.defaultExecutorType;
+  const localCliPreset =
+    executor?.localCliPreset ?? matched?.localCliPreset ?? settings.defaultLocalCliPreset;
+  const modelProvider = matched?.modelProvider ?? settings.modelProvider;
+  return supportsReasoningEffort({ executorType, localCliPreset, modelProvider })
+    ? candidate
+    : undefined;
+}
+
+const SAFE_EFFORT_VALUES = new Set(["none", "low", "medium", "high", "xhigh", "max"]);
+const SAFE_REASONING_SUMMARY_VALUES = new Set(["auto", "concise", "detailed", "none"]);
+
+function safeReadOnlyReasoningArgs(extraArgs?: string, hasExplicitEffort?: boolean): string | undefined {
+  if (!extraArgs?.trim()) return undefined;
+  let tokens: string[];
+  try {
+    tokens = splitShellArgs(extraArgs);
+  } catch {
+    return undefined;
+  }
+  const safe: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    if (!hasExplicitEffort && token === "--effort" && tokens[i + 1] && SAFE_EFFORT_VALUES.has(tokens[i + 1]!)) {
+      safe.push("--effort", tokens[i + 1]!);
+      i += 1;
+    } else if (!hasExplicitEffort && token.startsWith("--effort=") && SAFE_EFFORT_VALUES.has(token.slice("--effort=".length))) {
+      safe.push(token);
+    } else if (token === "--reasoning-summary" && tokens[i + 1] && SAFE_REASONING_SUMMARY_VALUES.has(tokens[i + 1]!)) {
+      safe.push("--reasoning-summary", tokens[i + 1]!);
+      i += 1;
+    } else if (token.startsWith("--reasoning-summary=") && SAFE_REASONING_SUMMARY_VALUES.has(token.slice("--reasoning-summary=".length))) {
+      safe.push(token);
+    } else if ((token === "-c" || token === "--config") && tokens[i + 1]) {
+      const pair = tokens[i + 1]!;
+      const effortMatch = /^model_reasoning_effort=["']?([a-z]+)["']?$/.exec(pair);
+      const summaryMatch = /^model_reasoning_summary=["']?([a-z]+)["']?$/.exec(pair);
+      if (!hasExplicitEffort && effortMatch?.[1] && SAFE_EFFORT_VALUES.has(effortMatch[1])) {
+        safe.push("-c", `model_reasoning_effort=${effortMatch[1]}`);
+      } else if (summaryMatch?.[1] && SAFE_REASONING_SUMMARY_VALUES.has(summaryMatch[1])) {
+        safe.push("-c", `model_reasoning_summary=${summaryMatch[1]}`);
+      }
+      i += 1;
+    }
+  }
+  return safe.length ? safe.join(" ") : undefined;
+}
+
+export function buildEffectiveCliExtraArgs(
+  preset: LocalCliPresetId,
+  args?: string,
+  effort?: ReasoningEffort,
+  readOnlyUserArgs?: string
+): string | undefined {
+  const baseArgs = effort ? stripReasoningEffortArgs(args) || undefined : args;
+  const safeUser = readOnlyUserArgs ? safeReadOnlyReasoningArgs(readOnlyUserArgs, Boolean(effort)) : undefined;
+  const combined = [baseArgs, safeUser].filter(Boolean).join(" ") || undefined;
+  if (!effort) return combined;
+  const prefix = getLocalCliPreset(preset)?.effortArgPrefix;
+  if (!prefix) throw new Error("Unsupported CLI reasoning effort.");
+  const flag = prefix + effort;
+  return [combined, flag].filter(Boolean).join(" ");
+}
+
 export function resolveSettingsForExecutor(
   settings: ExecutionSettings,
   executor?: ExecutorAssignment
@@ -54,11 +152,7 @@ export function resolveSettingsForExecutor(
   if (!executor) {
     return settings;
   }
-  const matched = executor.modelConfigId
-    ? settings.modelConfigs.find(item => item.id === executor.modelConfigId)
-    : executor.executorType === "local-cli" && executor.localCliPreset
-      ? settings.modelConfigs.find(item => item.kind === "local-cli" && item.localCliPreset === executor.localCliPreset)
-      : undefined;
+  const matched = findModelConfigForExecutor(settings, executor);
   if (executor.modelConfigId && !matched) {
     throw new Error("Selected model configuration no longer exists. Select another model.");
   }

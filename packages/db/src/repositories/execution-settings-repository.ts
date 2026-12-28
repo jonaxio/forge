@@ -6,7 +6,14 @@ import { initializeSqliteSchema } from "../migrations/sqlite.js";
 import { nextTimestamp } from "../timestamp.js";
 import { executionSettings } from "../schema/index.js";
 import { modelProviderDefaults } from "../model-providers.js";
-import type { ExecutorType, ModelProviderKind } from "../domain.js";
+import type { ExecutorType, ModelProviderKind, ReasoningEffort } from "../domain.js";
+import {
+  extractEffortFromExtraArgs,
+  extractEffortSuffixFromName,
+  isReasoningEffortValue,
+  localCliPresetNames,
+  supportsModelConfigEffort
+} from "../local-cli-normalization.js";
 import type {
   CreateModelConfigInput,
   ExecutionSettings,
@@ -146,14 +153,45 @@ function buildModelConfigName(input: {
   modelProvider?: ModelProviderKind;
   name?: string;
 }): string {
+  const preset = input.localCliPreset?.trim().toLowerCase() ?? "";
+  const canonicalCliName =
+    input.kind === "local-cli" && preset && preset !== "custom"
+      ? localCliPresetNames[preset]
+      : undefined;
   const trimmed = input.name?.trim();
   if (trimmed) {
+    if (canonicalCliName) {
+      const parsed = extractEffortSuffixFromName(trimmed);
+      if (parsed.effort && parsed.baseName.toLowerCase() === canonicalCliName.toLowerCase()) {
+        return canonicalCliName;
+      }
+    }
     return trimmed;
   }
   if (input.kind === "local-cli") {
-    return input.localCliPreset?.trim() || "Custom CLI";
+    return canonicalCliName || input.localCliPreset?.trim() || "Custom CLI";
   }
   return input.modelName?.trim() || input.modelProvider || "Model API";
+}
+
+function resolveRequestedEffort(input: {
+  kind: ExecutorType;
+  localCliPreset?: string;
+  modelProvider?: ModelProviderKind;
+  explicitEffort?: ReasoningEffort | null;
+  extractedEffort?: ReasoningEffort;
+  existingEffort?: ReasoningEffort;
+}): ReasoningEffort | undefined {
+  if (!supportsModelConfigEffort(input)) {
+    return undefined;
+  }
+  if (input.explicitEffort === null) {
+    return undefined;
+  }
+  if (isReasoningEffortValue(input.explicitEffort)) {
+    return input.explicitEffort;
+  }
+  return input.extractedEffort ?? input.existingEffort;
 }
 
 export function createExecutionSettingsRepository(
@@ -337,31 +375,77 @@ export function createExecutionSettingsRepository(
       const now = nextTimestamp(current.updatedAt);
 
       let modelConfig: ModelConfig;
+      let nextConfigs: ModelConfig[];
+
       if (input.kind === "local-cli") {
         const preset = input.localCliPreset?.trim() || "claude";
-        modelConfig = {
-          createdAt: now,
-          id: `mc_${randomUUID()}`,
+        const fromArgs = extractEffortFromExtraArgs(input.localCliExtraArgs);
+        const fromName = extractEffortSuffixFromName(input.name ?? "");
+        const canonicalName = preset !== "custom" ? localCliPresetNames[preset.toLowerCase()] : undefined;
+        const nameEffort =
+          canonicalName && fromName.baseName.toLowerCase() === canonicalName.toLowerCase()
+            ? fromName.effort
+            : undefined;
+        const existingIndex =
+          preset !== "custom"
+            ? current.modelConfigs.findIndex(
+                (item) =>
+                  item.kind === "local-cli" &&
+                  (item.localCliPreset ?? "").trim().toLowerCase() === preset.toLowerCase()
+              )
+            : -1;
+        const existing = existingIndex >= 0 ? current.modelConfigs[existingIndex] : undefined;
+        const effort = resolveRequestedEffort({
           kind: "local-cli",
-          localCliCommandOverride: input.localCliCommandOverride?.trim() ?? "",
-          localCliExtraArgs: input.localCliExtraArgs?.trim() ?? "",
-          localCliModel: input.localCliModel?.trim() ?? "",
-          localCliPermissionMode: input.localCliPermissionMode ?? "auto-approve",
+          localCliPreset: preset,
+          explicitEffort: input.effort,
+          extractedEffort: fromArgs.effort ?? nameEffort,
+          existingEffort: existing?.effort
+        });
+        modelConfig = {
+          createdAt: existing?.createdAt ?? now,
+          ...(effort ? { effort } : {}),
+          id: existing?.id ?? `mc_${randomUUID()}`,
+          kind: "local-cli",
+          localCliCommandOverride:
+            input.localCliCommandOverride !== undefined
+              ? input.localCliCommandOverride.trim()
+              : existing?.localCliCommandOverride ?? "",
+          localCliExtraArgs:
+            input.localCliExtraArgs !== undefined
+              ? fromArgs.extraArgs
+              : existing?.localCliExtraArgs ?? "",
+          localCliModel:
+            input.localCliModel !== undefined
+              ? input.localCliModel.trim()
+              : existing?.localCliModel ?? "",
+          localCliPermissionMode:
+            input.localCliPermissionMode ?? existing?.localCliPermissionMode ?? "auto-approve",
           localCliPreset: preset,
           name: buildModelConfigName({
             kind: "local-cli",
             localCliPreset: preset,
-            name: input.name
+            name: input.name || existing?.name
           }),
           updatedAt: now
         };
+        nextConfigs =
+          existingIndex >= 0
+            ? current.modelConfigs.map((item, idx) => (idx === existingIndex ? modelConfig : item))
+            : [...current.modelConfigs, modelConfig];
       } else {
         const provider = input.modelProvider ?? "openai-compatible";
         const defaults = modelProviderDefaults[provider];
         const modelName = input.modelName?.trim() || defaults.modelName;
         const modelBaseUrl = input.modelBaseUrl?.trim() || defaults.baseUrl;
+        const effort = resolveRequestedEffort({
+          kind: "model-api",
+          modelProvider: provider,
+          explicitEffort: input.effort
+        });
         modelConfig = {
           createdAt: now,
+          ...(effort ? { effort } : {}),
           id: `mc_${randomUUID()}`,
           kind: "model-api",
           modelApiKey: input.modelApiKey?.trim() ?? "",
@@ -376,13 +460,14 @@ export function createExecutionSettingsRepository(
           }),
           updatedAt: now
         };
+        nextConfigs = [...current.modelConfigs, modelConfig];
       }
 
-      const nextConfigs = [...current.modelConfigs, modelConfig];
       const shouldBeDefault =
         Boolean(input.setAsDefault) ||
+        current.defaultModelConfigId === modelConfig.id ||
         !current.defaultModelConfigId ||
-        !current.modelConfigs.some((item) => item.id === current.defaultModelConfigId);
+        !nextConfigs.some((item) => item.id === current.defaultModelConfigId);
 
       let updated: ExecutionSettings = {
         ...current,
@@ -419,16 +504,37 @@ export function createExecutionSettingsRepository(
           input.localCliPreset === undefined
             ? existing.localCliPreset ?? "claude"
             : input.localCliPreset.trim() || "custom";
+        if (
+          preset !== "custom" &&
+          current.modelConfigs.some(
+            (item) =>
+              item.id !== existing.id &&
+              item.kind === "local-cli" &&
+              (item.localCliPreset ?? "").trim().toLowerCase() === preset.toLowerCase()
+          )
+        ) {
+          const label = localCliPresetNames[preset.toLowerCase()] ?? preset;
+          throw new Error(`Local CLI "${label}" is already configured. Edit the existing tool configuration instead.`);
+        }
+        const rawExtra =
+          input.localCliExtraArgs === undefined
+            ? existing.localCliExtraArgs ?? ""
+            : input.localCliExtraArgs.trim();
+        const fromArgs = extractEffortFromExtraArgs(rawExtra);
+        const effort = resolveRequestedEffort({
+          kind: "local-cli",
+          localCliPreset: preset,
+          explicitEffort: input.effort,
+          extractedEffort: input.localCliExtraArgs !== undefined ? fromArgs.effort : undefined,
+          existingEffort: existing.effort
+        });
         updatedConfig = {
           ...existing,
           localCliCommandOverride:
             input.localCliCommandOverride === undefined
               ? existing.localCliCommandOverride ?? ""
               : input.localCliCommandOverride.trim(),
-          localCliExtraArgs:
-            input.localCliExtraArgs === undefined
-              ? existing.localCliExtraArgs ?? ""
-              : input.localCliExtraArgs.trim(),
+          localCliExtraArgs: fromArgs.extraArgs,
           localCliModel:
             input.localCliModel === undefined
               ? existing.localCliModel ?? ""
@@ -445,6 +551,11 @@ export function createExecutionSettingsRepository(
           }),
           updatedAt: now
         };
+        if (effort) {
+          updatedConfig.effort = effort;
+        } else {
+          delete updatedConfig.effort;
+        }
       } else {
         const currentProvider = existing.modelProvider ?? "openai-compatible";
         const nextProvider = input.modelProvider ?? currentProvider;
@@ -471,6 +582,12 @@ export function createExecutionSettingsRepository(
           : connectionChanged
             ? ""
             : existing.modelApiKey ?? "";
+        const effort = resolveRequestedEffort({
+          kind: "model-api",
+          modelProvider: nextProvider,
+          explicitEffort: input.effort,
+          existingEffort: existing.effort
+        });
 
         updatedConfig = {
           ...existing,
@@ -486,6 +603,11 @@ export function createExecutionSettingsRepository(
           }),
           updatedAt: now
         };
+        if (effort) {
+          updatedConfig.effort = effort;
+        } else {
+          delete updatedConfig.effort;
+        }
       }
 
       const nextConfigs = current.modelConfigs.map((item) =>

@@ -1,7 +1,7 @@
-import { localCliPresets } from "@forge/core";
+import { localCliPresets, supportsReasoningEffort } from "@forge/core";
 import type {
   DetectedLocalCli, ExecutionSettings, ExecutorType, LocalCliPermissionMode,
-  LocalCliPresetId, LocalCliQuotaMap, ModelConfig, ModelProviderKind, Project
+  LocalCliPresetId, LocalCliQuotaMap, ModelConfig, ModelProviderKind, Project, ReasoningEffort
 } from "@forge/sdk";
 import {
   getModelSettingsForProviderChange,
@@ -133,28 +133,34 @@ export type InlineAlert = {
   text: string;
 };
 
-type CliOptions = Pick<EditorDraft, "localCliCommandOverride" | "localCliExtraArgs" | "localCliModel" | "localCliPermissionMode">;
+type CliOptions = Pick<EditorDraft, "effort" | "localCliCommandOverride" | "localCliExtraArgs" | "localCliModel" | "localCliPermissionMode">;
 
 export function switchCli(draft: EditorDraft, cli: DetectedLocalCli): EditorDraft {
   if (draft.localCliPreset === cli.id) return draft;
-  const { localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode } = draft;
+  const { effort, localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode } = draft;
   const cliOptions = {
     ...draft.cliOptions,
-    [draft.localCliPreset]: { localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode }
+    [draft.localCliPreset]: { effort, localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode }
   };
+  const saved = draft.cliOptions?.[cli.id];
+  const canEffort = supportsReasoningEffort({ executorType: "local-cli", localCliPreset: cli.id });
   return {
     ...draft, cliOptions, localCliPreset: cli.id,
     name: draft.nameManuallyEdited ? draft.name : cli.name,
-    ...(draft.cliOptions?.[cli.id] ?? {
-      localCliCommandOverride: "", localCliExtraArgs: "", localCliModel: "",
-      localCliPermissionMode: "default" as const
-    })
+    ...(saved
+      ? { ...saved, effort: canEffort ? saved.effort : "" }
+      : {
+          effort: "" as const,
+          localCliCommandOverride: "", localCliExtraArgs: "", localCliModel: "",
+          localCliPermissionMode: cli.supportsAutoApprove === false ? ("default" as const) : ("auto-approve" as const)
+        })
   };
 }
 
 export type EditorDraft = {
   cliOptions?: Partial<Record<LocalCliPresetId, CliOptions>>;
   editingId: string | null;
+  effort: ReasoningEffort | "";
   kind: ExecutorType;
   name: string;
   nameManuallyEdited: boolean;
@@ -177,22 +183,41 @@ export type EditorDraft = {
 export function createNewEditorDraft(
   kind: ExecutorType,
   localClis: DetectedLocalCli[],
-  isFirstConfig: boolean
+  isFirstConfig: boolean,
+  existingConfigs: ModelConfig[] = []
 ): EditorDraft {
   const presets = localClis.length > 0 ? localClis : FALLBACK_LOCAL_CLI_PRESETS;
-  const firstInstalled = presets.find((cli) => cli.id !== "custom" && cli.installed);
-  const defaultPreset = (firstInstalled?.id ?? "claude") as LocalCliPresetId;
+  const configuredPresets = new Set(
+    existingConfigs
+      .filter((item) => item.kind === "local-cli" && item.localCliPreset && item.localCliPreset !== "custom")
+      .map((item) => item.localCliPreset)
+  );
+  const firstUnaddedInstalled = presets.find(
+    (cli) => cli.id !== "custom" && cli.installed && !configuredPresets.has(cli.id)
+  );
+  const firstUnaddedAny = presets.find(
+    (cli) => cli.id !== "custom" && !configuredPresets.has(cli.id)
+  );
+  const chosenCli =
+    firstUnaddedInstalled ??
+    (existingConfigs.length === 0
+      ? presets.find((cli) => cli.id !== "custom" && cli.installed)
+      : undefined) ??
+    firstUnaddedAny ??
+    presets.find((cli) => cli.id === "custom");
+  const defaultPreset = (chosenCli?.id ?? "claude") as LocalCliPresetId;
   const defaultApi = getModelSettingsForProviderChange("deepseek");
 
   return {
     editingId: null,
+    effort: "",
     hasStoredApiKey: false,
     isReplacingApiKey: false,
     kind,
     localCliCommandOverride: "",
     localCliExtraArgs: "",
     localCliModel: "",
-    localCliPermissionMode: firstInstalled?.supportsAutoApprove === false ? "default" : "auto-approve",
+    localCliPermissionMode: chosenCli?.supportsAutoApprove === false ? "default" : "auto-approve",
     localCliPreset: defaultPreset,
     modelApiKey: "",
     modelBaseUrl: defaultApi.modelBaseUrl,
@@ -216,6 +241,7 @@ export function createEditEditorDraft(
 
   return {
     editingId: config.id,
+    effort: config.effort ?? "",
     hasStoredApiKey: config.apiKeyConfigured,
     isReplacingApiKey: false,
     kind: config.kind,

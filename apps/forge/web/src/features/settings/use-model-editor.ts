@@ -12,6 +12,7 @@ import {
 function cliTestKey(config: EditorDraft | ModelConfig, clis: DetectedLocalCli[]) {
   return JSON.stringify([config.localCliPreset, config.localCliCommandOverride?.trim() ||
     clis.find(cli => cli.id === config.localCliPreset)?.resolvedPath,
+    config.effort || "",
     config.localCliExtraArgs?.trim() || "", config.localCliModel?.trim() || "",
     config.localCliPermissionMode ?? "auto-approve"]);
 }
@@ -20,6 +21,7 @@ type EditorOptions = Pick<ModelConfigSettingsPanelProps,
   "locale" | "initialEditorKind" | "selectedProject" | "onExecutionSettingsUpdated"
 > & {
   effectiveLocalClis: DetectedLocalCli[];
+  existingConfigs: ModelConfig[];
   isFirstConfig: boolean;
   activeDefaultId: string;
   setPageAlert: (alert: InlineAlert | null) => void;
@@ -27,7 +29,7 @@ type EditorOptions = Pick<ModelConfigSettingsPanelProps,
 
 export function useModelEditor({
   locale, initialEditorKind, selectedProject, onExecutionSettingsUpdated,
-  effectiveLocalClis, isFirstConfig, activeDefaultId, setPageAlert
+  effectiveLocalClis, existingConfigs, isFirstConfig, activeDefaultId, setPageAlert
 }: EditorOptions) {
   const isZh = locale === "zh";
   const [editorDraft, setEditorDraft] = useState<EditorDraft | null>(() =>
@@ -35,7 +37,8 @@ export function useModelEditor({
       ? createNewEditorDraft(
           initialEditorKind,
           effectiveLocalClis,
-          isFirstConfig
+          isFirstConfig,
+          existingConfigs
         )
       : null
   );
@@ -52,7 +55,7 @@ export function useModelEditor({
   function openNewEditor(kind: ExecutorType = "local-cli") {
     setEditorAlert(null);
     setEditorDraft(
-      createNewEditorDraft(kind, effectiveLocalClis, isFirstConfig)
+      createNewEditorDraft(kind, effectiveLocalClis, isFirstConfig, existingConfigs)
     );
   }
 
@@ -84,6 +87,7 @@ export function useModelEditor({
       if (editorDraft.kind === "local-cli") {
         const result = await testLocalCli({
           commandOverride: editorDraft.localCliCommandOverride.trim() || undefined,
+          effort: editorDraft.effort || undefined,
           extraArgs: editorDraft.localCliExtraArgs.trim() || undefined,
           model: editorDraft.localCliModel.trim() || undefined,
           permissionMode: editorDraft.localCliPermissionMode,
@@ -140,6 +144,7 @@ export function useModelEditor({
     try {
       if (editorDraft.editingId) {
         const result = await updateModelConfig(editorDraft.editingId, {
+          effort: editorDraft.effort || null,
           name: trimmedName,
           projectId: selectedProject?.id,
           setAsDefault: editorDraft.setAsDefault,
@@ -167,6 +172,7 @@ export function useModelEditor({
         });
       } else {
         const result = await createModelConfig({
+          ...(editorDraft.effort ? { effort: editorDraft.effort } : {}),
           kind: editorDraft.kind,
           name: trimmedName,
           projectId: selectedProject?.id,

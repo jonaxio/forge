@@ -1,4 +1,10 @@
-import { localCliPermissionModes, localCliPresetIds, type LocalCliPresetId } from "@forge/core";
+import {
+  localCliPermissionModes,
+  localCliPresetIds,
+  reasoningEfforts,
+  supportsReasoningEffort,
+  type LocalCliPresetId
+} from "@forge/core";
 import {
   executorTypes,
   modelProviderDefaults,
@@ -9,7 +15,11 @@ import {
 import { type Hono } from "hono";
 import { z } from "zod";
 import { getErrorMessage } from "../shared/errors.js";
-import { applyModelConfigOverride, isModelConfigured } from "../execution/providers.js";
+import {
+  applyModelConfigOverride,
+  buildEffectiveCliExtraArgs,
+  isModelConfigured
+} from "../execution/providers.js";
 import { type Services } from "../server/services.js";
 
 const updateExecutionSettingsSchema = z.object({
@@ -34,6 +44,7 @@ const testModelApiSchema = updateExecutionSettingsSchema.extend({
 });
 
 const createModelConfigSchema = z.object({
+  effort: z.enum(reasoningEfforts).optional(),
   kind: z.enum(executorTypes),
   localCliCommandOverride: z.string().trim().optional(),
   localCliExtraArgs: z.string().trim().optional(),
@@ -50,6 +61,7 @@ const createModelConfigSchema = z.object({
 });
 
 const updateModelConfigSchema = z.object({
+  effort: z.enum(reasoningEfforts).nullable().optional(),
   localCliCommandOverride: z.string().trim().optional(),
   localCliExtraArgs: z.string().trim().optional(),
   localCliModel: z.string().trim().optional(),
@@ -70,6 +82,7 @@ const setDefaultModelConfigSchema = z.object({
 
 const testLocalCliSchema = z.object({
   commandOverride: z.string().trim().optional(),
+  effort: z.enum(reasoningEfforts).optional(),
   extraArgs: z.string().trim().optional(),
   model: z.string().trim().optional(),
   permissionMode: z.enum(localCliPermissionModes).optional(),
@@ -91,6 +104,7 @@ function serializeModelConfig(config: ModelConfig) {
     apiKeyConfigured: Boolean(config.modelApiKey?.trim()),
     configured: isModelConfigReady(config),
     createdAt: config.createdAt,
+    ...(config.effort ? { effort: config.effort } : {}),
     id: config.id,
     kind: config.kind,
     ...(config.kind === "local-cli"
@@ -215,9 +229,19 @@ export function registerSettingsRoutes(api: Hono, { executionSettings, projects,
     }
 
     try {
+      const effectiveEffort = supportsReasoningEffort({
+        executorType: "local-cli",
+        localCliPreset: payload.data.presetId
+      })
+        ? payload.data.effort
+        : undefined;
       const result = await runLocalCliPrompt({
         commandOverride: payload.data.commandOverride,
-        extraArgs: payload.data.extraArgs,
+        extraArgs: buildEffectiveCliExtraArgs(
+          payload.data.presetId,
+          payload.data.extraArgs,
+          effectiveEffort
+        ),
         model: payload.data.model,
         permissionMode: payload.data.permissionMode,
         presetId: payload.data.presetId,
@@ -454,9 +478,19 @@ export function registerSettingsRoutes(api: Hono, { executionSettings, projects,
     try {
       if (target.kind === "local-cli") {
         const presetId = (target.localCliPreset?.trim() || "custom") as LocalCliPresetId;
+        const effectiveEffort = supportsReasoningEffort({
+          executorType: "local-cli",
+          localCliPreset: presetId
+        })
+          ? target.effort
+          : undefined;
         const result = await runLocalCliPrompt({
           commandOverride: target.localCliCommandOverride || undefined,
-          extraArgs: target.localCliExtraArgs || undefined,
+          extraArgs: buildEffectiveCliExtraArgs(
+            presetId,
+            target.localCliExtraArgs || undefined,
+            effectiveEffort
+          ),
           model: target.localCliModel || undefined,
           permissionMode: target.localCliPermissionMode ?? "auto-approve",
           presetId,

@@ -14,6 +14,8 @@ export type ExecutorSelection = {
   executorType?: "model-api" | "local-cli";
   localCliPreset?: string | null;
   modelConfigId?: string | null;
+  effort?: "low" | "medium" | "high";
+  model?: string;
 };
 
 function shortExecutorLabel(executor: ExecutorAssignment) {
@@ -38,9 +40,14 @@ export function createExecutorResolver({ projects }: Services) {
         (item) => item.id === requested.modelConfigId
       );
       if (matchedConfig) {
+        const extra = {
+          ...(requested.effort ? { effort: requested.effort } : {}),
+          ...(requested.model?.trim() ? { model: requested.model.trim() } : {})
+        };
         if (matchedConfig.kind === "local-cli") {
           const presetId = matchedConfig.localCliPreset?.trim() || "custom";
           return {
+            ...extra,
             executorLabel: `Local CLI · ${matchedConfig.name}`,
             executorType: "local-cli" as const,
             localCliPreset: presetId,
@@ -48,6 +55,7 @@ export function createExecutorResolver({ projects }: Services) {
           };
         }
         return {
+          ...extra,
           executorLabel: `Model API · ${matchedConfig.name}`,
           executorType: "model-api" as const,
           modelConfigId: matchedConfig.id

@@ -8,6 +8,7 @@ import type {
   NodeRunStatus,
   PublisherEvent,
   PublisherKind,
+  ReasoningEffort,
   RequirementLoopStatus,
   RequirementStatus,
   TaskCollaborationMode,
@@ -39,6 +40,8 @@ export type AutomationSchedule =
 export type AutomationConfig = {
   executorType?: "local-cli" | "model-api";
   localCliPreset?: string | null;
+  effort?: ReasoningEffort;
+  model?: string;
   authorizedWorkspace?: string;
   name: string;
   goal: string;
@@ -288,6 +291,7 @@ export type ModelConfig = {
   id: string;
   name: string;
   kind: ExecutorType;
+  effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
   localCliExtraArgs?: string;
@@ -304,6 +308,7 @@ export type ModelConfig = {
 export type CreateModelConfigInput = {
   name: string;
   kind: ExecutorType;
+  effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
   localCliExtraArgs?: string;
@@ -319,6 +324,7 @@ export type CreateModelConfigInput = {
 export type UpdateModelConfigInput = {
   id: string;
   name?: string;
+  effort?: ReasoningEffort | null;
   localCliPreset?: string;
   localCliCommandOverride?: string;
   localCliExtraArgs?: string;

@@ -212,4 +212,12 @@ describe("TaskComposer", () => {
     );
     expect(readOnlyHtml).not.toContain('data-testid="workspace-mode-picker"');
   });
+
+  it("renders a direct effort picker on the composer toolbar for effort-capable CLIs", () => {
+    const html = renderToStaticMarkup(
+      <Harness project={makeProject("codex", "quick")} gitStatus={null} />
+    );
+    expect(html).toContain('data-testid="effort-picker"');
+    expect(html).toContain("思考 · 默认");
+  });
 });

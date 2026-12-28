@@ -208,7 +208,7 @@ export function ModelConfigSettingsPanel({
 
   const editor = useModelEditor({
     locale, initialEditorKind, selectedProject, onExecutionSettingsUpdated,
-    effectiveLocalClis, isFirstConfig: modelConfigs.length === 0, activeDefaultId, setPageAlert
+    effectiveLocalClis, existingConfigs: modelConfigs, isFirstConfig: modelConfigs.length === 0, activeDefaultId, setPageAlert
   });
   const { openNewEditor, openEditEditor } = editor;
 
@@ -655,6 +655,8 @@ export function ModelConfigSettingsPanel({
         cliScanFailed={cliScanFailed}
         editor={editor}
         isZh={isZh}
+        activeDefaultId={activeDefaultId}
+        existingConfigs={modelConfigs}
         effectiveLocalClis={effectiveLocalClis}
         detectingLocalClis={detectingLocalClis}
         onRefreshLocalClis={onRefreshLocalClis}

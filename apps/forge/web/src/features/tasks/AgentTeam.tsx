@@ -104,8 +104,26 @@ export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChan
                 <span id={modelHintId} className="agent-summary">{modelHint}</span>
               </div>
               {(preset?.effortArgPrefix || choice?.modelProvider === "openai") &&
-                select("effort", t("推理强度", "Effort"), [["", cli ? t("CLI 默认", "CLI default") : t("API 默认", "API default")],
-                  ["low", t("低", "Low")], ["medium", t("中", "Medium")], ["high", t("高", "High")]])}
+                select(
+                  "effort",
+                  t("推理强度", "Effort"),
+                  [
+                    [
+                      "",
+                      choice?.defaultEffort
+                        ? t(
+                            `默认（${{ low: "低", medium: "中", high: "高" }[choice.defaultEffort]}）`,
+                            `Default (${choice.defaultEffort})`
+                          )
+                        : cli
+                          ? t("CLI 默认", "CLI default")
+                          : t("API 默认", "API default")
+                    ],
+                    ["low", t("低", "Low")],
+                    ["medium", t("中", "Medium")],
+                    ["high", t("高", "High")]
+                  ]
+                )}
               {smart && members.length > 1 &&
                 select("tier", t("能力档位", "Tier"), [["standard", t("标准", "Standard")],
                   ["fast", t("轻量", "Fast")], ["powerful", t("强力", "Powerful")]])}

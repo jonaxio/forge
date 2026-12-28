@@ -50,18 +50,24 @@ export {
 
 export {
   buildLocalCliInvocation,
+  extractReasoningEffortFromArgs,
   getLocalCliPreset,
   isLocalCliPresetId,
+  isReasoningEffort,
   localCliPermissionModes,
   localCliPresetIds,
   localCliPresets,
   nvmCliDirectories,
+  reasoningEfforts,
   splitShellArgs,
+  stripReasoningEffortArgs,
+  supportsReasoningEffort,
   type LocalCliInvocation,
   type LocalCliInvocationInput,
   type LocalCliPermissionMode,
   type LocalCliPreset,
-  type LocalCliPresetId
+  type LocalCliPresetId,
+  type ReasoningEffort
 } from "./agent/local-cli-presets.js";
 
 export {

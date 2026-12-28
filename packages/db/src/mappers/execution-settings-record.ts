@@ -3,6 +3,7 @@ import { type ExecutionSettingsRow } from "../schema/index.js";
 import { modelProviderDefaults } from "../model-providers.js";
 import type { LocalCliPermissionMode, ModelProviderKind } from "../domain.js";
 import type { ExecutionSettings, ModelConfig } from "../contracts.js";
+import { normalizeModelConfigs } from "../local-cli-normalization.js";
 
 function parseModelConfigs(row: ExecutionSettingsRow): {
   defaultModelConfigId: string;
@@ -14,7 +15,7 @@ function parseModelConfigs(row: ExecutionSettingsRow): {
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        const modelConfigs = parsed
+        const rawModelConfigs = parsed
           .filter(
             (item): item is ModelConfig =>
               Boolean(item) &&
@@ -29,12 +30,11 @@ function parseModelConfigs(row: ExecutionSettingsRow): {
             updatedAt: item.updatedAt || row.updatedAt
           }));
         const storedDefault = row.defaultModelConfigId?.trim() ?? "";
-        const defaultModelConfigId = modelConfigs.some(
-          (item) => item.id === storedDefault
-        )
-          ? storedDefault
-          : modelConfigs[0]?.id ?? "";
-        return { defaultModelConfigId, modelConfigs };
+        const normalized = normalizeModelConfigs(rawModelConfigs, storedDefault);
+        return {
+          defaultModelConfigId: normalized.defaultModelConfigId,
+          modelConfigs: normalized.modelConfigs
+        };
       }
     } catch {
       // Fall through to legacy backfill if JSON is malformed.

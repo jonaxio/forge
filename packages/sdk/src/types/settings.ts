@@ -1,6 +1,6 @@
-import type { LocalCliPermissionMode, LocalCliPresetId } from "@forge/core";
+import type { LocalCliPermissionMode, LocalCliPresetId, ReasoningEffort } from "@forge/core";
 
-export type { LocalCliPermissionMode, LocalCliPresetId };
+export type { LocalCliPermissionMode, LocalCliPresetId, ReasoningEffort };
 
 export type ExecutorType = "model-api" | "local-cli";
 
@@ -58,6 +58,7 @@ export type ModelConfig = {
   id: string;
   name: string;
   kind: ExecutorType;
+  effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
   localCliExtraArgs?: string;
@@ -75,6 +76,7 @@ export type ModelConfig = {
 export type CreateModelConfigRequest = {
   name: string;
   kind: ExecutorType;
+  effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
   localCliExtraArgs?: string;
@@ -90,6 +92,7 @@ export type CreateModelConfigRequest = {
 
 export type UpdateModelConfigRequest = {
   name?: string;
+  effort?: ReasoningEffort | null;
   localCliPreset?: string;
   localCliCommandOverride?: string;
   localCliExtraArgs?: string;
@@ -143,6 +146,7 @@ export type UpdateExecutionSettingsRequest = Partial<{
 export type TestLocalCliRequest = {
   presetId: LocalCliPresetId;
   commandOverride?: string;
+  effort?: ReasoningEffort;
   extraArgs?: string;
   model?: string;
   permissionMode?: LocalCliPermissionMode;

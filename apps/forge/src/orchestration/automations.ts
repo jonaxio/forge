@@ -5,7 +5,13 @@ import { z } from "zod";
 import type { Automation, AutomationConfig, AutomationRun } from "@forge/db";
 import type { Services } from "../server/services.js";
 import type { ExecutorResolver } from "./executors.js";
-import { createPlanningLanguageModel, isModelConfigured, resolveSettingsForExecutor } from "../execution/providers.js";
+import {
+  buildEffectiveCliExtraArgs,
+  createPlanningLanguageModel,
+  isModelConfigured,
+  resolveEffectiveEffort,
+  resolveSettingsForExecutor
+} from "../execution/providers.js";
 import type { LocalCliErrorContext } from "../execution/local-cli-runner.js";
 import { readOnlyArgs } from "../execution/workflow-executor.js";
 
@@ -241,6 +247,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
       }
       const executor = await services.getExecutorAssignment(settings, config, project);
       const effective = resolveSettingsForExecutor(settings, executor);
+      const effectiveEffort = resolveEffectiveEffort(settings, executor);
       run.result.executor = executor.executorLabel;
       const history = automations.history(item.id).filter(r => r.status === "succeeded");
       const previous = history.slice(0, 8).map(r => ({
@@ -271,19 +278,23 @@ export function createAutomations(services: Services & ExecutorResolver) {
         if (!project.workspacePath || !preset) {
           throw new Error("Select a workspace and an available Local CLI.");
         }
-        const readArgs = preset.readOnlyArgs
+        const readBaseArgs = preset.readOnlyArgs
           ? preset.id === "claude"
             ? readOnlyArgs(preset.id) + ",WebSearch,WebFetch"
             : preset.id === "codex"
               ? readOnlyArgs(preset.id) + " -c web_search=live"
               : readOnlyArgs(preset.id)
-          : effective.localCliExtraArgs || undefined;
+          : undefined;
+        const readArgs = preset.readOnlyArgs
+          ? buildEffectiveCliExtraArgs(preset.id, readBaseArgs, effectiveEffort, effective.localCliExtraArgs || undefined)
+          : buildEffectiveCliExtraArgs(preset.id, effective.localCliExtraArgs || undefined, effectiveEffort);
         const userExtraArgs = effective.localCliExtraArgs?.trim() || "";
-        const writeArgs = preset.id === "codex"
+        const writeBaseArgs = preset.id === "codex"
           ? [userExtraArgs, userExtraArgs.includes("web_search") ? "" : "-c web_search=live"]
               .filter(Boolean)
               .join(" ")
           : userExtraArgs || undefined;
+        const writeArgs = buildEffectiveCliExtraArgs(preset.id, writeBaseArgs, effectiveEffort);
         const permissionMode = write && preset.supportsAutoApprove
           ? "auto-approve" : "default";
         stage = "local-cli";
@@ -328,6 +339,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
         output = (await generateText({
           model: createPlanningLanguageModel(effective),
           prompt,
+          ...(effectiveEffort ? { providerOptions: { openai: { reasoningEffort: effectiveEffort } } } : {}),
           abortSignal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])
         })).text;
       }

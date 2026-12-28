@@ -1,4 +1,9 @@
 import type Database from "better-sqlite3";
+import type { ModelConfig } from "../contracts.js";
+import {
+  normalizeModelConfigs,
+  type MergedModelConfigRef
+} from "../local-cli-normalization.js";
 import { nextProjectShortId, taskNumberAllocator } from "../short-ids.js";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 
@@ -286,6 +291,7 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
     "default_model_config_id",
     "TEXT NOT NULL DEFAULT ''"
   );
+  migrateNormalizedLocalCliConfigs(sqlite);
   db.run(`
     CREATE TABLE IF NOT EXISTS project_triggers (
       id TEXT PRIMARY KEY NOT NULL,
@@ -356,6 +362,306 @@ export function migrateShortIds(db: BetterSQLite3Database, sqlite: Database.Data
     const allocate = taskNumberAllocator(sqlite);
     const setTask = sqlite.prepare("UPDATE tasks SET task_number = ? WHERE id = ?");
     for (const task of tasks) setTask.run(allocate(task.created_at), task.id);
+  }).immediate();
+}
+
+function remapCollaboratorsList(
+  rawList: unknown,
+  mergedByOldId: Map<string, MergedModelConfigRef>
+): { list: Record<string, unknown>[]; changed: boolean } {
+  if (!Array.isArray(rawList)) {
+    return { list: [], changed: false };
+  }
+  let changed = false;
+  const usedIds = new Set<string>();
+  const nextList = rawList.map((entry) => {
+    if (!entry || typeof entry !== "object") return entry as Record<string, unknown>;
+    const item = { ...(entry as Record<string, unknown>) };
+    const rawConfigId =
+      typeof item.modelConfigId === "string"
+        ? item.modelConfigId
+        : typeof item.id === "string" && item.id.startsWith("model-config:")
+          ? item.id.slice("model-config:".length).split(":")[0] ?? ""
+          : "";
+    const merged = rawConfigId ? mergedByOldId.get(rawConfigId) : undefined;
+    if (merged) {
+      changed = true;
+      item.modelConfigId = merged.targetId;
+      item.label = merged.label;
+      if (!item.effort && merged.effort) {
+        item.effort = merged.effort;
+      }
+      if ((!item.model || (typeof item.model === "string" && !item.model.trim())) && merged.model) {
+        item.model = merged.model;
+      }
+      const baseId = `model-config:${merged.targetId}`;
+      let nextId = baseId;
+      for (let suffix = 2; usedIds.has(nextId); suffix += 1) {
+        nextId = `${baseId}:${suffix}`;
+      }
+      item.id = nextId;
+      usedIds.add(nextId);
+      return item;
+    }
+    if (typeof item.id === "string") {
+      let nextId = item.id;
+      if (usedIds.has(nextId)) {
+        const base = nextId.replace(/:\d+$/, "");
+        for (let suffix = 2; usedIds.has(nextId); suffix += 1) {
+          nextId = `${base}:${suffix}`;
+        }
+        item.id = nextId;
+        changed = true;
+      }
+      usedIds.add(nextId);
+    }
+    return item;
+  });
+  return { list: nextList, changed };
+}
+
+export function migrateNormalizedLocalCliConfigs(sqlite: Database.Database) {
+  sqlite.transaction(() => {
+    const row = sqlite
+      .prepare(
+        "SELECT id, default_model_config_id, model_configs_json, created_at, updated_at FROM execution_settings WHERE id = 'default'"
+      )
+      .get() as
+      | {
+          id: string;
+          default_model_config_id: string;
+          model_configs_json: string;
+          created_at: string;
+          updated_at: string;
+        }
+      | undefined;
+
+    const rawJson = row?.model_configs_json?.trim() ?? "";
+    if (!row || !rawJson) {
+      return;
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(parsed)) {
+      return;
+    }
+
+    const validConfigs = parsed.filter(
+      (item): item is ModelConfig =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof item.id === "string" &&
+        typeof item.name === "string" &&
+        (item.kind === "local-cli" || item.kind === "model-api")
+    );
+    const normalized = normalizeModelConfigs(
+      validConfigs,
+      row.default_model_config_id?.trim() ?? ""
+    );
+
+    if (!normalized.changed && normalized.mergedByOldId.size === 0) {
+      return;
+    }
+
+    const activeDefault = normalized.modelConfigs.find(
+      (item) => item.id === normalized.defaultModelConfigId
+    );
+    if (activeDefault?.kind === "local-cli") {
+      sqlite
+        .prepare(
+          `UPDATE execution_settings
+             SET model_configs_json = ?,
+                 default_model_config_id = ?,
+                 default_local_cli_preset = ?,
+                 local_cli_command_override = ?,
+                 local_cli_extra_args = ?,
+                 local_cli_model = ?
+           WHERE id = 'default'`
+        )
+        .run(
+          JSON.stringify(normalized.modelConfigs),
+          normalized.defaultModelConfigId,
+          activeDefault.localCliPreset ?? "",
+          activeDefault.localCliCommandOverride ?? "",
+          activeDefault.localCliExtraArgs ?? "",
+          activeDefault.localCliModel ?? ""
+        );
+    } else {
+      sqlite
+        .prepare(
+          "UPDATE execution_settings SET model_configs_json = ?, default_model_config_id = ? WHERE id = 'default'"
+        )
+        .run(JSON.stringify(normalized.modelConfigs), normalized.defaultModelConfigId);
+    }
+
+    if (normalized.mergedByOldId.size === 0) {
+      return;
+    }
+
+    const oldNameToCanonical = new Map<string, string>();
+    for (const oldItem of validConfigs) {
+      const merged = normalized.mergedByOldId.get(oldItem.id);
+      if (merged && oldItem.name !== merged.label) {
+        oldNameToCanonical.set(oldItem.name, merged.label);
+      }
+    }
+
+    // 1. Remap tasks.collaborators_json & executor_label
+    const taskRows = sqlite
+      .prepare("SELECT id, executor_label, collaborators_json FROM tasks")
+      .all() as Array<{ id: string; executor_label: string; collaborators_json: string }>;
+    const updateTaskStmt = sqlite.prepare(
+      "UPDATE tasks SET executor_label = ?, collaborators_json = ? WHERE id = ?"
+    );
+    for (const taskRow of taskRows) {
+      let nextExecutorLabel = taskRow.executor_label;
+      for (const [oldName, newName] of oldNameToCanonical.entries()) {
+        if (nextExecutorLabel === `Local CLI · ${oldName}`) {
+          nextExecutorLabel = `Local CLI · ${newName}`;
+        } else if (nextExecutorLabel === oldName) {
+          nextExecutorLabel = newName;
+        }
+      }
+      let nextCollaboratorsJson = taskRow.collaborators_json;
+      let collabChanged = false;
+      if (taskRow.collaborators_json?.trim()) {
+        try {
+          const remapped = remapCollaboratorsList(
+            JSON.parse(taskRow.collaborators_json),
+            normalized.mergedByOldId
+          );
+          if (remapped.changed) {
+            collabChanged = true;
+            nextCollaboratorsJson = JSON.stringify(remapped.list);
+          }
+        } catch {
+          // Ignore malformed collaborators_json.
+        }
+      }
+      if (collabChanged || nextExecutorLabel !== taskRow.executor_label) {
+        updateTaskStmt.run(nextExecutorLabel, nextCollaboratorsJson, taskRow.id);
+      }
+    }
+
+    // 2. Remap projects.task_defaults
+    const projectRows = sqlite
+      .prepare("SELECT id, task_defaults FROM projects WHERE task_defaults IS NOT NULL")
+      .all() as Array<{ id: string; task_defaults: string }>;
+    const updateProjectStmt = sqlite.prepare(
+      "UPDATE projects SET task_defaults = ? WHERE id = ?"
+    );
+    for (const projRow of projectRows) {
+      if (!projRow.task_defaults?.trim()) continue;
+      try {
+        const defaults = JSON.parse(projRow.task_defaults) as Record<string, unknown>;
+        if (!defaults || typeof defaults !== "object") continue;
+        let projChanged = false;
+        if (Array.isArray(defaults.models)) {
+          const remappedModels: string[] = [];
+          for (const rawModelId of defaults.models) {
+            if (typeof rawModelId !== "string") continue;
+            if (rawModelId.startsWith("model-config:")) {
+              const oldId = rawModelId.slice("model-config:".length);
+              const merged = normalized.mergedByOldId.get(oldId);
+              if (merged) {
+                projChanged = true;
+                const targetModelId = `model-config:${merged.targetId}`;
+                if (!remappedModels.includes(targetModelId)) {
+                  remappedModels.push(targetModelId);
+                }
+                continue;
+              }
+            }
+            remappedModels.push(rawModelId);
+          }
+          if (projChanged) {
+            defaults.models = remappedModels;
+          }
+        }
+        if (Array.isArray(defaults.collaborators)) {
+          const remapped = remapCollaboratorsList(
+            defaults.collaborators,
+            normalized.mergedByOldId
+          );
+          if (remapped.changed) {
+            projChanged = true;
+            defaults.collaborators = remapped.list;
+          }
+        }
+        if (projChanged) {
+          updateProjectStmt.run(JSON.stringify(defaults), projRow.id);
+        }
+      } catch {
+        // Ignore malformed project task_defaults.
+      }
+    }
+
+    // 3. Remap automations.config
+    const automationRows = sqlite
+      .prepare("SELECT id, config FROM automations")
+      .all() as Array<{ id: string; config: string }>;
+    const updateAutomationStmt = sqlite.prepare(
+      "UPDATE automations SET config = ? WHERE id = ?"
+    );
+    for (const autoRow of automationRows) {
+      if (!autoRow.config?.trim()) continue;
+      try {
+        const cfg = JSON.parse(autoRow.config) as Record<string, unknown>;
+        if (!cfg || typeof cfg !== "object") continue;
+        const oldId = typeof cfg.modelConfigId === "string" ? cfg.modelConfigId : "";
+        const merged = oldId ? normalized.mergedByOldId.get(oldId) : undefined;
+        if (merged) {
+          cfg.modelConfigId = merged.targetId;
+          if (!cfg.effort && merged.effort) cfg.effort = merged.effort;
+          if (!cfg.model && merged.model) cfg.model = merged.model;
+          updateAutomationStmt.run(JSON.stringify(cfg), autoRow.id);
+        }
+      } catch {
+        // Ignore malformed automation config.
+      }
+    }
+
+    // 4. Remap workflow_runs.executor_assignments
+    const runRows = sqlite
+      .prepare("SELECT id, executor_assignments FROM workflow_runs WHERE executor_assignments != '{}'")
+      .all() as Array<{ id: string; executor_assignments: string }>;
+    const updateRunStmt = sqlite.prepare(
+      "UPDATE workflow_runs SET executor_assignments = ? WHERE id = ?"
+    );
+    for (const runRow of runRows) {
+      if (!runRow.executor_assignments?.trim()) continue;
+      try {
+        const assignments = JSON.parse(runRow.executor_assignments) as Record<string, unknown>;
+        if (!assignments || typeof assignments !== "object") continue;
+        let runChanged = false;
+        for (const [key, rawVal] of Object.entries(assignments)) {
+          if (!rawVal || typeof rawVal !== "object") continue;
+          const val = { ...(rawVal as Record<string, unknown>) };
+          const oldId = typeof val.modelConfigId === "string" ? val.modelConfigId : "";
+          const merged = oldId ? normalized.mergedByOldId.get(oldId) : undefined;
+          if (merged) {
+            runChanged = true;
+            val.modelConfigId = merged.targetId;
+            val.executorLabel = `Local CLI · ${merged.label}`;
+            if (!val.effort && merged.effort) val.effort = merged.effort;
+            if ((!val.model || (typeof val.model === "string" && !val.model.trim())) && merged.model) {
+              val.model = merged.model;
+            }
+            assignments[key] = val;
+          }
+        }
+        if (runChanged) {
+          updateRunStmt.run(JSON.stringify(assignments), runRow.id);
+        }
+      } catch {
+        // Ignore malformed executor_assignments.
+      }
+    }
   }).immediate();
 }
 
