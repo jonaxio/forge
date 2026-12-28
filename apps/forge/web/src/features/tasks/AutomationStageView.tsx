@@ -255,9 +255,9 @@ export function AutomationStageView({
     const all = item?.runs ?? [];
     if (runFilter === "findings") return all.filter((r) => r.result.findings.length > 0);
     if (runFilter === "incomplete") return all.filter(incomplete);
-    if (runFilter === "unread") return all.filter((r) => r.unread);
+    if (runFilter === "unread") return all.filter((r) => r.unread || r.id === selectedRunId);
     return all;
-  }, [item?.runs, runFilter]);
+  }, [item?.runs, runFilter, selectedRunId]);
 
   const activeRun = useMemo(() => {
     const source = filteredRuns.length > 0 ? filteredRuns : (item?.runs ?? []);
@@ -297,8 +297,16 @@ export function AutomationStageView({
 
   const statusText = (status: AutomationRun["status"]) => copy.automationStatus[status];
 
+  function handleSelectRun(run: AutomationRun) {
+    setSelectedRunId(run.id);
+    if (run.unread && item?.id === automationId) {
+      void submit({ op: "read", id: automationId, runId: run.id });
+    }
+  }
+
   async function submit(command: AutomationCommand) {
-    setBusy(true);
+    const blocksActions = command.op !== "read" || !command.runId;
+    if (blocksActions) setBusy(true);
     setError("");
     try {
       const result = await changeAutomation(project.id, command);
@@ -317,7 +325,7 @@ export function AutomationStageView({
       setError(userError(cause, locale));
       return null;
     } finally {
-      setBusy(false);
+      if (blocksActions) setBusy(false);
     }
   }
 
@@ -576,7 +584,7 @@ export function AutomationStageView({
                     { value: "all", label: zh ? "全部" : "All" },
                     ...(hasFindings ? [{ value: "findings" as const, label: zh ? "有发现" : "Findings" }] : []),
                     ...(hasIncomplete ? [{ value: "incomplete" as const, label: zh ? "未完成" : "Incomplete" }] : []),
-                    ...(item.unread > 0 ? [{ value: "unread" as const, label: zh ? `未读 (${item.unread})` : `Unread (${item.unread})` }] : [])
+                    ...(item.unread > 0 || runFilter === "unread" ? [{ value: "unread" as const, label: zh ? `未读 (${item.unread})` : `Unread (${item.unread})` }] : [])
                   ]}
                   size="sm"
                   value={runFilter}
@@ -608,7 +616,7 @@ export function AutomationStageView({
             </div>
           ) : (
             <>
-              {filteredRuns.length > 1 ? (
+              {filteredRuns.length > 0 ? (
                 <div
                   aria-label={zh ? "切换历史执行轮次" : "Select run"}
                   className="automation-run-timeline"
@@ -623,7 +631,7 @@ export function AutomationStageView({
                         aria-selected={selected}
                         className={`automation-run-pill${selected ? " is-selected" : ""}${run.unread ? " is-unread" : ""}`}
                         key={run.id}
-                        onClick={() => setSelectedRunId(run.id)}
+                        onClick={() => handleSelectRun(run)}
                         role="tab"
                         title={
                           zh

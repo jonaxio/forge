@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createSqliteAutomationRepository } from "@forge/db";
 import { setupWorkspace, assertStableHover } from "./helpers.mjs";
 
 test("project automation separates scheduled intake from outbound actions", async t => {
@@ -204,6 +205,57 @@ test("a running automation opens full-stage view from the sidebar and continues 
   await stage.waitFor({ state: "detached" });
   await page.locator(".codex-stage").getByText("All green after checking 42 routes.").waitFor();
   await sidebar.getByText(/Nightly watch/).first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("selecting an automation run marks only that report read and keeps it open", async t => {
+  const automationRepository = createSqliteAutomationRepository();
+  const { open, context, project, errors } = await setupWorkspace(t, [], undefined, undefined, { automationRepository });
+  const id = "patrol";
+  automationRepository.save({
+    id, projectId: project.id, enabled: true, nextAt: "2030-01-01T00:00:00Z",
+    config: { name: "Patrol", goal: "Check reports", intervalMinutes: 360, mode: "report", notify: "always", modelConfigId: null }
+  });
+  for (const number of [1, 2, 3]) {
+    const timestamp = `2026-01-01T0${number}:00:00Z`;
+    automationRepository.start({
+      id: `run-${number}`, automationId: id, startedAt: timestamp, finishedAt: timestamp,
+      status: "succeeded", unread: true, result: { summary: `Report ${number}`, findings: [], mode: "report" }
+    });
+  }
+
+  const page = await open("/tasks", 1400);
+  const sidebar = page.locator(".codex-sidebar");
+  await sidebar.getByText("Patrol", { exact: true }).click();
+  const stage = page.getByTestId("automation-stage-view");
+  const runTab = number => stage.getByRole("tab", { name: new RegExp(`^#${number} `) });
+  const unreadFilter = count => stage.getByRole("button", { name: `Unread (${count})`, exact: true });
+  await unreadFilter(3).waitFor();
+  await runTab(2).click();
+  await unreadFilter(2).waitFor();
+  await sidebar.getByText("2 new", { exact: true }).waitFor();
+  assert.equal(await runTab(2).getAttribute("aria-selected"), "true");
+  assert.equal(await runTab(2).getByText("New", { exact: true }).count(), 0);
+  assert.equal(await runTab(3).getByText("New", { exact: true }).count(), 1);
+
+  await page.setViewportSize({ width: 320, height: 850 });
+  await unreadFilter(2).click();
+  await runTab(1).press("Enter");
+  await unreadFilter(1).waitFor();
+  await stage.getByText("Report 1", { exact: true }).waitFor();
+  assert.equal(await runTab(1).getAttribute("aria-selected"), "true");
+  assert.ok(await runTab(1).evaluate(el => el === document.activeElement));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await runTab(3).click();
+  await unreadFilter(0).waitFor();
+  await stage.getByText("Report 3", { exact: true }).waitFor();
+  assert.equal(await runTab(1).count(), 0);
+  const response = await context.request.get(`/api/projects/${project.id}/automations?history=1`);
+  assert.ok(response.ok());
+  const [item] = await response.json();
+  assert.equal(item.unread, 0);
+  assert.deepEqual(item.runs.map(run => run.unread), [false, false, false]);
   assert.deepEqual(errors, []);
 });
 
