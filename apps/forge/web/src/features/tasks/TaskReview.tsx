@@ -2,7 +2,6 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import {
   excerptVerificationLog,
-  parseTaskImages,
   taskWorkspaceAction,
   type RunDirectTaskRequest,
   type Task,
@@ -51,7 +50,6 @@ type Props = {
   onFork: (task: Task) => void;
   onContinue: (feedback: string, transition?: RunDirectTaskRequest) => void;
   onResume: (task: Task, runId: string, nodeId: string) => Promise<void>;
-  onConsume: () => void;
 };
 
 export function reviewLayout(task: Task, run: WorkflowRunWithNodes | null) {
@@ -175,7 +173,6 @@ export function TaskReview({
   setBusy,
   onContinue,
   onResume,
-  onConsume,
   onFork
 }: Props) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
@@ -500,7 +497,6 @@ export function TaskReview({
     showRouting ||
     runningCommands.length > 0 ||
       task.execution?.parentId ||
-      pending.length > 0 ||
       (!running && ws) ||
       (!running && !checks?.length && verificationBlocks.length > 0) ||
       (!running && checks?.length) ||
@@ -663,39 +659,6 @@ export function TaskReview({
                 {parentNumber ?? task.execution.parentId.slice(0, 12)}
               </a>
             </p>
-          ) : null}
-
-          {pending.length > 0 ? (
-            <div className="forge-receipt__queue">
-              <div className="forge-receipt__queue-head">
-                <strong>
-                  {zh("待追加指令", "Queued instructions")} · {pending.length}
-                </strong>
-                <div className="forge-receipt__queue-actions">
-                  {!running ? (
-                    <ForgeButton
-                      onClick={onConsume}
-                      size="xs"
-                      variant="ember"
-                    >
-                      {zh("继续执行", "Resume queue")}
-                    </ForgeButton>
-                  ) : null}
-                  <ForgeButton
-                    disabled={busy}
-                    onClick={() => void act("clear")}
-                    size="xs"
-                    variant="secondary"
-                  >
-                    {zh("清空指令", "Clear queue")}
-                  </ForgeButton>
-                </div>
-              </div>
-              <pre>{pending.map(message => {
-                const { text, ids } = parseTaskImages(message);
-                return ids.length ? text + " · " + zh("附图", "Images") + " × " + ids.length : text;
-              }).join("\n")}</pre>
-            </div>
           ) : null}
 
           {!running ? (

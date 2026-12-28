@@ -947,15 +947,31 @@ select.automation-clock-select,
   color: var(--forge-ink-muted);
 }
 
-.automation-stage-markdown {
-  font-size: 14px;
-  line-height: 1.68;
+.automation-report-prose {
+  min-width: 0;
+  font-size: 0.9375rem;
+  font-weight: 400;
   color: var(--forge-ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.automation-report-prose .md-body {
+  gap: 0.7em;
+}
+
+.automation-report-prose :is(.md-paragraph, .md-list, .codex-chat-text) {
+  font-size: inherit;
+  line-height: 1.8;
+}
+
+.automation-report-prose .md-heading {
+  margin: 0.65em 0 0;
+  font-weight: 600;
+  letter-spacing: normal;
 }
 
 .automation-finding-body {
   font-size: 13px;
-  line-height: 1.6;
   color: var(--forge-ink-secondary);
 }
 

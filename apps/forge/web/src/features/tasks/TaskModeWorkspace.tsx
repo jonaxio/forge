@@ -9,7 +9,7 @@ import { getMessages } from "../../i18n";
 import {
   AcceptanceReviewRequired, goalStrategy, taskWorkspaceAction, type AcceptanceReview,
   acceptTask, cancelTaskWorkflowRun, deleteDirectTask, getProjectGitStatus,
-  listTaskWorkflowRuns, retryTaskWorkflowNodeRun, runDirectTask, submitTaskFeedback, updateDirectTask, type RunDirectTaskRequest,
+  listTaskWorkflowRuns, removeQueuedTaskFeedback, retryTaskWorkflowNodeRun, runDirectTask, submitTaskFeedback, updateDirectTask, type RunDirectTaskRequest,
   type AutomationEntry, type DetectedLocalCli, type ExecutionSettings, type LocalCliQuotaMap, type Project, type ProjectGitStatus,
   type Task, type TaskStrategy, type WorkflowRunWithNodes
 } from "@forge/sdk";
@@ -551,6 +551,24 @@ export function TaskModeWorkspace({
     }
   }
 
+  async function removeFollowUps(task: Task, index?: number) {
+    setTaskBusy(task.id, true);
+    setNotice(null);
+    try {
+      const updated = index === undefined
+        ? (await taskWorkspaceAction(task.id, "clear")).task
+        : await removeQueuedTaskFeedback(task.id, index, task.updatedAt);
+      onTaskUpdated(updated);
+      return true;
+    } catch (error) {
+      setNotice({ tone: "danger", text: error instanceof Error && error.message === "Queued instructions changed. Try again."
+        ? labels.queueChanged : userError(error, locale) });
+      return false;
+    } finally {
+      setTaskBusy(task.id, false);
+    }
+  }
+
   async function resumeTask(task: Task, runId: string, nodeId: string) {
     setTaskBusy(task.id, true);
     setNotice(null);
@@ -1020,6 +1038,9 @@ export function TaskModeWorkspace({
                   })()}
                   isBusy={busyTaskIds.has(selectedTask.id)}
                   onRetry={handleRunTask}
+                  onWithdraw={index => removeFollowUps(selectedTask, index)}
+                  onClearQueue={() => removeFollowUps(selectedTask)}
+                  onResumeQueue={() => void handleRunTask(selectedTask, undefined, true)}
                   onFillDecision={(reply) => setFollowUpFeedback(reply)}
                   onSubmitDecision={(reply) => void handleRunTask(selectedTask, reply, false, true)}
                 >
@@ -1030,8 +1051,7 @@ export function TaskModeWorkspace({
                     onFork={fork => { onTaskCreated(fork); handleSelectTaskThread(fork.id); }}
                     busy={busyTaskIds.has(selectedTask.id)}
                     setBusy={busy => setTaskBusy(selectedTask.id, busy)}
-                    onUpdate={updated => { onTaskUpdated(updated); refreshGitStatus(project.id); }} onContinue={(feedback, transition) => void handleRunTask(selectedTask, feedback, false, false, transition)}
-                    onConsume={() => void handleRunTask(selectedTask, undefined, true)} />
+                    onUpdate={updated => { onTaskUpdated(updated); refreshGitStatus(project.id); }} onContinue={(feedback, transition) => void handleRunTask(selectedTask, feedback, false, false, transition)} />
                   {latestRun?.workflowRun.status === "succeeded" && <TaskWorklist
                     key={latestRun.workflowRun.id + JSON.stringify(selectedTask.execution?.decisions)}
                     task={selectedTask} runId={latestRun.workflowRun.id} isZh={isZh} models={modelChoices}

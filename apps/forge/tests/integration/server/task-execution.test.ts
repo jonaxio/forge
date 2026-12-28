@@ -461,6 +461,40 @@ describe("Direct task execution", () => {
     expect((await task.run({ consumePending: true })).status).toBe(409);
   });
 
+  it("withdraws one queued instruction and rejects a stale withdrawal", async ({ onTestFinished }) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "forge-test-workspace-")));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const gate = Promise.withResolvers<void>();
+    onTestFinished(() => gate.resolve());
+    const calls: string[] = [];
+    const app = createApp({ taskWorkflowNodeExecutor: async ({ node }) => {
+      calls.push(node.instruction?.text ?? "");
+      if (calls.length === 1) await gate.promise;
+      return "Done";
+    } });
+    const task = await setup(app, {}, root);
+    expect((await task.run()).status).toBe(201);
+    await task.run({ feedback: "Keep this" });
+    const earlier = await (await task.run({ feedback: "Withdraw this" })).json();
+    const latest = await (await task.run({ feedback: "Keep this too" })).json();
+    const remove = (updatedAt: string) => app.request(task.path + "/feedback/remove", {
+      method: "POST", body: JSON.stringify({ index: 1, updatedAt })
+    });
+    expect((await remove(earlier.task.updatedAt)).status).toBe(409);
+    const response = await remove(latest.task.updatedAt);
+    expect(response.status).toBe(200);
+    expect((await response.json()).task.execution.pending).toEqual(["Keep this", "Keep this too"]);
+    expect((await remove(latest.task.updatedAt)).status).toBe(409);
+    gate.resolve();
+    await vi.waitFor(async () => {
+      const runs = await task.runs();
+      expect(runs).toHaveLength(2);
+      expect(runs[1].workflowRun.status).toBe("succeeded");
+    });
+    expect(calls[1]).toContain("Keep this\n\nKeep this too");
+    expect(calls[1]).not.toContain("Withdraw this");
+  });
+
   it("retries after failed checks and independent review with feedback", async ({ onTestFinished }) => {
     const directory = await mkdtemp(join(tmpdir(), "forge-pair-review-"));
     onTestFinished(() => rm(directory, { recursive: true, force: true }));

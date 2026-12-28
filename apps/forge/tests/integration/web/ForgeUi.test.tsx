@@ -269,7 +269,6 @@ describe("@forge/ui signature components & Task Mode integration", () => {
         onResume={vi.fn()}
         busy={false}
         setBusy={vi.fn()}
-        onConsume={vi.fn()}
         onContinue={vi.fn()}
         onFork={vi.fn()}
         onUpdate={vi.fn()}

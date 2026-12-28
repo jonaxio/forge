@@ -226,7 +226,7 @@ test("a running automation opens full-stage view from the sidebar and continues 
   const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined, async () => {
     await runBlocked;
     return {
-      stdout: JSON.stringify({ summary: "All green after checking 42 routes.", findings: [] }),
+      stdout: JSON.stringify({ status: "partial", summary: "Checked 42 routes. Production verification is pending.", findings: [] }),
       trace: [{ id: "step-1", kind: "command", title: "curl /health", status: "succeeded", detail: "200 OK" }],
       sessionId: "sess-e2e-1"
     };
@@ -259,7 +259,7 @@ test("a running automation opens full-stage view from the sidebar and continues 
   await stage.getByRole("button", { name: "Stop run" }).first().waitFor();
 
   releaseRun();
-  await stage.getByText("All green after checking 42 routes.").waitFor();
+  await stage.getByText("Checked 42 routes. Production verification is pending.").waitFor();
   await stage.getByText(/View execution steps/).waitFor();
   await stage.getByRole("button", { name: "Copy report", exact: true }).waitFor();
   // Stays accessible in the sidebar under Scheduled instead of disappearing after finish
@@ -268,7 +268,21 @@ test("a running automation opens full-stage view from the sidebar and continues 
   // Clicking Continue conversation opens a full direct task thread with the seeded report
   await stage.getByRole("button", { name: "Continue conversation", exact: true }).click();
   await stage.waitFor({ state: "detached" });
-  await page.locator(".codex-stage").getByText("All green after checking 42 routes.").waitFor();
+  const report = page.locator(".codex-automation-report");
+  await report.getByRole("heading", { name: "Nightly watch" }).waitFor();
+  await report.getByText("Checked 42 routes. Production verification is pending.").waitFor();
+  assert.equal(await page.getByText("Checked 42 routes. Production verification is pending.", { exact: true }).count(), 1);
+  assert.equal(await report.getByText(/Automation status:|Scheduled run at/).count(), 0);
+  await report.getByText("View automation goal", { exact: true }).click();
+  await report.getByText("Check tests", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 850 });
+  const reportWidths = await report.evaluate(el => ({ contents: el.scrollWidth, visible: el.clientWidth }));
+  assert.ok(reportWidths.contents <= reportWidths.visible, JSON.stringify(reportWidths));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.evaluate(() => localStorage.setItem("forge.locale", "zh"));
+  await page.reload();
+  await report.getByText("部分完成", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   await sidebar.getByText(/Nightly watch/).first().waitFor();
   assert.deepEqual(errors, []);
 });

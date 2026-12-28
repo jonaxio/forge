@@ -5,6 +5,51 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setupWorkspace, assertStableHover } from "./helpers.mjs";
 
+test("queued follow-ups can be withdrawn and the resulting CLI session can be copied", async t => {
+  const gate = Promise.withResolvers();
+  const calls = [];
+  const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined, async input => {
+    calls.push(input.prompt);
+    if (calls.length === 1) await gate.promise;
+    return { stdout: "Finished the work.", sessionId: "sess-handoff" };
+  });
+  t.after(() => gate.resolve());
+  const workspacePath = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  assert.ok((await context.request.patch(`/api/projects/${project.id}`, { data: { workspacePath } })).ok());
+  const created = await context.request.post("/api/tasks", { data: {
+    projectId: project.id, title: "CLI handoff", body: "Review project state", strategy: "quick",
+    executorType: "local-cli", localCliPreset: "codex", isolated: false
+  } });
+  assert.ok(created.ok());
+  const { task } = await created.json();
+  assert.ok((await context.request.post(`/api/tasks/${task.id}/run`, { data: {} })).ok());
+  const page = await open("/tasks", 1400);
+  const chat = page.getByLabel("Send message");
+  const queue = page.getByRole("region", { name: "Queued follow-ups" });
+  for (const text of ["Keep this instruction", "Withdraw this instruction"]) {
+    await chat.fill(text);
+    await chat.press("Enter");
+    await queue.getByText(text, { exact: true }).waitFor();
+  }
+  await queue.getByRole("button", { name: "Withdraw queued instruction 2" }).click();
+  await queue.getByText("Withdraw this instruction", { exact: true }).waitFor({ state: "detached" });
+  await queue.getByText("Keep this instruction", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 850 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  gate.resolve();
+  await queue.waitFor({ state: "detached" });
+  await page.getByText("Finished the work.", { exact: true }).last().waitFor();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy CLI resume command", exact: true }).click();
+  const command = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(command, `cd '${workspacePath}' && codex resume --sandbox workspace-write --ask-for-approval on-request -- 'sess-handoff'`);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /Keep this instruction/);
+  assert.doesNotMatch(calls[1], /Withdraw this instruction/);
+  assert.deepEqual(errors, []);
+});
+
 test("project inspection carries selected findings and decisions through implementation and recheck", async t => {
   const calls = [];
   const replies = ["- [P0] Missing guard\n- [P1] Focus lost", "- [DONE F1] Added guard", "- [RESOLVED F1] Guard present"];

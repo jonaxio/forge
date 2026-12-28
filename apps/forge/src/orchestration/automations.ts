@@ -307,6 +307,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
         "Before taking action, verify the goal's prerequisites in your actual environment, including any required connections, browser launch and write permissions. Do not bypass restrictions or invent evidence.",
         "Use status succeeded only if the entire goal was verified. Use partial for incomplete work, blocked for missing permissions, access or tools preventing execution, and failed for other failures. Explain gaps and next steps in summary.",
         'Return JSON: {"status":"succeeded|partial|blocked|failed","summary":"result with evidence","findings":[{"key":"stable identifier","title":"short title","action":"details with evidence and next step"}]}.',
+        "Start the summary with the outcome. Use short paragraphs and put blockers or remaining work in their own paragraph.",
         "Include new, regressed, or materially updated findings. Use [] when there are no notable updates. Reuse stable keys across runs.",
         JSON.stringify({ project: project.name, time: run.startedAt, previous, goal: config.goal,
           codexSandbox: run.result.codexSandbox })

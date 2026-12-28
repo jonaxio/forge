@@ -43,7 +43,24 @@ export function registerDirectTaskRoutes(api: Hono, {
     getProjectDefaults
   }: Services & ExecutorResolver) {
   const startingDirectories = new Set<string>();
-  const startingTasks = new Set<string>();
+  const startingTasks = new Map<string, { done: Promise<void>; release: () => void }>();
+  function claimTask(id: string) {
+    if (startingTasks.has(id) || (coordinator && !coordinator.claim(`direct-task:${id}`))) return false;
+    let release!: () => void;
+    const done = new Promise<void>(resolve => { release = resolve; });
+    startingTasks.set(id, { done, release });
+    return true;
+  }
+
+  function releaseTask(id: string) {
+    startingTasks.get(id)?.release();
+    startingTasks.delete(id);
+    coordinator?.release(`direct-task:${id}`);
+  }
+
+  function consumeQueuedInstructions(id: string) {
+    void api.request(`/tasks/${id}/run`, { method: "POST", body: JSON.stringify({ consumePending: true }) });
+  }
   function releaseDirectory(root: string) {
     startingDirectories.delete(root);
     coordinator?.release("directory:" + root);
@@ -78,6 +95,32 @@ export function registerDirectTaskRoutes(api: Hono, {
     return c.body(readFileSync(file), 200, { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store" });
   });
 
+  api.post("/tasks/:id/feedback/remove", async c => {
+    const input = z.object({ index: z.number().int().nonnegative(), updatedAt: z.iso.datetime() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ error: "Invalid queued instruction" }, 400);
+    const id = c.req.param("id");
+    if (!claimTask(id)) return c.json({ error: "Queued instructions changed. Try again." }, 409);
+    let resume = false;
+    try {
+      const task = await tasks.getTask(id);
+      if (task?.mode !== "direct" || !task.execution) return c.json({ error: "Task not found" }, 404);
+      const { index, updatedAt } = input.data;
+      const { pending } = task.execution;
+      resume = pending.length > 0 && task.status === "pending_acceptance";
+      if (task.updatedAt !== updatedAt || index >= pending.length) {
+        return c.json({ error: "Queued instructions changed. Try again." }, 409);
+      }
+      const remaining = pending.filter((_, position) => position !== index);
+      const updated = await tasks.updateTask({ id, execution: { ...task.execution, pending: remaining } });
+      resume = remaining.length > 0 && (await tasks.getTask(id))?.status === "pending_acceptance";
+      return c.json({ task: updated });
+    } finally {
+      releaseTask(id);
+      if (resume) consumeQueuedInstructions(id);
+    }
+  });
+
   api.post("/tasks/:id/workspace", async (c) => {
     const input = z.object({
       action: z.enum(["diff", "apply", "discard", "verify", "clear", "restore", "fork", "rebase"]),
@@ -87,8 +130,11 @@ export function registerDirectTaskRoutes(api: Hono, {
     }).safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ error: "Invalid task action" }, 400);
     let reserved: string | undefined;
+    const id = c.req.param("id");
+    const clearing = input.data.action === "clear";
+    if (clearing && !claimTask(id)) return c.json({ error: "Queued instructions changed. Try again." }, 409);
     try {
-      const task = await tasks.getTask(c.req.param("id"));
+      const task = await tasks.getTask(id);
       if (!task?.execution) return c.json({ error: "Task not found" }, 404);
       const { action, revision } = input.data;
       diagnostic("workspace.action", { taskId: task.id, action, status: task.status });
@@ -240,7 +286,10 @@ export function registerDirectTaskRoutes(api: Hono, {
       }
       return c.json({ ...patch, task: updated });
     } catch (error) { return c.json({ error: getErrorMessage(error) }, 409); }
-    finally { if (reserved) releaseDirectory(reserved); }
+    finally {
+      if (reserved) releaseDirectory(reserved);
+      if (clearing) releaseTask(id);
+    }
   });
 
   api.post("/tasks/:id/run", async (c) => {
@@ -253,9 +302,14 @@ export function registerDirectTaskRoutes(api: Hono, {
     }
 
     let reservedRoot: string | undefined;
-    let starting: string | undefined;
+    const id = c.req.param("id");
+    if (startingTasks.has(id) && payload.data.feedback && !payload.data.phase && (await tasks.getTask(id))?.status === "running") {
+      while (startingTasks.has(id)) await startingTasks.get(id)?.done;
+    }
+    if (!claimTask(id)) return c.json({ error: "Task already starting." }, 409);
+    let consumeAfterRelease = false;
     try {
-      let task = await tasks.getTask(c.req.param("id"));
+      let task = await tasks.getTask(id);
       if (!task) return c.json({ error: "Task not found" }, 404);
       const originalExecution = task.execution;
       const execution = structuredClone(originalExecution ?? { strategy: "quick" as const, isolated: false, pending: [] });
@@ -263,11 +317,6 @@ export function registerDirectTaskRoutes(api: Hono, {
       if (phase && (task.mode !== "direct" || task.status === "running" ||
           execution.pending.length || payload.data.consumePending || !payload.data.feedback)) {
         return c.json({ error: "Send a separate follow-up after pending instructions finish." }, 409);
-      }
-      if (task.status !== "running") {
-        if (startingTasks.has(task.id)) return c.json({ error: "Task already starting." }, 409);
-        startingTasks.add(task.id);
-        starting = task.id;
       }
       if (phase) {
         const last = (await workflowRuns.listWorkflowRuns(task.id)).at(-1);
@@ -304,9 +353,7 @@ export function registerDirectTaskRoutes(api: Hono, {
           ...execution, pending: [...execution.pending, payload.data.feedback]
         } });
         // The run may have finished between the status read and the queue write.
-        if ((await tasks.getTask(task.id))?.status === "pending_acceptance") {
-          void api.request(`/tasks/${task.id}/run`, { method: "POST", body: JSON.stringify({ consumePending: true }) });
-        }
+        consumeAfterRelease = (await tasks.getTask(task.id))?.status === "pending_acceptance";
         return c.json({ task: queued, queued: true }, 202);
       }
       let consumed = 0;
@@ -417,9 +464,11 @@ export function registerDirectTaskRoutes(api: Hono, {
           execution.directory = root;
           switchedToMainDirectory = root;
         } else {
-          if (!execution.isolated && !readOnly) {
-            await reserveDirectory(root);
-            reservedRoot = root;
+          if (!execution.isolated) {
+            if (!readOnly) {
+              await reserveDirectory(root);
+              reservedRoot = root;
+            }
             execution.directory = root;
           }
           if (execution.workspace) {
@@ -614,13 +663,13 @@ export function registerDirectTaskRoutes(api: Hono, {
       return c.json({ error: getErrorMessage(error) }, 400);
     } finally {
       if (reservedRoot) releaseDirectory(reservedRoot);
-      if (starting) startingTasks.delete(starting);
+      releaseTask(id);
+      if (consumeAfterRelease) consumeQueuedInstructions(id);
     }
   });
 
   return async function retryDirectNode(task: Task, workflowRun: WorkflowRun, nodeRunId: string) {
-    if (startingTasks.has(task.id)) throw new Error("Task already starting.");
-    startingTasks.add(task.id);
+    if (!claimTask(task.id)) throw new Error("Task already starting.");
     let reservedRoot: string | undefined;
     try {
       const execution = task.execution;
@@ -657,7 +706,7 @@ export function registerDirectTaskRoutes(api: Hono, {
         task, workflowRun, nodeRunId, workflow, workflowFile, settings, executorAssignments, deferModelExecution: true
       });
     } finally {
-      startingTasks.delete(task.id);
+      releaseTask(task.id);
       if (reservedRoot) releaseDirectory(reservedRoot);
     }
   };

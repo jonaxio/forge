@@ -155,6 +155,15 @@ export async function submitTaskFeedback(taskId: string, input: { feedback: stri
   return result;
 }
 
+export async function removeQueuedTaskFeedback(taskId: string, index: number, updatedAt: string, baseUrl = "") {
+  const response = await fetch(apiUrl(baseUrl, `/tasks/${taskId}/feedback/remove`), {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ index, updatedAt })
+  });
+  const result = await response.json() as { task: Task; error?: string };
+  if (!response.ok) throw new Error(result.error ?? "Could not remove queued instruction");
+  return result.task;
+}
+
 export type AcceptanceReview = {
   action: "manual" | "verify" | "rerun";
   revision: string;

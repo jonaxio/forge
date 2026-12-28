@@ -88,7 +88,6 @@ describe("TaskReview readability", () => {
       <TaskReview
         busy={false}
         isZh
-        onConsume={vi.fn()}
         onContinue={vi.fn()}
         onFork={vi.fn()}
         onResume={vi.fn()}
@@ -176,7 +175,6 @@ describe("TaskReview readability", () => {
       <TaskReview
         busy={false}
         isZh
-        onConsume={vi.fn()}
         onContinue={vi.fn()}
         onFork={vi.fn()}
         onResume={vi.fn()}

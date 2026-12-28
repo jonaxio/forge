@@ -788,12 +788,9 @@ export function AutomationStageView({
                     </div>
                   </div>
 
-                  <AutomationTraceBlock
-                    liveOutput={activeRun.result.liveOutput}
-                    locale={locale}
-                    running={activeRun.status === "running"}
-                    trace={activeRun.result.trace}
-                  />
+                  {activeRun.status === "running" ? (
+                    <AutomationTraceBlock liveOutput={activeRun.result.liveOutput} locale={locale} running trace={activeRun.result.trace} />
+                  ) : null}
 
                   {activeRun.result.summary ? (
                     <section className="automation-run-section">
@@ -802,7 +799,7 @@ export function AutomationStageView({
                           {zh ? "执行摘要" : "Summary"}
                         </span>
                       </div>
-                      <div className="automation-stage-markdown">
+                      <div className="automation-report-prose">
                         <MarkdownMessage
                           content={
                             activeRun.status === "failed" || activeRun.status === "blocked"
@@ -888,7 +885,7 @@ export function AutomationStageView({
                                   </StatusBadge>
                                 ) : null}
                               </div>
-                              <div className="automation-finding-body">
+                              <div className="automation-finding-body automation-report-prose">
                                 <MarkdownMessage content={finding.action} locale={locale} />
                               </div>
                               <div className="automation-finding-actions">
@@ -967,6 +964,9 @@ export function AutomationStageView({
                         })}
                       </div>
                     </section>
+                  ) : null}
+                  {activeRun.status !== "running" ? (
+                    <AutomationTraceBlock locale={locale} running={false} trace={activeRun.result.trace} />
                   ) : null}
                 </article>
               ) : null}

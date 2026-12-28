@@ -29,6 +29,9 @@ import { readLocal, saveLocal } from "./task-drafts";
 import { reviewLayout } from "./TaskReview";
 import { parseDecisionPrompt } from "./decision-cards";
 import { TaskDecisionCard } from "./TaskDecisionCard";
+import { nativeResumeCommand } from "./native-session";
+import { readAutomationTaskReport } from "./automation-task-report";
+import { AutomationTraceBlock } from "./AutomationStageView";
 
 export type OptimisticConversationTurn = {
   id: string;
@@ -60,7 +63,8 @@ export function buildUserMessagePreview(text: string): string {
 }
 
 export function TaskConversation({
-  scope, locale, selectedTask, selectedRuns, optimisticTurn = null, isBusy, onRetry, onSubmitDecision, onFillDecision, children
+  scope, locale, selectedTask, selectedRuns, optimisticTurn = null, isBusy, onRetry, onSubmitDecision,
+  onFillDecision, onWithdraw, onClearQueue, onResumeQueue, children
 }: {
   scope: string;
   locale: "zh" | "en";
@@ -71,6 +75,9 @@ export function TaskConversation({
   onRetry: (task: Task, feedback?: string) => void;
   onSubmitDecision?: (reply: string) => void;
   onFillDecision?: (reply: string) => void;
+  onWithdraw?: (index: number) => Promise<boolean>;
+  onClearQueue?: () => Promise<boolean>;
+  onResumeQueue?: () => void;
   children: ReactNode;
 }) {
   const isZh = locale === "zh";
@@ -79,9 +86,12 @@ export function TaskConversation({
   const [viewByRun, setViewByRun] = useState<Record<string, string>>({});
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [resumeCopyError, setResumeCopyError] = useState<string | null>(null);
   const [expandedMessageIds, setExpandedMessageIds] = useState<Record<string, boolean>>({});
+  const queueRef = useRef<HTMLElement>(null);
   const [runningNowMs, setRunningNowMs] = useState<number>(() => Date.now());
   const latestRun = selectedRuns.at(-1) ?? null;
+  const pending = selectedTask.execution?.pending ?? [];
   const inlineReview = reviewLayout(selectedTask, latestRun) === "inline";
   const hasRunningNode = Boolean(
     selectedTask?.status === "running" ||
@@ -94,7 +104,7 @@ export function TaskConversation({
             `${n.status}:${n.output?.length ?? 0}:${n.trace?.length ?? 0}:${n.errorMessage?.length ?? 0}`
         )
         .join("|")}`
-    : ""}:${optimisticTurn?.id ?? ""}`;
+    : ""}:${optimisticTurn?.id ?? ""}:${pending.length}`;
   useEffect(() => {
     if (!hasRunningNode || typeof window === "undefined") {
       return undefined;
@@ -243,8 +253,9 @@ export function TaskConversation({
       setTimeout(() => {
         setCopiedMessageId((current) => (current === messageId ? null : current));
       }, 1800);
+      return true;
     } catch {
-      // ignore clipboard restrictions
+      return false;
     }
   }
 
@@ -274,12 +285,15 @@ export function TaskConversation({
     );
     const isCopied = copiedMessageId === nodeRun.id;
     const trace = nodeRun.trace ?? [];
+    const report = !workflowRun.hasDirectPlan && nodeRun.output ? readAutomationTaskReport(nodeRun.output) : null;
+    const resumeCommand = isLatestTurn && !report ? nativeResumeCommand(task, workflowRun, nodeRun) : null;
+    const resumeCopyId = `${nodeRun.id}-resume`;
     const decisionPrompt =
       isLatestTurn &&
       nodeRun.status === "succeeded" &&
       task.status !== "running" &&
       Boolean(onSubmitDecision) &&
-      nodeRun.output
+      !report && nodeRun.output
         ? parseDecisionPrompt(nodeRun.output)
         : null;
 
@@ -301,13 +315,13 @@ export function TaskConversation({
                 tone={getStatusTone(nodeRun.status)}
               />
               <strong>{modelLabel}</strong>
-              {nodeRun.sessionId ? (
+              {nodeRun.sessionId && !resumeCommand ? (
                 <ForgeHint
                   className="codex-session-pill"
                   hint={
                     isZh
-                      ? `原生会话已连接 (${nodeRun.sessionId})，追问自动续聊`
-                      : `Native session active (${nodeRun.sessionId})`
+                      ? `原生会话 ${nodeRun.sessionId}`
+                      : `Native session ${nodeRun.sessionId}`
                   }
                 >
                   {isZh ? "原生会话" : "Session"}
@@ -349,7 +363,7 @@ export function TaskConversation({
                       : "Copy"}
                 </ForgeButton>
               ) : null}
-              {nodeRun.status !== "succeeded" ? (
+              {nodeRun.status !== "succeeded" && !report ? (
                 <StatusBadge tone={getStatusTone(nodeRun.status)}>
                   {didNotRun(nodeRun, workflowRun) ? views.notRun : getStatusText(nodeRun.status, isZh)}
                 </StatusBadge>
@@ -360,7 +374,20 @@ export function TaskConversation({
             </div>
           </div>
 
-          {nodeRun.errorMessage ? (
+          {resumeCommand ? (
+            <div className="codex-resume-action">
+              <ForgeButton size="xs" variant="ghost" type="button" disabled={isBusy}
+                data-forge-hint={views.resumeCommandHint}
+                onClick={async () => setResumeCopyError(await handleCopyMessage(resumeCopyId, resumeCommand) ? null : resumeCopyId)}>
+                {copiedMessageId === resumeCopyId ? (isZh ? "已复制" : "Copied") : views.copyResumeCommand}
+              </ForgeButton>
+              {resumeCopyError === resumeCopyId ? (
+                <div role="status">{views.copyResumeFailed}<code>{resumeCommand}</code></div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {nodeRun.errorMessage && !report ? (
             <DiagnosticCallout
               action={
                 isLatestTurn &&
@@ -390,14 +417,41 @@ export function TaskConversation({
             />
           ) : null}
 
-          <ExecutionTraceSection
+          {!report ? <ExecutionTraceSection
             isRunning={isRunning}
             isZh={isZh}
             nodeStatus={nodeRun.status}
             trace={trace}
-          />
+          /> : null}
 
-          {nodeRun.output ? (
+          {report ? (
+            <article className="codex-automation-report">
+              <header className="codex-automation-report-head">
+                <h3>{report.title}</h3>
+                <div className="codex-automation-report-meta">
+                  <StatusBadge tone={report.status === "partial" || report.status === "blocked" ? "warning" : getStatusTone(report.status)}>
+                    {views.automationStatus[report.status]}
+                  </StatusBadge>
+                  <time dateTime={report.startedAt}>
+                    {new Intl.DateTimeFormat(isZh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(report.startedAt))}
+                  </time>
+                </div>
+              </header>
+              <div className="automation-report-prose"><MarkdownMessage content={report.body} locale={locale} /></div>
+              {report.goal ? (
+                <ForgeDetails className="codex-automation-report-goal">
+                  <ForgeSummary>{views.automationGoal}</ForgeSummary>
+                  <MarkdownMessage content={report.goal} locale={locale} />
+                </ForgeDetails>
+              ) : null}
+              <AutomationTraceBlock running={false} locale={locale} trace={trace} />
+              {nodeRun.errorMessage && isLatestTurn && task.status !== "running" && !isBusy ? (
+                <div><ForgeButton size="xs" variant="secondary" onClick={() => onRetry(task, nodeRun.reviewFeedback?.trim() || undefined)}>
+                  {isZh ? "重试" : "Retry"}
+                </ForgeButton></div>
+              ) : null}
+            </article>
+          ) : nodeRun.output ? (
             <div className="codex-chat-body">
               <MarkdownMessage
                 content={nodeRun.output}
@@ -454,7 +508,8 @@ export function TaskConversation({
     text: string,
     timestamp: string | null | undefined,
     verifyCommands?: string[],
-    key?: string
+    key?: string,
+    queuedIndex?: number
   ) {
     const message = parseTaskImages(text);
     const timeLabel = formatChatTime(timestamp);
@@ -471,7 +526,22 @@ export function TaskConversation({
             <div className="codex-chat-sender">
               <strong>{isZh ? "我" : "You"}</strong>
             </div>
-            {timeLabel ? (
+            {queuedIndex !== undefined ? (
+              <div className="codex-chat-meta-right">
+                <StatusBadge showBeacon={false} tone="neutral">
+                  {selectedTask.status === "running" ? views.queuedAfterRun : views.queuedUntilResumed}
+                </StatusBadge>
+                {onWithdraw ? <ForgeButton size="xs" variant="ghost" type="button" disabled={isBusy}
+                  aria-label={views.withdrawFollowUp(queuedIndex + 1)}
+                  onClick={async () => {
+                    if (await onWithdraw(queuedIndex)) {
+                      requestAnimationFrame(() => (queueRef.current ?? messagesEndRef.current)?.focus({ preventScroll: true }));
+                    }
+                  }}>
+                  {views.withdraw}
+                </ForgeButton> : null}
+              </div>
+            ) : timeLabel ? (
               <span className="codex-chat-time">{timeLabel}</span>
             ) : null}
           </div>
@@ -861,6 +931,28 @@ export function TaskConversation({
             );
           })
         )}
+        {pending.length ? (
+          <section className="codex-queued-follow-ups" aria-label={views.queuedFollowUps} ref={queueRef} tabIndex={-1}>
+            <div className="codex-queued-follow-ups-head">
+              <span>{views.queuedFollowUps} · {pending.length}</span>
+              <div>
+                {onResumeQueue && selectedTask.status !== "running" ? (
+                  <ForgeButton size="xs" variant="secondary" type="button" disabled={isBusy} onClick={onResumeQueue}>
+                    {isZh ? "继续执行" : "Resume queue"}
+                  </ForgeButton>
+                ) : null}
+                {onClearQueue && pending.length > 1 ? (
+                  <ForgeButton size="xs" variant="ghost" type="button" disabled={isBusy} onClick={async () => {
+                    if (await onClearQueue()) requestAnimationFrame(() => messagesEndRef.current?.focus({ preventScroll: true }));
+                  }}>
+                    {isZh ? "清空指令" : "Clear queue"}
+                  </ForgeButton>
+                ) : null}
+              </div>
+            </div>
+            {pending.map((message, index) => renderUserMessageBubble(message, null, undefined, `queued-${index}-${message}`, index))}
+          </section>
+        ) : null}
         {optimisticTurn ? (
           <div className="codex-chat-turn" data-testid="optimistic-chat-turn" key={optimisticTurn.id}>
             {renderUserMessageBubble(
@@ -895,7 +987,7 @@ export function TaskConversation({
           </div>
         ) : null}
         {!inlineReview && children}
-        <div ref={messagesEndRef} />
+        <div ref={messagesEndRef} tabIndex={-1} />
       </div>
     </div>
   );

@@ -62,6 +62,16 @@ export type Messages = {
     completed: string;
   };
   taskViews: {
+    copyResumeCommand: string;
+    resumeCommandHint: string;
+    copyResumeFailed: string;
+    queuedFollowUps: string;
+    queuedAfterRun: string;
+    queuedUntilResumed: string;
+    withdrawFollowUp: (position: number) => string;
+    withdraw: string;
+    queueChanged: string;
+    automationGoal: string;
     runDetails: string;
     changesTitle: string;
     manualHint: string;
