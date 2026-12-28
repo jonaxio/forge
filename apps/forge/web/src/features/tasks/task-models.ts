@@ -8,6 +8,8 @@ export type ModelChoice = {
   sublabel: string;
   executorType: ExecutorType;
   localCliPreset?: string | null;
+  localCliCommandOverride?: string;
+  isDefault?: boolean;
   modelProvider?: ExecutionSettings["modelProvider"];
   modelConfigId?: string | null;
   ready: boolean;
@@ -45,8 +47,13 @@ export function findModelChoice(modelChoices: ModelChoice[], id: string): ModelC
   }
   if (id.startsWith("local-cli:")) {
     const preset = id.slice("local-cli:".length);
-    return modelChoices.find(
-      (choice) => choice.executorType === "local-cli" && choice.localCliPreset === preset
+    return (
+      modelChoices.find(
+        (choice) => choice.executorType === "local-cli" && choice.localCliPreset === preset && choice.isDefault
+      ) ??
+      modelChoices.find(
+        (choice) => choice.executorType === "local-cli" && choice.localCliPreset === preset
+      )
     );
   }
   if (id === "model-api") {
@@ -68,25 +75,29 @@ export function useTaskModels(
       if (config.kind === "local-cli") {
         const preset = config.localCliPreset || "custom";
         const cliInfo = cliById.get(preset as DetectedLocalCli["id"]);
+        const commandOverride = config.localCliCommandOverride?.trim() || undefined;
         choices.push({
           executorType: "local-cli",
           id: `model-config:${config.id}`,
+          isDefault: config.id === executionSettings?.defaultModelConfigId,
           label: config.name,
+          localCliCommandOverride: commandOverride,
           localCliPreset: preset,
           defaultModel: config.localCliModel,
           supportsModel: cliInfo?.supportsModelFlag ?? getLocalCliPreset(preset)?.supportsModelFlag,
           modelConfigId: config.id,
-          ready: Boolean(config.localCliCommandOverride?.trim() || (preset !== "custom" && cliInfo?.installed)),
+          ready: Boolean(commandOverride || (preset !== "custom" && cliInfo?.installed)),
           sublabel:
             config.localCliModel ||
             cliInfo?.version ||
-            config.localCliCommandOverride ||
+            commandOverride ||
             preset
         });
       } else {
         choices.push({
           executorType: "model-api",
           id: `model-config:${config.id}`,
+          isDefault: config.id === executionSettings?.defaultModelConfigId,
           label: config.name,
           modelProvider: config.modelProvider,
           defaultModel: config.modelName,

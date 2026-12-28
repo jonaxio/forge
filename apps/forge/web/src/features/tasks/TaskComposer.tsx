@@ -234,7 +234,11 @@ export function TaskComposer({
   const invalidPair = strategy === "pair" && selectedModels.length !== 2;
   const readOnlyChoices = modelChoices.filter(choice => choice.ready &&
     (choice.executorType === "model-api" || Boolean(getLocalCliPreset(choice.localCliPreset)?.readOnlyArgs)));
-  const readOnlyExamples = Array.from(new Set(readOnlyChoices.map(choice => choice.label)))
+  const readOnlyExamples = Array.from(new Set(readOnlyChoices.map(choice =>
+    choice.executorType === "local-cli" && choice.localCliPreset && choice.localCliPreset !== "custom"
+      ? getLocalCliPreset(choice.localCliPreset)?.name ?? choice.label
+      : choice.label
+  )))
     .slice(0, 2)
     .join(isZh ? "、" : " or ");
   const teamError = readOnly && selectedModels.some(model => model.executorType === "local-cli" &&

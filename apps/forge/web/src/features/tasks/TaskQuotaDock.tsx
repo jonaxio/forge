@@ -1,3 +1,4 @@
+import { getLocalCliPreset, splitShellArgs } from "@forge/core";
 import type { LocalCliPresetId, LocalCliQuota, LocalCliQuotaMap } from "@forge/sdk";
 import { ForgeButton, IconButton } from "@forge/ui";
 import {
@@ -12,20 +13,120 @@ import { ModelLogo } from "../../shared/components/ModelLogo";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import type { ModelChoice } from "./task-models";
 
+type GroupedCliTool = {
+  key: string;
+  label: string;
+  preset?: LocalCliPresetId;
+  brand?: string;
+  choices: ModelChoice[];
+  activeChoice: ModelChoice | null;
+  targetChoice: ModelChoice;
+};
+
+function stripEffortSuffix(label: string): string {
+  return label.replace(/\s*[·•-]\s*(?:low|medium|high|max|xhigh|低|中|高)$/i, "").trim() || label;
+}
+
+function resolveCustomCliKey(choice: ModelChoice): string {
+  const override = choice.localCliCommandOverride?.trim();
+  if (!override) {
+    return `custom:${choice.id}`;
+  }
+  try {
+    const binary = splitShellArgs(override)[0]?.trim();
+    return binary ? `custom:${binary}` : `custom:${choice.id}`;
+  } catch {
+    const binary = override.split(/\s+/)[0]?.trim();
+    return binary ? `custom:${binary}` : `custom:${choice.id}`;
+  }
+}
+
+function matchesChoiceSelection(choice: ModelChoice, selectedId: string, isPreferred: boolean): boolean {
+  if (choice.id === selectedId) {
+    return true;
+  }
+  if (choice.localCliPreset && selectedId === `local-cli:${choice.localCliPreset}`) {
+    return isPreferred;
+  }
+  return false;
+}
+
+export function groupConfiguredCliTools(
+  modelChoices: ModelChoice[],
+  selectedModelIds: string[]
+): GroupedCliTool[] {
+  const configuredClis = modelChoices.filter(
+    (choice) => Boolean(choice.modelConfigId) && choice.executorType === "local-cli" && choice.ready
+  );
+  const buckets = new Map<string, ModelChoice[]>();
+  for (const choice of configuredClis) {
+    const preset = choice.localCliPreset?.trim() || "custom";
+    const key = preset !== "custom" ? `preset:${preset}` : resolveCustomCliKey(choice);
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.push(choice);
+    } else {
+      buckets.set(key, [choice]);
+    }
+  }
+
+  return Array.from(buckets.entries(), ([key, choices]) => {
+    const rawPreset = choices[0]?.localCliPreset?.trim() || "custom";
+    const preset = (rawPreset !== "custom" ? rawPreset : undefined) as LocalCliPresetId | undefined;
+    const presetMeta = preset ? getLocalCliPreset(preset) : null;
+    const canonicalName = presetMeta?.name;
+    const preferredChoice =
+      choices.find((item) => item.isDefault) ??
+      (canonicalName
+        ? choices.find((item) => item.label.trim().toLowerCase() === canonicalName.toLowerCase())
+        : undefined) ??
+      choices[0]!;
+    const label =
+      canonicalName ??
+      (choices.length > 1 ? stripEffortSuffix(preferredChoice.label) : preferredChoice.label);
+
+    const allSelectedInGroup =
+      selectedModelIds.length > 0 &&
+      selectedModelIds.every((selectedId) =>
+        choices.some((item) => matchesChoiceSelection(item, selectedId, item === preferredChoice))
+      );
+    const activeChoice = allSelectedInGroup
+      ? choices.find((item) =>
+          matchesChoiceSelection(item, selectedModelIds[0]!, item === preferredChoice)
+        ) ?? preferredChoice
+      : null;
+
+    return {
+      key,
+      label,
+      preset,
+      brand: preset ?? preferredChoice.localCliPreset ?? preferredChoice.modelProvider,
+      choices,
+      activeChoice,
+      targetChoice: activeChoice ?? preferredChoice
+    };
+  });
+}
+
 function quotaTone(remainingPercent: number): "ok" | "warning" | "danger" {
   if (remainingPercent <= 10) return "danger";
   if (remainingPercent <= 25) return "warning";
   return "ok";
 }
 
-function buildQuotaHint(choice: ModelChoice, quota: LocalCliQuota | undefined, isZh: boolean): string {
+function buildQuotaHint(tool: GroupedCliTool, quota: LocalCliQuota | undefined, isZh: boolean): string {
   const switchTip = isZh ? "点击一键切换为当前执行工具" : "Click to switch to this CLI";
+  const activeProfile =
+    tool.activeChoice && tool.activeChoice.label !== tool.label ? tool.activeChoice.label : null;
   if (!quota || quota.windows.length === 0) {
-    return `${choice.label} · ${switchTip}`;
+    return [tool.label, activeProfile, switchTip].filter(Boolean).join(" · ");
   }
   const parts: string[] = [];
   const plan = formatPlanLabel(quota.planType);
-  parts.push(plan ? `${choice.label} (${plan})` : choice.label);
+  parts.push(plan ? `${tool.label} (${plan})` : tool.label);
+  if (activeProfile) {
+    parts.push(activeProfile);
+  }
   const groups = groupQuotaWindows(quota.windows);
   for (const entry of groups) {
     const groupPrefix = entry.group ? `${formatQuotaGroupLabel(entry.group)} ` : "";
@@ -91,21 +192,17 @@ export function TaskQuotaDock({
   onQuickSelect: (choiceId: string) => void;
   onRefresh?: () => void;
 }) {
-  const configuredClis = modelChoices.filter(
-    (choice) => Boolean(choice.modelConfigId) && choice.executorType === "local-cli" && choice.ready
+  const configuredTools = groupConfiguredCliTools(modelChoices, selectedModelIds);
+  const hasAnyQuota = configuredTools.some(
+    (tool) => Boolean(tool.preset && quotas?.[tool.preset])
   );
-  const hasAnyQuota = configuredClis.some(
-    (choice) => Boolean(choice.localCliPreset && quotas?.[choice.localCliPreset as LocalCliPresetId])
-  );
-  const supportsQuotaRefresh = configuredClis.some(
-    (choice) => choice.localCliPreset === "codex" || choice.localCliPreset === "agy"
+  const supportsQuotaRefresh = configuredTools.some(
+    (tool) => tool.preset === "codex" || tool.preset === "agy"
   );
 
-  if (configuredClis.length < 2 && !hasAnyQuota) {
+  if (configuredTools.length < 2 && !hasAnyQuota) {
     return null;
   }
-
-  const primarySelectedId = selectedModelIds.length === 1 ? selectedModelIds[0] : null;
 
   return (
     <div className="sidebar-cli-dock" data-testid="sidebar-cli-dock" aria-label={isZh ? "本机工具与额度" : "Local CLIs and quotas"}>
@@ -127,28 +224,27 @@ export function TaskQuotaDock({
       </div>
 
       <div className="sidebar-cli-list">
-        {configuredClis.map((choice) => {
-          const preset = choice.localCliPreset as LocalCliPresetId | undefined;
-          const quota = preset ? quotas?.[preset] : undefined;
-          const isSelected = primarySelectedId === choice.id;
+        {configuredTools.map((tool) => {
+          const quota = tool.preset ? quotas?.[tool.preset] : undefined;
+          const isSelected = Boolean(tool.activeChoice);
           const summary = quota && quota.windows.length > 0 ? summarizeWindows(quota, isZh) : [];
           const planLabel = quota ? formatPlanLabel(quota.planType) : "";
           const topMeta = planLabel || summary.find((item) => item.reset)?.reset || null;
 
           return (
             <ForgeButton
-              key={choice.id}
+              key={tool.key}
               variant="custom"
               type="button"
               className={`sidebar-cli-item${isSelected ? " is-selected" : ""}`}
               aria-pressed={isSelected}
-              data-testid={`sidebar-cli-${choice.localCliPreset ?? choice.id}`}
-              data-forge-hint={buildQuotaHint(choice, quota, isZh)}
-              onClick={() => onQuickSelect(choice.id)}
+              data-testid={`sidebar-cli-${tool.preset ?? tool.targetChoice.id}`}
+              data-forge-hint={buildQuotaHint(tool, quota, isZh)}
+              onClick={() => onQuickSelect(tool.targetChoice.id)}
             >
               <span className="sidebar-cli-row-top">
-                <ModelLogo brand={choice.localCliPreset ?? choice.modelProvider} fallback={<WorkspaceIcon name="terminal" />} />
-                <span className="sidebar-cli-name">{choice.label}</span>
+                <ModelLogo brand={tool.brand} fallback={<WorkspaceIcon name="terminal" />} />
+                <span className="sidebar-cli-name">{tool.label}</span>
                 {topMeta ? (
                   <span className="sidebar-cli-meta-tag">{topMeta}</span>
                 ) : isSelected ? (
