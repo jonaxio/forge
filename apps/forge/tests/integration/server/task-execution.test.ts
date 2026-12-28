@@ -944,6 +944,33 @@ describe("Direct task execution", () => {
       expect(git("worktree", "list", "--porcelain")).toContain("/.forge/worktrees/task-");
       expect((await app.request(disposablePath, { method: "DELETE" })).status).toBe(200);
       expect(git("worktree", "list", "--porcelain")).not.toContain("/.forge/worktrees/task-");
+
+      // Status-only direct force completion succeeds immediately on main-directory tasks even after later repo edits.
+      const mainDirCreated = await (await app.request("/api/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          projectId: projectsList[0].id,
+          executorType: "local-cli",
+          localCliPreset: "codex",
+          title: "Main dir task",
+          body: "Implement",
+          isolated: false
+        })
+      })).json();
+      const mainDirPath = "/api/tasks/" + mainDirCreated.task.id;
+      expect((await app.request(mainDirPath + "/run", { method: "POST", body: JSON.stringify({}) })).status).toBe(201);
+      await vi.waitFor(async () => {
+        const runs = (await (await app.request(mainDirPath + "/workflow-runs")).json()).workflowRuns;
+        expect(runs.at(-1)?.workflowRun.status).toBe("succeeded");
+      }, { timeout: 20000 });
+      await writeFile(join(root, "a"), "later-unrelated-commit\n");
+      const statusOnlyAccepted = await app.request(mainDirPath + "/acceptance", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ force: true })
+      });
+      expect(statusOnlyAccepted.status).toBe(200);
+      expect((await statusOnlyAccepted.json()).task.status).toBe("completed");
     } finally {
       for (const line of git("worktree", "list", "--porcelain").split("\n")) {
         if (line.startsWith("worktree ") && line.includes("/.forge/worktrees/task-")) {

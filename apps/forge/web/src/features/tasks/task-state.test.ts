@@ -1,6 +1,6 @@
 import type { Task, WorkflowRunWithNodes } from "@forge/sdk";
 import { describe, expect, it } from "vitest";
-import { taskStateReducer as reduce } from "./task-state";
+import { shouldForceStatusOnlyAcceptance, taskStateReducer as reduce } from "./task-state";
 
 const createdAt = "2026-01-01T00:00:00.000Z";
 const updatedAt = "2026-01-01T00:00:01.000Z";
@@ -77,5 +77,40 @@ describe("task synchronization", () => {
       expect(current.tasks).toEqual([]);
       expect(current.workflowRunsByTaskId).toEqual({});
     }
+  });
+
+  it("forces status-only acceptance for main-directory, applied-worktree, and explicit status-only completions", () => {
+    const mainDirTask: Task = {
+      ...task,
+      status: "pending_acceptance",
+      execution: { strategy: "quick", isolated: false, pending: [], directory: "/tmp/repo", verifiedTree: "abc" }
+    };
+    const appliedWorktreeTask: Task = {
+      ...task,
+      status: "pending_acceptance",
+      execution: {
+        strategy: "quick",
+        isolated: true,
+        pending: [],
+        workspace: { root: "/tmp/repo", path: "/tmp/wt", base: "abc", applied: true }
+      }
+    };
+    const unappliedWorktreeTask: Task = {
+      ...task,
+      status: "pending_acceptance",
+      execution: {
+        strategy: "quick",
+        isolated: true,
+        pending: [],
+        workspace: { root: "/tmp/repo", path: "/tmp/wt", base: "abc", applied: false }
+      }
+    };
+
+    expect(shouldForceStatusOnlyAcceptance(mainDirTask)).toBe(true);
+    expect(shouldForceStatusOnlyAcceptance(appliedWorktreeTask)).toBe(true);
+    expect(shouldForceStatusOnlyAcceptance(unappliedWorktreeTask)).toBe(false);
+    expect(shouldForceStatusOnlyAcceptance(unappliedWorktreeTask, undefined, true)).toBe(true);
+    expect(shouldForceStatusOnlyAcceptance(mainDirTask, "rev-1", false)).toBe(false);
+    expect(shouldForceStatusOnlyAcceptance(task)).toBe(false);
   });
 });

@@ -11,7 +11,7 @@ type TaskThreadHeaderProps = {
   mergePhase?: MergeProgressPhase;
   isZh: boolean;
   openTaskModelDialog: (task: Task) => void;
-  handleAcceptTask: (task: Task) => Promise<unknown>;
+  handleAcceptTask: (task: Task, revision?: string, force?: boolean) => Promise<unknown>;
   onApplyChanges: (task: Task) => Promise<void>;
   handleRunTask: (task: Task) => Promise<void>;
   handleDeleteTask: (task: Task) => Promise<void>;
@@ -183,7 +183,7 @@ export function TaskThreadHeader({
                   disabled={busy}
                   onClick={() => {
                     setIsMoreMenuOpen(false);
-                    void handleAcceptTask(selectedTask);
+                    void handleAcceptTask(selectedTask, undefined, true);
                   }}
                   role="menuitem"
                   type="button"

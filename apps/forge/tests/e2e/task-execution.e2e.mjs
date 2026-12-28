@@ -550,3 +550,88 @@ test("execution trace keeps thinking visible while collapsing command batches un
   assert.ok(await traceBox.evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert.deepEqual(errors, []);
 });
+
+test("marking a main-directory task complete finishes in one click without forcing a re-run, and review dialogs prioritize completion", async t => {
+  const { context, project, open, errors } = await setupWorkspace(t);
+  const firstRes = await context.request.post("/api/tasks", {
+    data: { projectId: project.id, title: "Main dir task", body: "Inspect", executorType: "model-api" }
+  });
+  const { task: mainDirTask } = await firstRes.json();
+  mainDirTask.status = "pending_acceptance";
+  mainDirTask.execution = {
+    strategy: "quick",
+    isolated: false,
+    pending: [],
+    directory: "/tmp/shared-repo",
+    verifiedTree: "old-tree"
+  };
+
+  const secondRes = await context.request.post("/api/tasks", {
+    data: { projectId: project.id, title: "Worktree review task", body: "Inspect", executorType: "model-api" }
+  });
+  const { task: reviewTask } = await secondRes.json();
+  reviewTask.status = "pending_acceptance";
+
+  const acceptancePayloads = [];
+  let runCalls = 0;
+  await context.route("**/api/tasks", route =>
+    route.fulfill({ json: { tasks: [mainDirTask, reviewTask] } })
+  );
+  await context.route("**/api/tasks/*/run", route => {
+    runCalls += 1;
+    return route.fulfill({ status: 500, json: { error: "Should not re-run" } });
+  });
+  await context.route("**/api/tasks/*/acceptance", route => {
+    const raw = route.request().postData();
+    const body = raw ? JSON.parse(raw) : {};
+    const url = route.request().url();
+    acceptancePayloads.push(body);
+    if (url.includes(mainDirTask.id)) {
+      assert.equal(body.force, true);
+      mainDirTask.status = "completed";
+      mainDirTask.updatedAt = new Date(Date.now() + 1000).toISOString();
+      return route.fulfill({ json: { task: mainDirTask } });
+    }
+    if (body.force && body.reviewedRevision === "rev-rerun") {
+      reviewTask.status = "completed";
+      reviewTask.updatedAt = new Date(Date.now() + 2000).toISOString();
+      return route.fulfill({ json: { task: reviewTask } });
+    }
+    return route.fulfill({
+      status: 409,
+      json: {
+        error: "Code changed since verification.",
+        review: {
+          revision: "rev-rerun",
+          action: "rerun",
+          files: ["src/index.ts"],
+          diff: "-before\n+after",
+          truncated: false
+        }
+      }
+    });
+  });
+
+  const page = await open("/tasks", 1400);
+  await page.locator(".codex-thread-list").getByText("Main dir task").click();
+  await page.getByRole("button", { name: "Mark complete", exact: true }).click();
+  await page.locator(".codex-thread-header").getByText("Completed").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(runCalls, 0);
+
+  await page.locator(".codex-thread-list").getByText("Worktree review task").click();
+  await page.getByRole("button", { name: "Mark complete", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Files changed after verification" });
+  const primary = dialog.locator(".forge-btn--ember");
+  assert.equal(await primary.innerText(), "Mark complete anyway");
+  await primary.click();
+  await dialog.waitFor({ state: "detached" });
+  await page.locator(".codex-thread-header").getByText("Completed").waitFor();
+  assert.equal(runCalls, 0);
+  assert.deepEqual(acceptancePayloads, [
+    { force: true },
+    {},
+    { reviewedRevision: "rev-rerun", force: true }
+  ]);
+  assert.deepEqual(errors, []);
+});

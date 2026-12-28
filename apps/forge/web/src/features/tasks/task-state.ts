@@ -142,3 +142,15 @@ export function taskStateReducer(state: State, action: Action): State {
     workflowRunsByTaskId: applyRealtimeWorkflowRunEvent(workflowRunsByTaskId, action)
   };
 }
+
+export function shouldForceStatusOnlyAcceptance(
+  task: Task,
+  revision?: string,
+  force?: boolean
+): boolean {
+  if (force) return true;
+  if (revision) return false;
+  const ws = task.execution?.workspace;
+  if (ws) return Boolean(ws.applied);
+  return Boolean(task.execution?.directory);
+}

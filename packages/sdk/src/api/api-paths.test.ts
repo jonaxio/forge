@@ -279,6 +279,21 @@ describe("Forge SDK API paths", () => {
         method: "POST"
       }
     );
+
+    const forceMock = stubJsonResponse({
+      task: { id: "tsk_test", status: "completed" }
+    });
+
+    await acceptTask("tsk_test", "http://localhost:8666", undefined, true);
+
+    expect(forceMock).toHaveBeenCalledWith(
+      "http://localhost:8666/api/tasks/tsk_test/acceptance",
+      {
+        body: JSON.stringify({ force: true }),
+        headers: { "content-type": "application/json" },
+        method: "POST"
+      }
+    );
   });
 
   it("accepts a Requirement through the API namespace", async () => {

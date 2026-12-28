@@ -276,8 +276,9 @@ export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projec
       const execution = task.execution;
       const ws = execution?.workspace;
       const verified = execution?.verifiedTree;
+      const directForce = Boolean(input.data.force && !input.data.reviewedRevision);
       let reviewedTree: string | undefined;
-      if (ws || (execution?.directory && verified)) {
+      if (!directForce && (ws || (execution?.directory && verified))) {
         const directory = (await getProjectDefaults(task))?.workspacePath;
         if (ws) await checkWorkspace(ws, directory);
         const path = ws?.path ?? await checkedDirectory(directory);
@@ -315,7 +316,7 @@ export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projec
         await dispatchProjectPublishers({
           event: "task.accepted", title: task.title, projectId: task.projectId,
           summary: "Direct Task accepted.", branchSlug: task.id,
-          delivery: ws && verified && !execution?.snapshot && !reviewedTree
+          delivery: ws && !ws.applied && verified && !execution?.snapshot && !reviewedTree && !directForce
             ? { tree: verified, base: ws.base, root: ws.root } : undefined
         });
       }

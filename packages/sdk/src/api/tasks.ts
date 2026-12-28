@@ -170,11 +170,14 @@ export class AcceptanceReviewRequired extends Error {
 }
 
 export async function acceptTask(taskId: string, baseUrl = "", reviewedRevision?: string, force?: boolean): Promise<Task> {
+  const payload = reviewedRevision
+    ? (force ? { reviewedRevision, force: true } : { reviewedRevision })
+    : (force ? { force: true } : undefined);
   const response = await fetch(apiUrl(baseUrl, `/tasks/${taskId}/acceptance`), {
     method: "POST",
-    ...(reviewedRevision && {
+    ...(payload && {
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(force ? { reviewedRevision, force: true } : { reviewedRevision })
+      body: JSON.stringify(payload)
     })
   });
 

@@ -15,6 +15,7 @@ import { type FormEvent } from "react";
 import { getBrowserStorage, saveStoredTaskBoardRequirementId, saveStoredTaskWorkflowSelection } from "./preferences";
 import { errorStatus } from "../shared/components/Feedback";
 import { parseWorkflowDefinition } from "../features/workflows/templates";
+import { shouldForceStatusOnlyAcceptance } from "../features/tasks";
 import {
   resolveTaskWorkflowSelection,
   getTaskRunOrder,
@@ -85,7 +86,9 @@ export function workflowActions(
       return;
     }
     try {
-      const accepted = await acceptTask(item.taskId);
+      const targetTask = projectTasks.find((candidate) => candidate.id === item.taskId);
+      const force = targetTask ? shouldForceStatusOnlyAcceptance(targetTask) : false;
+      const accepted = await acceptTask(item.taskId, "", undefined, force || undefined);
       dispatchTasks({ type: "merge", tasks: [accepted] });
       await refreshAttentionInbox();
     } catch (error) {

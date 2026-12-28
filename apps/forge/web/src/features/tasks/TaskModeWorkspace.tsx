@@ -17,6 +17,7 @@ import { getLocalCliPreset } from "@forge/core";
 import { ForgeAlert, ForgeButton, ForgeDialog } from "@forge/ui";
 import { MascotCue } from "../../shared/components/Feedback";
 import { useViewTransition } from "../../shared/components/Motion";
+import { shouldForceStatusOnlyAcceptance } from "./task-state";
 import { TaskReview } from "./TaskReview";
 import { TaskWorklist } from "./TaskWorklist";
 import { GitChangesPanel, renderColorizedDiff, WorkspaceFilesPanel } from "../workspace";
@@ -567,8 +568,9 @@ export function TaskModeWorkspace({
   async function handleAcceptTask(task: Task, revision?: string, force?: boolean) {
     setTaskBusy(task.id, true);
     setNotice(null);
+    const effectiveForce = shouldForceStatusOnlyAcceptance(task, revision, force);
     try {
-      const accepted = await acceptTask(task.id, "", revision, force);
+      const accepted = await acceptTask(task.id, "", revision, effectiveForce || undefined);
       setReview(null);
       onTaskUpdated(accepted);
       return true;
@@ -942,22 +944,38 @@ export function TaskModeWorkspace({
                         <ForgeButton
                           variant="secondary"
                           disabled={busyTaskIds.has(selectedTask.id)}
-                          onClick={() => void handleAcceptTask(selectedTask, review.revision, true)}
+                          onClick={() => void resolveReview(selectedTask, review)}
                         >
-                          {isZh ? "忽略变化并完成" : "Complete anyway"}
+                          {review.action === "verify" ? labels.verifyNow : labels.rerunNow}
                         </ForgeButton>
                       )}
-                      <ForgeButton variant="ember"
+                      <ForgeButton
+                        variant="ember"
                         disabled={busyTaskIds.has(selectedTask.id)}
-                        onClick={() => void resolveReview(selectedTask, review)}>
-                        {review.action === "manual" ? labels.manualAccept :
-                          review.action === "verify" ? labels.verifyNow : labels.rerunNow}
+                        onClick={() =>
+                          review.action === "manual"
+                            ? void resolveReview(selectedTask, review)
+                            : void handleAcceptTask(selectedTask, review.revision, true)
+                        }
+                      >
+                        {review.action === "manual"
+                          ? labels.manualAccept
+                          : isZh
+                            ? "直接标记为已完成"
+                            : "Mark complete anyway"}
                       </ForgeButton>
                     </>}>
                     <div className="acceptance-changes">
                       {review.refreshed && <p role="alert">{labels.changedAgain}</p>}
-                      <div>{review.action === "manual" ? labels.manualHint :
-                        review.action === "verify" ? labels.verifyHint : labels.rerunHint}</div>
+                      <div>{review.action === "manual"
+                        ? labels.manualHint
+                        : review.action === "verify"
+                          ? (isZh
+                              ? "验证后检测到工作区文件有变化。你可以直接将此任务标记为已完成，或按需重新运行验证命令。"
+                              : "Files changed after verification. You can mark this task complete directly, or re-run verification commands if needed.")
+                          : (isZh
+                              ? "验证后检测到工作区文件有变化。你可以直接将此任务标记为已完成；仅在需要模型重新修改与验证时才重新执行任务。"
+                              : "Files changed after verification. You can mark this task complete directly; only re-run if you want the agent to run again and modify files.")}</div>
                       {review.action === "verify" && <code>{selectedTask.verifyCommands?.join(" · ")}</code>}
                       <strong>{review.files.join(" · ")}</strong>
                       {review.truncated && <div>{labels.incompleteDiff}</div>}
