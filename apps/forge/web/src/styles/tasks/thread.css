@@ -833,18 +833,21 @@
 }
 
 .codex-chat-copy-btn {
-  min-height: 22px;
-  padding: 0 8px;
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 0 9px;
   border: 1px solid var(--forge-border-subtle);
-  border-radius: 6px;
+  border-radius: 7px;
   background: rgba(255, 255, 255, 0.04);
   color: var(--forge-ink-muted);
   font-size: 11px;
   font-weight: 500;
   box-shadow: none;
   opacity: 0;
-  transition: opacity 160ms var(--forge-ease),
+  transition:
+    opacity 160ms var(--forge-ease),
     background 140ms var(--forge-ease),
+    border-color 140ms var(--forge-ease),
     color 140ms var(--forge-ease);
 }
 
@@ -864,6 +867,23 @@
   border-color: rgba(48, 209, 88, 0.38);
   background: rgba(48, 209, 88, 0.14);
   color: #30d158;
+}
+
+.codex-node-card .codex-chat-copy-btn {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--forge-ink-secondary);
+}
+
+.codex-node-card .codex-chat-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--forge-ink-heading);
+}
+
+.codex-node-card .codex-chat-copy-btn.is-copied {
+  border-color: var(--forge-success-border);
+  background: var(--forge-success-bg);
+  color: var(--forge-success-fg);
 }
 
 .codex-chat-time {
@@ -1045,29 +1065,38 @@
   color: var(--forge-ink-muted);
 }
 
-.codex-chat-verify-details {
-  margin-top: 4px;
-  border: 1px solid var(--forge-border-subtle);
-  border-radius: var(--forge-radius-control);
-  background: var(--forge-surface-inset);
-  padding: 6px 10px;
-  font-size: 12px;
+.codex-user-message {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
-.codex-chat-verify-details summary {
-  cursor: pointer;
+.codex-user-message.is-collapsed {
+  position: relative;
+}
+
+.codex-user-message.is-collapsed .md-body {
+  color: var(--forge-ink-primary);
+}
+
+.codex-user-message-toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.codex-user-message-toggle-btn {
+  flex-shrink: 0;
+}
+
+.codex-user-message-fold-hint {
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--forge-ink-muted);
-  font-weight: 500;
-}
-
-.codex-chat-verify-details pre {
-  margin: 8px 0 2px;
-  font-family: var(--forge-font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--forge-ink-secondary);
+  overflow-wrap: anywhere;
 }
 
 .codex-chat-divider {
@@ -1160,9 +1189,12 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.codex-node-card.is-synthesize {
+.codex-node-card.is-synthesize,
+.codex-node-card.is-merge {
   border-color: var(--forge-accent-border);
   background:
     linear-gradient(180deg, rgba(255, 107, 26, 0.08) 0%, rgba(37, 40, 52, 0.98) 40%),
@@ -1180,22 +1212,59 @@
 .codex-node-card-title {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
 
+.codex-node-card-title strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .codex-node-role-tag {
+  min-width: 0;
+  max-width: 100%;
   font-size: 11.5px;
   color: var(--forge-ink-muted);
   padding: 2px 8px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
+  overflow-wrap: anywhere;
 }
 
 .codex-node-card-meta {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 6px;
+  row-gap: 4px;
+  min-width: 0;
+}
+
+.agent-progress.is-running {
+  padding: 8px 10px;
+  border: 1px solid var(--forge-info-border);
+  border-radius: var(--forge-radius-control);
+  background: color-mix(in srgb, var(--forge-info-bg) 48%, transparent);
+}
+
+.agent-progress-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--forge-info-fg);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.agent-progress-current > span:last-child {
+  min-width: 0;
 }
 
 .codex-idle-output {
@@ -1462,6 +1531,24 @@
   .codex-chat-bubble.is-assistant {
     max-width: 94%;
   }
+
+  .codex-node-card {
+    padding: 12px;
+  }
+
+  .codex-node-card-meta {
+    justify-content: flex-start;
+  }
+
+  .codex-parallel-grid {
+    min-width: 0;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .codex-chat-copy-btn {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1479,7 +1566,10 @@
   .forge-merge-orbit__ring,
   .forge-merge-orbit__ring-inner,
   .forge-merge-orbit__mark,
-  .forge-merge-step.is-active .forge-merge-step__dot {
+  .forge-merge-step.is-active .forge-merge-step__dot,
+  .codex-chat-copy-btn,
+  .codex-user-message-toggle-btn,
+  .agent-progress-current {
     animation: none !important;
     transition: none !important;
   }

@@ -254,6 +254,78 @@ function summarizeClaudeToolTitle(name: string, input: Record<string, unknown> |
   };
 }
 
+const DSH_COMMAND_TOOLS = new Set([
+  "bash",
+  "exec",
+  "run_command",
+  "shell",
+  "command",
+  "send_command_input",
+  "command_status",
+  "pwsh"
+]);
+const DSH_FILE_TOOLS = new Set([
+  "patch",
+  "apply_patch",
+  "create_file",
+  "edit_file",
+  "write_file",
+  "edit",
+  "write",
+  "multiedit",
+  "notebookedit",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "write_to_file",
+  "sed_file"
+]);
+
+function classifyDshToolKind(name: string): ExecutionTraceKind | null {
+  const normalized = name.trim().toLowerCase();
+  if (
+    DSH_COMMAND_TOOLS.has(normalized) ||
+    normalized.includes("shell") ||
+    normalized.includes("command") ||
+    normalized.includes("terminal") ||
+    normalized.includes("bash")
+  ) {
+    return "command";
+  }
+  if (DSH_FILE_TOOLS.has(normalized) || normalized.endsWith("_patch")) {
+    return "file_change";
+  }
+  return null;
+}
+
+function summarizeDshTool(name: string, input: unknown): {
+  kind: ExecutionTraceKind;
+  title: string;
+  detail?: string;
+} {
+  const toolName = name.trim() || "Tool";
+  const forcedKind = classifyDshToolKind(toolName);
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const summary = summarizeClaudeToolTitle(toolName, input as Record<string, unknown>);
+    const kind = forcedKind ?? summary.kind;
+    const title =
+      kind === "command" &&
+      toolName.toLowerCase() !== "bash" &&
+      summary.title.startsWith("Bash: ")
+        ? `${toolName}: ${summary.title.slice("Bash: ".length)}`
+        : summary.title;
+    return { ...summary, kind, title };
+  }
+  if (typeof input === "string") {
+    const detail = truncateSnippet(input, 320);
+    return {
+      kind: forcedKind ?? "tool_call",
+      title: toolName,
+      ...(detail ? { detail } : {})
+    };
+  }
+  return { kind: forcedKind ?? "tool_call", title: toolName };
+}
+
 function extractTextFromContent(content: unknown): string {
   if (typeof content === "string") {
     return content;
@@ -293,6 +365,8 @@ export class CliStreamAccumulator {
   private traceById = new Map<string, ExecutionTraceItem>();
   private reasoningRawById = new Map<string, string>();
   private claudeStreamingToolIds = new Map<number, string>();
+  private dshToolSequence = 0;
+  private dshOpenToolIds: string[] = [];
   private reasoningCounter = 0;
   private observedModels = new Set<string>();
 
@@ -469,8 +543,23 @@ export class CliStreamAccumulator {
       if (parsed.usage && typeof parsed.usage === "object") {
         this.noteModel((parsed.usage as { model?: unknown }).model);
       }
-      if (parsed.type !== "session") this.dshStarted = true;
-      if (parsed.type === "text" && typeof parsed.text === "string") this.streamedText += parsed.text;
+      if (parsed.type === "session") {
+        if (typeof parsed.sessionId === "string" && parsed.sessionId.trim()) {
+          this.sessionId = parsed.sessionId.trim();
+        }
+        return false;
+      }
+      this.dshStarted = true;
+      if (parsed.type === "text" && typeof parsed.text === "string") {
+        this.streamedText += parsed.text;
+        return false;
+      }
+      if (parsed.type === "tool_call") {
+        return this.handleDshToolCall(parsed, new Date().toISOString());
+      }
+      if (parsed.type === "tool_result") {
+        return this.handleDshToolResult(parsed, new Date().toISOString());
+      }
       if (parsed.type === "status" && parsed.phase === "step_end") {
         const usage = dshStepUsage.safeParse(parsed.usage);
         if (!usage.success) this.dshIncomplete = true;
@@ -613,6 +702,69 @@ export class CliStreamAccumulator {
       return this.handleCodexEvent(parsed);
     }
     return false;
+  }
+
+  private handleDshToolCall(event: Record<string, unknown>, now: string): boolean {
+    const rawCallId = typeof event.callId === "string" ? event.callId.trim() : "";
+    let callId = rawCallId;
+    if (!callId) {
+      this.dshToolSequence += 1;
+      callId = `dsh-tool-${this.dshToolSequence}`;
+      while (this.traceById.has(callId)) {
+        this.dshToolSequence += 1;
+        callId = `dsh-tool-${this.dshToolSequence}`;
+      }
+    }
+    const toolName = typeof event.tool === "string" && event.tool.trim() ? event.tool.trim() : "Tool";
+    const summary = summarizeDshTool(toolName, event.input);
+    this.dshOpenToolIds = this.dshOpenToolIds.filter((id) => id !== callId);
+    this.dshOpenToolIds.push(callId);
+    return this.upsertTraceItem({
+      id: callId,
+      kind: summary.kind,
+      title: summary.title,
+      detail: summary.detail,
+      status: "running",
+      startedAt: now
+    });
+  }
+
+  private handleDshToolResult(event: Record<string, unknown>, now: string): boolean {
+    const rawCallId = typeof event.callId === "string" ? event.callId.trim() : "";
+    let callId = rawCallId;
+    if (!callId) {
+      callId = this.dshOpenToolIds.at(-1) ?? "";
+      if (!callId) {
+        this.dshToolSequence += 1;
+        callId = `dsh-tool-${this.dshToolSequence}`;
+      }
+    }
+    this.dshOpenToolIds = this.dshOpenToolIds.filter((id) => id !== callId);
+    const existing = this.traceById.get(callId);
+    const toolName =
+      typeof event.tool === "string" && event.tool.trim() ? event.tool.trim() : undefined;
+    const summary = toolName ? summarizeDshTool(toolName, undefined) : null;
+    const failed = event.status === "error" || Boolean(event.error);
+    const resultOutput =
+      typeof event.result === "string"
+        ? truncateSnippet(event.result)
+        : serializeToolOutput(event.result);
+    const errorOutput =
+      event.error === undefined || event.error === null
+        ? undefined
+        : typeof event.error === "string"
+          ? truncateSnippet(event.error)
+          : serializeToolOutput(event.error);
+    return this.upsertTraceItem({
+      id: callId,
+      kind: existing?.kind ?? summary?.kind ?? "tool_call",
+      title: existing?.title ?? summary?.title ?? "Tool",
+      detail: existing?.detail,
+      output: resultOutput ?? errorOutput,
+      status: failed ? "failed" : "succeeded",
+      startedAt: existing?.startedAt ?? now,
+      finishedAt: now
+    });
   }
 
   private handleClaudeEvent(event: Record<string, unknown>): boolean {

@@ -4,10 +4,8 @@ import type { NodeRun, Task, WorkflowRunWithNodes } from "@forge/sdk";
 import {
   DiagnosticCallout,
   ForgeButton,
-  ForgeDetails,
   ForgeHint,
   ForgeProgress,
-  ForgeSummary,
   SegmentedControl,
   StatusBadge,
   StatusBeacon
@@ -15,7 +13,15 @@ import {
 import { getMessages } from "../../i18n";
 import { userError } from "../../shared/user-error";
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
-import { readNodeExecutorLabel, formatNodeRoleLabel, formatChatTime, formatDuration, ExecutionTraceSection } from "./TaskExecutionTrace";
+import {
+  readNodeExecutorLabel,
+  formatNodeRoleLabel,
+  formatChatTime,
+  formatDuration,
+  ExecutionTraceSection,
+  VerificationOutputSection,
+  resolveNodeCustomRole
+} from "./TaskExecutionTrace";
 import { getStatusText, getStatusTone, renderTaskModelSummary } from "./task-presentation";
 import { readLocal, saveLocal } from "./task-drafts";
 import { reviewLayout } from "./TaskReview";
@@ -29,6 +35,27 @@ export type OptimisticConversationTurn = {
   createdAt: string;
   queued?: boolean;
 };
+
+export const USER_MESSAGE_COLLAPSE_CHARS = 640;
+export const USER_MESSAGE_COLLAPSE_LINES = 14;
+const USER_MESSAGE_PREVIEW_CHARS = 320;
+const USER_MESSAGE_PREVIEW_LINES = 6;
+
+export function shouldCollapseUserMessage(text: string): boolean {
+  return (
+    text.length > USER_MESSAGE_COLLAPSE_CHARS ||
+    text.split(/\r?\n/).length > USER_MESSAGE_COLLAPSE_LINES
+  );
+}
+
+export function buildUserMessagePreview(text: string): string {
+  const lines = text.split(/\r?\n/);
+  let preview = lines.slice(0, USER_MESSAGE_PREVIEW_LINES).join("\n");
+  if (preview.length > USER_MESSAGE_PREVIEW_CHARS) {
+    preview = preview.slice(0, USER_MESSAGE_PREVIEW_CHARS);
+  }
+  return `${preview.trimEnd()}…`;
+}
 
 export function TaskConversation({
   scope, locale, selectedTask, selectedRuns, optimisticTurn = null, isBusy, onRetry, onSubmitDecision, onFillDecision, children
@@ -50,6 +77,7 @@ export function TaskConversation({
   const [viewByRun, setViewByRun] = useState<Record<string, string>>({});
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [expandedMessageIds, setExpandedMessageIds] = useState<Record<string, boolean>>({});
   const [runningNowMs, setRunningNowMs] = useState<number>(() => Date.now());
   const latestRun = selectedRuns.at(-1) ?? null;
   const inlineReview = reviewLayout(selectedTask, latestRun) === "inline";
@@ -94,8 +122,10 @@ export function TaskConversation({
     total: number
   ) {
     const modelLabel = readNodeExecutorLabel(workflowRun, nodeRun);
-    const roleLabel = formatNodeRoleLabel(nodeRun.nodeId, total, index, isZh);
+    const customRole = resolveNodeCustomRole(selectedTask.collaborators, nodeRun.nodeId);
+    const roleLabel = formatNodeRoleLabel(nodeRun.nodeId, total, index, isZh, customRole);
     const isRunning = nodeRun.status === "running";
+    const isCopied = copiedMessageId === nodeRun.id;
     const durationLabel = formatDuration(
       nodeRun.startedAt,
       nodeRun.finishedAt,
@@ -105,7 +135,11 @@ export function TaskConversation({
     return (
       <article
         className={`codex-node-card status-${nodeRun.status}${
-          nodeRun.nodeId === "synthesize" ? " is-synthesize" : ""
+          nodeRun.nodeId === "synthesize"
+            ? " is-synthesize"
+            : nodeRun.nodeId === "merge"
+              ? " is-merge"
+              : ""
         }`}
         key={nodeRun.id}
       >
@@ -128,6 +162,23 @@ export function TaskConversation({
                 {isZh ? `第 ${nodeRun.attemptCount} 次尝试` : `Try #${nodeRun.attemptCount}`}
               </span>
             ) : null}
+            {nodeRun.output ? (
+              <ForgeButton
+                variant="custom"
+                aria-label={isZh ? "复制回复" : "Copy reply"}
+                className={`codex-chat-copy-btn codex-node-copy-btn${isCopied ? " is-copied" : ""}`}
+                onClick={() => void handleCopyMessage(nodeRun.id, nodeRun.output!)}
+                type="button"
+              >
+                {isCopied
+                  ? isZh
+                    ? "✓ 已复制"
+                    : "✓ Copied"
+                  : isZh
+                    ? "复制"
+                    : "Copy"}
+              </ForgeButton>
+            ) : null}
             <StatusBadge tone={getStatusTone(nodeRun.status)}>
               {didNotRun(nodeRun, workflowRun) ? views.notRun : getStatusText(nodeRun.status, isZh)}
             </StatusBadge>
@@ -148,14 +199,10 @@ export function TaskConversation({
           trace={nodeRun.trace ?? []}
         />
 
-        {nodeRun.verificationOutput ? (
-          <div className="orca-terminal-block">
-            <div className="orca-terminal-label">
-              {isZh ? "验证命令记录" : "Verification Output"}
-            </div>
-            <pre>{nodeRun.verificationOutput}</pre>
-          </div>
-        ) : null}
+        <VerificationOutputSection
+          verificationOutput={nodeRun.verificationOutput}
+          isZh={isZh}
+        />
 
         <div className="codex-node-card-body">
           {nodeRun.output ? (
@@ -197,6 +244,13 @@ export function TaskConversation({
     } catch {
       // ignore clipboard restrictions
     }
+  }
+
+  function toggleUserMessage(messageKey: string) {
+    setExpandedMessageIds((current) => ({
+      ...current,
+      [messageKey]: !current[messageKey]
+    }));
   }
 
   function renderSingleAssistantBubble(
@@ -374,14 +428,10 @@ export function TaskConversation({
             </p>
           ) : null}
 
-          {nodeRun.verificationOutput ? (
-            <ForgeDetails className="codex-chat-verify-details">
-              <ForgeSummary>
-                {isZh ? "查看验证命令输出" : "Verification Output"}
-              </ForgeSummary>
-              <pre>{nodeRun.verificationOutput}</pre>
-            </ForgeDetails>
-          ) : null}
+          <VerificationOutputSection
+            verificationOutput={nodeRun.verificationOutput}
+            isZh={isZh}
+          />
           {decisionPrompt && onSubmitDecision ? (
             <TaskDecisionCard
               disabled={isBusy}
@@ -406,6 +456,12 @@ export function TaskConversation({
   ) {
     const message = parseTaskImages(text);
     const timeLabel = formatChatTime(timestamp);
+    const messageKey = key ?? `message-${message.text.slice(0, 64)}`;
+    const collapsible = shouldCollapseUserMessage(message.text);
+    const isExpanded = !collapsible || Boolean(expandedMessageIds[messageKey]);
+    const displayedText = isExpanded
+      ? message.text
+      : buildUserMessagePreview(message.text);
     return (
       <div className="codex-chat-row is-user" key={key}>
         <div className="codex-chat-bubble is-user">
@@ -418,7 +474,39 @@ export function TaskConversation({
             ) : null}
           </div>
           <div className="codex-chat-body">
-            <MarkdownMessage content={message.text} locale={locale} />
+            <div
+              className={`codex-user-message${collapsible && !isExpanded ? " is-collapsed" : ""}`}
+              data-collapsed={collapsible && !isExpanded ? "true" : undefined}
+            >
+              <MarkdownMessage content={displayedText} locale={locale} />
+            </div>
+            {collapsible ? (
+              <div className="codex-user-message-toggle">
+                <ForgeButton
+                  aria-expanded={isExpanded}
+                  className="codex-user-message-toggle-btn"
+                  onClick={() => toggleUserMessage(messageKey)}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {isExpanded
+                    ? isZh
+                      ? "收起内容"
+                      : "Show less"
+                    : isZh
+                      ? "展开完整内容"
+                      : "Show full message"}
+                </ForgeButton>
+                {!isExpanded ? (
+                  <span className="codex-user-message-fold-hint">
+                    {isZh
+                      ? `已折叠长消息 · 共 ${message.text.length.toLocaleString()} 字符`
+                      : `Long message folded · ${message.text.length.toLocaleString()} chars`}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             {selectedTask.projectId && message.ids.map((id, index) => {
               const url = taskImageUrl(selectedTask.projectId!, id);
               return <a key={index} href={url} target="_blank" rel="noreferrer">
@@ -459,23 +547,77 @@ export function TaskConversation({
       );
     }
 
-    const parallelBranches = orderedNodes.filter((n) =>
-      n.nodeId.startsWith("parallel-")
+    const parallelBranches = orderedNodes.filter(
+      (n) => n.nodeId.startsWith("parallel-") || n.nodeId.startsWith("worker-")
     );
-    const synthesizeNode = orderedNodes.find((n) => n.nodeId === "synthesize");
+    const aggregateNode = orderedNodes.find(
+      (n) => n.nodeId === "synthesize" || n.nodeId === "merge"
+    );
+    const runningNodes = orderedNodes.filter((node) => node.status === "running");
     const completed = orderedNodes.filter(node => node.status === "succeeded").length;
+    const isDevelopmentRun = parallelBranches.some((node) =>
+      node.nodeId.startsWith("worker-")
+    );
+    function nodeStepLabel(node: NodeRun) {
+      const model = readNodeExecutorLabel(run.workflowRun, node);
+      const index = orderedNodes.indexOf(node);
+      const role = formatNodeRoleLabel(
+        node.nodeId,
+        orderedNodes.length,
+        index,
+        isZh,
+        resolveNodeCustomRole(task.collaborators, node.nodeId)
+      );
+      return role && role !== node.nodeId ? `${model} · ${role}` : model;
+    }
     const progress = orderedNodes.length > 1 && (
-      <div className="agent-progress" aria-live={isLatestTurn ? "polite" : "off"}>
+      <div
+        className={`agent-progress${runningNodes.length ? " is-running" : ""}`}
+        aria-live={isLatestTurn ? "polite" : "off"}
+      >
         <strong>{parallelBranches.length
-          ? (isZh ? "并行提案与汇总" : "Parallel proposals & synthesis")
+          ? isDevelopmentRun
+            ? (isZh ? "并行开发与合并" : "Parallel development & merge")
+            : (isZh ? "并行提案与汇总" : "Parallel proposals & synthesis")
           : (isZh ? "接力协作" : "Agent handoff")}</strong>
         <ForgeProgress value={completed} max={orderedNodes.length} aria-label={isZh ? "协作进度" : "Team progress"} />
         <span>{completed}/{orderedNodes.length} {isZh ? "步完成" : "steps complete"}</span>
+        {runningNodes.length > 0 ? (
+          <span className="agent-progress-current" data-testid="agent-progress-current">
+            <StatusBeacon pulse size="sm" tone="info" />
+            <span>
+              {isZh
+                ? `正在执行：${runningNodes.map(nodeStepLabel).join(" / ")}`
+                : `Running: ${runningNodes.map(nodeStepLabel).join(" / ")}`}
+            </span>
+          </span>
+        ) : null}
       </div>
     );
 
     const runId = run.workflowRun.id;
     const focused = orderedNodes.find(node => node.id === viewByRun[runId]);
+    const modelCounts = new Map<string, number>();
+    for (const node of orderedNodes) {
+      if (node.nodeId === "synthesize" || node.nodeId === "merge") continue;
+      const model = readNodeExecutorLabel(run.workflowRun, node);
+      modelCounts.set(model, (modelCounts.get(model) ?? 0) + 1);
+    }
+    function shortRoleLabel(node: NodeRun, index: number) {
+      const customRole = resolveNodeCustomRole(task.collaborators, node.nodeId);
+      const full = formatNodeRoleLabel(
+        node.nodeId,
+        orderedNodes.length,
+        index,
+        isZh,
+        customRole
+      );
+      const stripped = full
+        .replace(isZh ? /^第\s*\d+\s*步\s*·\s*/ : /^Step\s*\d+\s*·\s*/i, "")
+        .trim();
+      const value = stripped || full;
+      return value.length > 14 ? `${value.slice(0, 13).trimEnd()}…` : value;
+    }
     const switcher = orderedNodes.length > 1 && (
       <SegmentedControl
         aria-label={views.outputs}
@@ -485,18 +627,28 @@ export function TaskConversation({
         onChange={id => setViewByRun(current => ({ ...current, [runId]: id }))}
         options={[
           { value: "all", label: views.overview },
-          ...orderedNodes.map((node, index) => ({
-            value: node.id,
-            label: node.nodeId === "synthesize"
-              ? views.synthesis
-              : `${index + 1}. ${readNodeExecutorLabel(run.workflowRun, node)}`,
-            icon: <StatusBeacon size="sm" pulse={node.status === "running"} tone={getStatusTone(node.status)} />,
-            badge: node.status === "succeeded" ? undefined : (
-              <span className="agent-result-status">
-                {didNotRun(node, run.workflowRun) ? views.notRun : getStatusText(node.status, isZh)}
-              </span>
-            )
-          }))
+          ...orderedNodes.map((node, index) => {
+            const model = readNodeExecutorLabel(run.workflowRun, node);
+            const duplicateModel = (modelCounts.get(model) ?? 0) > 1;
+            const label =
+              node.nodeId === "synthesize"
+                ? views.synthesis
+                : node.nodeId === "merge"
+                  ? formatNodeRoleLabel(node.nodeId, orderedNodes.length, index, isZh)
+                  : duplicateModel
+                    ? `${index + 1}. ${model} · ${shortRoleLabel(node, index)}`
+                    : `${index + 1}. ${model}`;
+            return {
+              value: node.id,
+              label,
+              icon: <StatusBeacon size="sm" pulse={node.status === "running"} tone={getStatusTone(node.status)} />,
+              badge: node.status === "succeeded" ? undefined : (
+                <span className="agent-result-status">
+                  {didNotRun(node, run.workflowRun) ? views.notRun : getStatusText(node.status, isZh)}
+                </span>
+              )
+            };
+          })
         ]}
       />
     );
@@ -517,15 +669,17 @@ export function TaskConversation({
                 )
               )}
             </div>
-            {synthesizeNode && !didNotRun(synthesizeNode, run.workflowRun) ? (
+            {aggregateNode && !didNotRun(aggregateNode, run.workflowRun) ? (
               <>
                 <div className="codex-handoff-connector" aria-hidden="true">
-                  ↓ {isZh ? "汇总对比并生成最终结果" : "Synthesize final deliverable"}
+                  ↓ {aggregateNode.nodeId === "merge"
+                    ? isZh ? "合并改动并验证" : "Merge changes & verify"
+                    : isZh ? "汇总对比并生成最终结果" : "Synthesize final deliverable"}
                 </div>
                 {renderNodeRunCard(
-                  synthesizeNode,
+                  aggregateNode,
                   run.workflowRun,
-                  orderedNodes.length - 1,
+                  orderedNodes.indexOf(aggregateNode),
                   orderedNodes.length
                 )}
               </>
@@ -545,7 +699,7 @@ export function TaskConversation({
       ));
     }
 
-    const finalDecisionNode = synthesizeNode ?? [...orderedNodes].reverse().find((node) => node.status === "succeeded" && Boolean(node.output));
+    const finalDecisionNode = aggregateNode ?? [...orderedNodes].reverse().find((node) => node.status === "succeeded" && Boolean(node.output));
     const multiNodeDecisionPrompt =
       isLatestTurn &&
       task.status !== "running" &&

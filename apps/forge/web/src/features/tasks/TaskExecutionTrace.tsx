@@ -1,5 +1,20 @@
-import type { NodeRun, NodeRunTraceItem, WorkflowRunWithNodes } from "@forge/sdk";
+import type { NodeRun, NodeRunTraceItem, Task, WorkflowRunWithNodes } from "@forge/sdk";
 import { ForgeDetails, ForgeSummary, StatusBeacon } from "@forge/ui";
+import { z } from "zod";
+
+export function filterVisibleTrace(
+  trace: NodeRunTraceItem[] | null | undefined
+): NodeRunTraceItem[] {
+  if (!trace || trace.length === 0) {
+    return [];
+  }
+  return trace.filter(
+    (item) =>
+      item.id !== "usage" &&
+      !item.id.endsWith(":usage") &&
+      item.id !== "resumed"
+  );
+}
 
 export function readNodeExecutorLabel(
   workflowRun: WorkflowRunWithNodes["workflowRun"],
@@ -16,12 +31,35 @@ export function readNodeExecutorLabel(
   return nodeRun.nodeId;
 }
 
+export function resolveNodeCustomRole(
+  collaborators: Task["collaborators"] | undefined,
+  nodeId: string
+): string | null {
+  if (!collaborators?.length) {
+    return null;
+  }
+  const indexed = /^(?:step|parallel|worker)-(\d+)$/.exec(nodeId);
+  if (indexed) {
+    const role = collaborators[Number(indexed[1]) - 1]?.role?.trim();
+    return role || null;
+  }
+  const duty = nodeId === "plan" ? "plan" : nodeId === "execute" ? "execute" : nodeId === "review" ? "review" : null;
+  if (duty) {
+    const role = collaborators.find((collaborator) => collaborator.duty === duty)?.role?.trim();
+    return role || null;
+  }
+  return null;
+}
+
 export function formatNodeRoleLabel(
   nodeId: string,
   totalNodes: number,
   index: number,
-  isZh: boolean
+  isZh: boolean,
+  customRole?: string | null
 ): string {
+  const trimmedRole = customRole?.trim();
+  if (trimmedRole) return trimmedRole;
   if (nodeId === "plan") return isZh ? "只读规划" : "Plan (read only)";
   if (nodeId === "execute") {
     return isZh ? "任务执行" : "Execute";
@@ -29,8 +67,16 @@ export function formatNodeRoleLabel(
   if (nodeId === "synthesize") {
     return isZh ? "综合对比与汇总" : "Compare & Synthesize";
   }
+  if (nodeId === "merge") {
+    return isZh ? "合并与验证" : "Merge & Verify";
+  }
   if (nodeId.startsWith("parallel-")) {
     return isZh ? `并行方案 #${index + 1}` : `Proposal #${index + 1}`;
+  }
+  if (nodeId.startsWith("worker-")) {
+    const suffix = Number(nodeId.slice("worker-".length));
+    const number = Number.isFinite(suffix) && suffix > 0 ? suffix : index + 1;
+    return isZh ? `并行开发 #${number}` : `Worker #${number}`;
   }
   if (nodeId.startsWith("step-")) {
     if (index === 0) {
@@ -121,24 +167,43 @@ function getTraceStatusLabel(status: NodeRunTraceItem["status"], isZh: boolean):
 }
 
 export function traceTitle(item: NodeRunTraceItem, isZh: boolean) {
+  const title = item.kind === "command" ? simplifyShellCommandTitle(item.title) : item.title;
   if (isZh && item.kind === "reasoning") {
-    if (item.title === "Thinking" || item.title === "Reasoning") return "深度思考";
-    if (item.title.startsWith("Thinking · ")) return item.title.replace(/^Thinking · /, "深度思考 · ");
+    if (title === "Thinking" || title === "Reasoning") return "深度思考";
+    if (title.startsWith("Thinking · ")) return title.replace(/^Thinking · /, "深度思考 · ");
   }
-  if (item.id.startsWith("checks:")) return (isZh ? "验证通过 " : "Checks passed ") + item.title;
-  if (isZh && item.id.startsWith("review:")) return item.title.replace(/^Review failed/, "评审失败").replace(/^Review/, "只读评审");
+  if (item.id.startsWith("checks:")) return (isZh ? "验证通过 " : "Checks passed ") + title;
+  if (isZh && item.id.startsWith("review:")) return title.replace(/^Review failed/, "评审失败").replace(/^Review/, "只读评审");
   if (isZh && item.id.startsWith("routing:") && (item.title.includes(" · Handoff · ") || item.title.startsWith("Plan · "))) {
-    return item.title.replace(/^Plan · /, "规划 · ").replace(/^Execute task with /, "实现 · ")
+    return title.replace(/^Plan · /, "规划 · ").replace(/^Execute task with /, "实现 · ")
       .replace(" · Handoff · ", " · ").replace(" · Read only", " · 只读");
   }
-  if (!isZh || !item.id.startsWith("routing:")) return item.title;
+  if (!isZh || !item.id.startsWith("routing:")) return title;
   const categories: Record<string, string> = { simple: "简单任务", standard: "常规任务", complex: "复杂任务" };
   const goals: Record<string, string> = { balanced: "均衡", cost: "节省用量", quality: "质量优先", speed: "速度优先" };
   const tiers: Record<string, string> = { fast: "轻量", standard: "标准", powerful: "强力" };
   const match = /^Execute task with (.+?) · (simple|standard|complex) \/ (balanced|cost|quality|speed) · (.+?) · (fast|standard|powerful)$/.exec(item.title);
-  if (!match) return item.title;
+  if (!match) return title;
   const model = match[4]!.replace(/^Local CLI · /, "");
   return [model, categories[match[2]!], goals[match[3]!], tiers[match[5]!] + "档"].join(" · ");
+}
+
+const SHELL_WRAPPER_PATTERN = /^(?:\/[\w./-]+\/)?(?:ba|z)?sh\s+-(?:l)?c\s+/i;
+
+function simplifyShellCommandTitle(rawTitle: string): string {
+  const trimmed = rawTitle.trim();
+  const match = /^((?:Shell|Bash|bash|exec|run_command|command|Tool):\s*)([\s\S]+)$/i.exec(trimmed);
+  const prefix = match?.[1] ?? "";
+  const command = match?.[2] ?? trimmed;
+  if (!SHELL_WRAPPER_PATTERN.test(command)) {
+    return rawTitle;
+  }
+  let unwrapped = command.replace(SHELL_WRAPPER_PATTERN, "").trim();
+  const quoted = /^(["'])([\s\S]*)\1$/.exec(unwrapped);
+  if (quoted) {
+    unwrapped = quoted[2]!.trim();
+  }
+  return prefix + unwrapped;
 }
 
 type TraceSegment =
@@ -229,6 +294,13 @@ function resolveOperationPayload(
 function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
   const displayTitle = traceTitle(item, isZh);
   const payload = resolveOperationPayload(item, displayTitle, isZh);
+  const durationLabel =
+    item.status !== "running" && item.startedAt && item.finishedAt
+      ? formatDuration(item.startedAt, item.finishedAt, null)
+      : null;
+  const duration = durationLabel ? (
+    <span className="codex-trace-op-duration">{durationLabel}</span>
+  ) : null;
   const kindBadge = (
     <span className={`codex-trace-kind kind-${item.kind} is-subordinate`}>
       {getTraceKindLabel(item.kind, isZh)}
@@ -246,6 +318,7 @@ function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
       <div className={`codex-trace-op-row status-${item.status}`}>
         {kindBadge}
         <span className="codex-trace-op-title">{displayTitle}</span>
+        {duration}
         {stateLabel}
       </div>
     );
@@ -256,6 +329,7 @@ function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
       <ForgeSummary className="codex-trace-op-row codex-trace-op-summary">
         {kindBadge}
         <span className="codex-trace-op-title">{displayTitle}</span>
+        {duration}
         {stateLabel}
         <span className="codex-trace-output-hint">
           <span className="when-closed">{payload.label}</span>
@@ -396,36 +470,37 @@ export function ExecutionTraceSection({
   isZh: boolean;
   nodeStatus?: NodeRun["status"];
 }) {
-  if (!trace || trace.length === 0) {
+  const visibleTrace = filterVisibleTrace(trace);
+  if (visibleTrace.length === 0) {
     return null;
   }
-  const activeStep = [...trace].reverse().find((item) => item.status === "running");
-  const failedCount = trace.filter((item) => item.status === "failed").length;
-  const reasoningCount = trace.filter((item) => item.kind === "reasoning").length;
-  const executed = trace.length === 1 ? "1 step executed" : `${trace.length} steps executed`;
+  const activeStep = [...visibleTrace].reverse().find((item) => item.status === "running");
+  const failedCount = visibleTrace.filter((item) => item.status === "failed").length;
+  const reasoningCount = visibleTrace.filter((item) => item.kind === "reasoning").length;
+  const executed = visibleTrace.length === 1 ? "1 step executed" : `${visibleTrace.length} steps executed`;
 
   const summaryText = activeStep
     ? activeStep.kind === "reasoning"
       ? isZh
-        ? `正在思考：${traceTitle(activeStep, isZh)}（第 ${trace.length} 步）`
-        : `Thinking: ${traceTitle(activeStep, isZh)} (step ${trace.length})`
+        ? `正在思考：${traceTitle(activeStep, isZh)}（第 ${visibleTrace.length} 步）`
+        : `Thinking: ${traceTitle(activeStep, isZh)} (step ${visibleTrace.length})`
       : isZh
-        ? `正在执行：${traceTitle(activeStep, isZh)}（第 ${trace.length} 步）`
-        : `Running: ${traceTitle(activeStep, isZh)} (step ${trace.length})`
+        ? `正在执行：${traceTitle(activeStep, isZh)}（第 ${visibleTrace.length} 步）`
+        : `Running: ${traceTitle(activeStep, isZh)} (step ${visibleTrace.length})`
     : reasoningCount > 0 && failedCount > 0
       ? isZh
-        ? `已执行 ${trace.length} 个步骤（含 ${reasoningCount} 段思考，${failedCount} 项失败）`
+        ? `已执行 ${visibleTrace.length} 个步骤（含 ${reasoningCount} 段思考，${failedCount} 项失败）`
         : `${executed} (${reasoningCount} thinking, ${failedCount} failed)`
       : failedCount > 0
         ? isZh
-          ? `已执行 ${trace.length} 个步骤（${failedCount} 项失败）`
+          ? `已执行 ${visibleTrace.length} 个步骤（${failedCount} 项失败）`
           : `${executed} (${failedCount} failed)`
         : reasoningCount > 0
           ? isZh
-            ? `已执行 ${trace.length} 个步骤（含 ${reasoningCount} 段思考）`
+            ? `已执行 ${visibleTrace.length} 个步骤（含 ${reasoningCount} 段思考）`
             : `${executed} (${reasoningCount} thinking)`
           : isZh
-            ? `已执行 ${trace.length} 个步骤`
+            ? `已执行 ${visibleTrace.length} 个步骤`
             : executed;
 
   const beaconTone = activeStep || isRunning
@@ -450,7 +525,230 @@ export function ExecutionTraceSection({
         />
         <span className="codex-trace-summary-text">{summaryText}</span>
       </ForgeSummary>
-      <TraceTimelineList isZh={isZh} trace={trace} />
+      <TraceTimelineList isZh={isZh} trace={visibleTrace} />
+    </ForgeDetails>
+  );
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI_ESCAPE_PATTERN = /\u001B\[[0-?]*[ -/]*[@-~]/g;
+
+export function stripAnsiText(value: string): string {
+  return value.replace(ANSI_ESCAPE_PATTERN, "");
+}
+
+const verificationCommandSchema = z.object({
+  command: z.string(),
+  passed: z.boolean(),
+  exitCode: z.number().nullable().optional(),
+  durationMs: z.number().nullable().optional(),
+  stdout: z.string().nullable().optional(),
+  stderr: z.string().nullable().optional()
+});
+
+const verificationEvaluationSchema = z.object({
+  passed: z.boolean(),
+  summary: z.string().optional(),
+  failedCriteria: z.array(z.string()).optional(),
+  feedback: z.string().nullable().optional()
+});
+
+const verificationOutputSchema = z.object({
+  verifyCommands: z.array(verificationCommandSchema).optional(),
+  evaluation: verificationEvaluationSchema.nullable().optional()
+});
+
+type VerificationCommand = z.infer<typeof verificationCommandSchema>;
+type VerificationEvaluation = z.infer<typeof verificationEvaluationSchema>;
+
+function parseVerificationOutput(raw: string): {
+  verifyCommands: VerificationCommand[];
+  evaluation: VerificationEvaluation | null;
+} | null {
+  try {
+    const parsed = verificationOutputSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) {
+      return null;
+    }
+    const verifyCommands = parsed.data.verifyCommands ?? [];
+    const evaluation = parsed.data.evaluation ?? null;
+    if (verifyCommands.length === 0 && !evaluation) {
+      return null;
+    }
+    return { verifyCommands, evaluation };
+  } catch {
+    return null;
+  }
+}
+
+function formatMilliseconds(ms: number | null | undefined): string | null {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) {
+    return null;
+  }
+  if (ms < 1000) {
+    return `${Math.round(ms)}ms`;
+  }
+  const totalSeconds = ms / 1000;
+  if (totalSeconds < 60) {
+    return `${totalSeconds.toFixed(1)}s`;
+  }
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = Math.round(totalSeconds % 60);
+  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+}
+
+function totalVerificationDuration(commands: VerificationCommand[]): string | null {
+  let total = 0;
+  let hasDuration = false;
+  for (const command of commands) {
+    if (
+      typeof command.durationMs === "number" &&
+      Number.isFinite(command.durationMs) &&
+      command.durationMs >= 0
+    ) {
+      total += command.durationMs;
+      hasDuration = true;
+    }
+  }
+  return hasDuration ? formatMilliseconds(total) : null;
+}
+
+export function VerificationOutputSection({
+  verificationOutput,
+  isZh
+}: {
+  verificationOutput?: string | null;
+  isZh: boolean;
+}) {
+  const raw = verificationOutput ?? "";
+  if (!raw.trim()) {
+    return null;
+  }
+  const parsed = parseVerificationOutput(raw);
+
+  if (!parsed) {
+    const plain = stripAnsiText(raw).trim();
+    if (!plain) {
+      return null;
+    }
+    return (
+      <ForgeDetails
+        className="codex-verify-panel codex-verify-fallback"
+        data-testid="verification-output"
+      >
+        <ForgeSummary className="codex-verify-summary">
+          <StatusBeacon size="sm" tone="neutral" />
+          <span className="codex-verify-summary-text">
+            {isZh ? "验证命令输出" : "Verification output"}
+          </span>
+        </ForgeSummary>
+        <pre className="codex-verify-plain">{plain}</pre>
+      </ForgeDetails>
+    );
+  }
+
+  const { verifyCommands, evaluation } = parsed;
+  const failedCommands = verifyCommands.filter((command) => !command.passed).length;
+  const evaluationFailed = evaluation?.passed === false;
+  const allPassed = failedCommands === 0 && !evaluationFailed;
+  const totalDuration = totalVerificationDuration(verifyCommands);
+
+  let summary: string;
+  if (allPassed) {
+    summary =
+      verifyCommands.length > 0
+        ? isZh
+          ? `自动验证通过 · ${verifyCommands.length}/${verifyCommands.length}`
+          : `Verification passed · ${verifyCommands.length}/${verifyCommands.length}`
+        : isZh
+          ? "自动验证通过"
+          : "Verification passed";
+  } else if (failedCommands > 0) {
+    summary = isZh
+      ? `自动验证未通过 · ${failedCommands}/${verifyCommands.length} 失败`
+      : `Verification failed · ${failedCommands}/${verifyCommands.length} failed`;
+  } else {
+    summary = isZh ? "自动验证未通过 · 评审未通过" : "Verification failed · Review failed";
+  }
+  if (totalDuration) {
+    summary += isZh ? ` · 总耗时 ${totalDuration}` : ` · ${totalDuration} total`;
+  }
+
+  return (
+    <ForgeDetails
+      className={`codex-verify-panel${allPassed ? " is-passed" : " is-failed"}`}
+      data-testid="verification-output"
+      open={!allPassed}
+    >
+      <ForgeSummary className="codex-verify-summary">
+        <StatusBeacon size="sm" tone={allPassed ? "success" : "danger"} />
+        <span className="codex-verify-summary-text">{summary}</span>
+      </ForgeSummary>
+      <div className="codex-verify-body">
+        {verifyCommands.length > 0 ? (
+          <ul className="codex-verify-commands">
+            {verifyCommands.map((result, index) => {
+              const duration = formatMilliseconds(result.durationMs);
+              const stdout = stripAnsiText(result.stdout ?? "");
+              const stderr = stripAnsiText(result.stderr ?? "");
+              return (
+                <li
+                  className={`codex-verify-command${result.passed ? " is-passed" : " is-failed"}`}
+                  key={`${index}-${result.command}`}
+                >
+                  <div className="codex-verify-command-head">
+                    <span className="codex-verify-mark" aria-hidden="true">
+                      {result.passed ? "✓" : "✕"}
+                    </span>
+                    <code className="codex-verify-command-text">{result.command}</code>
+                    <span className="codex-verify-command-meta">
+                      {duration ? <span className="codex-verify-duration">{duration}</span> : null}
+                      {typeof result.exitCode === "number" ? (
+                        <span className="codex-verify-exit">exit {result.exitCode}</span>
+                      ) : null}
+                    </span>
+                  </div>
+                  {stdout.trim() ? (
+                    <pre className="codex-verify-log" data-stream="stdout">
+                      {stdout}
+                    </pre>
+                  ) : null}
+                  {stderr.trim() ? (
+                    <pre className="codex-verify-log is-stderr" data-stream="stderr">
+                      {stderr}
+                    </pre>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {evaluation ? (
+          <div
+            className={`codex-verify-evaluation${evaluation.passed ? " is-passed" : " is-failed"}`}
+            data-testid="verification-evaluation"
+          >
+            <div className="codex-verify-command-head">
+              <span className="codex-verify-mark" aria-hidden="true">
+                {evaluation.passed ? "✓" : "✕"}
+              </span>
+              <span className="codex-verify-evaluation-title">
+                {evaluation.summary?.trim() || (isZh ? "验收评审" : "Exit review")}
+              </span>
+            </div>
+            {evaluation.failedCriteria?.length ? (
+              <ul className="codex-verify-criteria">
+                {evaluation.failedCriteria.map((criterion, index) => (
+                  <li key={`${index}-${criterion}`}>{criterion}</li>
+                ))}
+              </ul>
+            ) : null}
+            {evaluation.feedback?.trim() ? (
+              <pre className="codex-verify-log">{stripAnsiText(evaluation.feedback)}</pre>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </ForgeDetails>
   );
 }

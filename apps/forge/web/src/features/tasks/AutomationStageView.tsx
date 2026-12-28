@@ -32,7 +32,7 @@ import {
   userError
 } from "../../shared/user-error";
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
-import { TraceTimelineList } from "./TaskExecutionTrace";
+import { filterVisibleTrace, TraceTimelineList } from "./TaskExecutionTrace";
 
 type RunFilter = "all" | "findings" | "failed" | "unread";
 
@@ -98,7 +98,7 @@ export function AutomationTraceBlock({
   locale: Locale;
 }) {
   const zh = locale === "zh";
-  const items = trace ?? [];
+  const items = filterVisibleTrace(trace);
   const hasLiveOutput = running && Boolean(liveOutput?.trim());
   const reasoningCount = items.filter((step) => step.kind === "reasoning").length;
 

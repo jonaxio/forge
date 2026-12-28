@@ -25,8 +25,13 @@ import {
 } from "@forge/ui";
 import { userError } from "../../shared/user-error";
 import { getMessages } from "../../i18n";
-import { formatNodeRoleLabel, traceTitle } from "./TaskExecutionTrace";
+import {
+  formatNodeRoleLabel,
+  stripAnsiText,
+  traceTitle
+} from "./TaskExecutionTrace";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
+import { renderColorizedDiff } from "../workspace";
 import {
   getMergeButtonLabel,
   MergeProgressBanner,
@@ -120,6 +125,32 @@ function getReceiptTone(status: string): StatusBadgeTone {
   if (status === "pending_acceptance" || status === "reviewing") return "warning";
   if (status === "failed" || status === "blocked") return "danger";
   return "neutral";
+}
+
+export function WorktreeDiffPanel({
+  patch,
+  isZh
+}: {
+  patch: TaskWorkspaceResult;
+  isZh: boolean;
+}) {
+  const zh = (cn: string, en: string) => (isZh ? cn : en);
+  const { taskViews } = getMessages(isZh ? "zh" : "en");
+  return (
+    <div className="forge-receipt__diff">
+      <div className="forge-receipt__diff-head">
+        <span className="forge-receipt__diff-summary">
+          {patch.summary || zh("没有变更", "No changes")}
+        </span>
+        {patch.truncated ? (
+          <span className="forge-receipt__diff-truncated">
+            {taskViews.incompleteDiff}
+          </span>
+        ) : null}
+      </div>
+      {patch.diff ? renderColorizedDiff(patch.diff) : null}
+    </div>
+  );
 }
 
 export function TaskReview({
@@ -676,26 +707,26 @@ export function TaskReview({
 
               {checks && checks.length > 0 ? (
                 <div className="forge-receipt__checks">
-                  {checks.map((r, i) => (
-                    <ForgeDetails
-                      className={`forge-receipt__check ${
-                        r.passed ? "is-pass" : "is-fail"
-                      }`}
-                      key={i}
-                    >
-                      <ForgeSummary>
-                        <span className="forge-receipt__check-mark">
-                          {r.passed ? "✓" : "✕"}
-                        </span>
-                        <code>{r.command}</code>
-                      </ForgeSummary>
-                      <pre>
-                        {r.stdout}
-                        {r.stdout && r.stderr ? "\n" : ""}
-                        {r.stderr}
-                      </pre>
-                    </ForgeDetails>
-                  ))}
+                  {checks.map((r, i) => {
+                    const stdout = stripAnsiText(r.stdout ?? "");
+                    const stderr = stripAnsiText(r.stderr ?? "");
+                    return (
+                      <ForgeDetails
+                        className={`forge-receipt__check ${
+                          r.passed ? "is-pass" : "is-fail"
+                        }`}
+                        key={i}
+                      >
+                        <ForgeSummary>
+                          <span className="forge-receipt__check-mark">
+                            {r.passed ? "✓" : "✕"}
+                          </span>
+                          <code>{r.command}</code>
+                        </ForgeSummary>
+                        <pre>{`${stdout}${stdout && stderr ? "\n" : ""}${stderr}`}</pre>
+                      </ForgeDetails>
+                    );
+                  })}
                 </div>
               ) : null}
 
@@ -808,12 +839,7 @@ export function TaskReview({
               ) : null}
 
               {ws && patch ? (
-                <pre>
-                  {patch.summary || zh("没有变更", "No changes")}
-                  {"\n"}
-                  {patch.diff}
-                  {patch.truncated && `\n${taskViews.incompleteDiff}`}
-                </pre>
+                <WorktreeDiffPanel isZh={isZh} patch={patch} />
               ) : null}
             </>
           ) : null}

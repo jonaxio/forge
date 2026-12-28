@@ -15,6 +15,149 @@ describe("CLI stream parser", () => {
     }
     expect(incomplete.flush().trace).toEqual([]);
   });
+  it("tracks dsh sessions, tool calls and results while keeping thinking private", () => {
+    const acc = createCliStreamAccumulator("dsh");
+    const send = (value: unknown) => acc.pushChunk(JSON.stringify(value) + "\n");
+
+    const opened = send({ type: "session", sessionId: " session-dsh-1 ", cwd: "/workspace" });
+    expect(opened.sessionId).toBe("session-dsh-1");
+    expect(opened.trace).toEqual([]);
+
+    const thinking = send({ type: "thinking", text: "private chain of thought" });
+    expect(thinking.output).toBe("");
+    expect(thinking.trace).toEqual([]);
+
+    const running = send({
+      type: "tool_call",
+      callId: "call-1",
+      tool: "bash",
+      input: { command: "pnpm test", description: "Run tests" }
+    });
+    expect(running.trace).toEqual([
+      expect.objectContaining({
+        id: "call-1",
+        kind: "command",
+        title: "Bash: pnpm test",
+        detail: "pnpm test",
+        status: "running",
+        startedAt: expect.any(String)
+      })
+    ]);
+
+    const finished = send({
+      type: "tool_result",
+      callId: "call-1",
+      status: "completed",
+      result: "Tests passed"
+    });
+    expect(finished.trace[0]).toMatchObject({
+      id: "call-1",
+      kind: "command",
+      status: "succeeded",
+      output: "Tests passed",
+      startedAt: running.trace[0]?.startedAt,
+      finishedAt: expect.any(String)
+    });
+
+    const failed = send({
+      type: "tool_result",
+      callId: "call-1",
+      status: "completed",
+      result: "Tests failed",
+      error: { name: "CommandError", code: "EEXIT", reason: "exit 1" }
+    });
+    expect(failed.trace[0]).toMatchObject({ status: "failed", output: "Tests failed" });
+
+    send({ type: "text", text: "partial " });
+    send({ type: "final", sessionId: "session-dsh-1", text: "All done" });
+    const final = acc.flush();
+    expect(final.output).toBe("All done");
+    expect(final.sessionId).toBe("session-dsh-1");
+    expect(final.trace).toHaveLength(1);
+    expect(JSON.stringify(final.trace)).not.toContain("private chain of thought");
+  });
+  it("classifies dsh command and file tools and fills missing call ids", () => {
+    const acc = createCliStreamAccumulator("dsh");
+    const send = (value: unknown) => acc.pushChunk(JSON.stringify(value) + "\n");
+
+    send({ type: "tool_call", tool: "exec", input: { command: "ls -la" } });
+    send({ type: "tool_call", tool: "run_command", input: { command: "pnpm lint" } });
+    send({ type: "tool_call", tool: "apply_patch", input: "*** Begin Patch\n*** End Patch" });
+    send({ type: "tool_call", tool: "create_file", input: { file_path: "src/new.ts" } });
+    send({ type: "tool_call", tool: "edit_file", input: { path: "src/a.ts" } });
+    send({ type: "tool_call", tool: "write_file", input: { file_path: "src/b.ts" } });
+
+    const running = acc.getTrace();
+    expect(running).toHaveLength(6);
+    expect(running.map((item) => item.id)).toEqual([
+      "dsh-tool-1",
+      "dsh-tool-2",
+      "dsh-tool-3",
+      "dsh-tool-4",
+      "dsh-tool-5",
+      "dsh-tool-6"
+    ]);
+    expect(running[0]).toMatchObject({
+      kind: "command",
+      title: "exec: ls -la",
+      detail: "ls -la",
+      status: "running"
+    });
+    expect(running[1]).toMatchObject({
+      kind: "command",
+      title: "run_command: pnpm lint",
+      detail: "pnpm lint"
+    });
+    expect(running[2]).toMatchObject({
+      kind: "file_change",
+      title: "apply_patch",
+      detail: "*** Begin Patch\n*** End Patch"
+    });
+    expect(running[3]).toMatchObject({ kind: "file_change", title: "create_file: src/new.ts" });
+    expect(running[4]).toMatchObject({ kind: "file_change", title: "edit_file: src/a.ts" });
+    expect(running[5]).toMatchObject({ kind: "file_change", title: "write_file: src/b.ts" });
+
+    send({
+      type: "tool_result",
+      callId: "dsh-tool-3",
+      status: "completed",
+      result: "",
+      error: { name: "ToolError", code: "E_PATCH" }
+    });
+    expect(acc.getTrace()[2]).toMatchObject({
+      id: "dsh-tool-3",
+      kind: "file_change",
+      status: "failed",
+      output: JSON.stringify({ name: "ToolError", code: "E_PATCH" }),
+      finishedAt: expect.any(String)
+    });
+
+    send({ type: "tool_result", status: "completed", result: "written" });
+    expect(acc.getTrace()[5]).toMatchObject({
+      id: "dsh-tool-6",
+      kind: "file_change",
+      status: "succeeded",
+      output: "written",
+      finishedAt: expect.any(String)
+    });
+
+    send({ type: "tool_call", callId: "call-read", tool: "read_file", input: { file_path: "README.md" } });
+    expect(acc.getTrace().find((item) => item.id === "call-read")).toMatchObject({
+      kind: "tool_call",
+      title: "read_file: README.md",
+      detail: "README.md",
+      status: "running"
+    });
+
+    send({ type: "tool_result", callId: "call-ghost", status: "error", result: "boom" });
+    expect(acc.getTrace().find((item) => item.id === "call-ghost")).toMatchObject({
+      kind: "tool_call",
+      title: "Tool",
+      status: "failed",
+      output: "boom",
+      finishedAt: expect.any(String)
+    });
+  });
   it("allows fallback for a missing agy conversation only before any step", () => {
     const error = JSON.stringify({ event: "result", result: { status: "ERROR", conversation_id: "example",
       num_turns: 0, error: 'conversation "example" not found' } }) + "\n";
