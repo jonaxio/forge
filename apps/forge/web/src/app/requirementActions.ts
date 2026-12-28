@@ -95,7 +95,8 @@ export function requirementActions(
     workflowMode: "dynamic" | "predefined",
     selectedId: string,
     action: "draft" | "preview" | "run",
-    isolated?: boolean
+    isolated?: boolean,
+    modelConfigId?: string
   ) {
     setRequirementStatus({
       kind: "status",
@@ -105,6 +106,7 @@ export function requirementActions(
     try {
       const builtin = defaultWorkflowTemplates.find(template => "builtin:" + template.key === selectedId);
       const result = await createRequirement({
+        modelConfigId,
         body: requirementBody,
         projectId: selectedProjectId || null,
         title: requirementTitle.trim() || requirementBody.trim().split("\n")[0].slice(0, 100),
@@ -237,6 +239,7 @@ export function requirementActions(
 
     const project = projects.find(item => item.id === requirement.projectId);
     setSelectedDecompositionExecutorValue(
+      requirement.modelConfigId ? "model-config:" + requirement.modelConfigId :
       resolveDefaultExecutorOptionValue(
         executorOptions,
         project ?? null,

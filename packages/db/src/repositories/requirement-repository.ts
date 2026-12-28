@@ -49,6 +49,7 @@ export function createRequirementRepository(
         title,
         body: input.body.trim(),
         ...(input.workflowMode ? { workflowMode: input.workflowMode } : {}),
+        ...(input.modelConfigId ? { modelConfigId: input.modelConfigId } : {}),
         ...(input.isolated || input.workspace ? { isolated: true } : {}),
         ...(input.workspace ? { workspace: input.workspace } : {}),
         workflowFileId: input.workflowFileId,

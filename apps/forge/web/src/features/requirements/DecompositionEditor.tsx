@@ -33,6 +33,8 @@ export function DecompositionEditor({
       title: "",
       body: "",
       dependsOn: template ? [template.id] : [],
+      modelConfigId: template ? template.modelConfigId : fallbackOption?.modelConfigId ?? undefined,
+      localCliPreset: template ? template.localCliPreset : fallbackOption?.localCliPreset,
       executorType:
         template?.executorType ??
         (fallbackOption
@@ -188,11 +190,14 @@ export function DecompositionEditor({
                   const value = event.target.value;
                   const selected = executorOptions.find((option) => option.value === value);
                   updateItem(index, {
+                    modelConfigId: selected?.modelConfigId ?? undefined,
+                    localCliPreset: selected?.localCliPreset,
                     executorLabel: selected?.label ?? t.workspace.modelApiExecutorLabel,
                     executorType: readExecutorOptionValue(value, executorOptions).executorType
                   });
                 }}
                 value={
+                  item.modelConfigId ? "model-config:" + item.modelConfigId :
                   executorOptions.find(option => option.label === item.executorLabel)?.value ??
                   executorOptions.find(
                     option =>

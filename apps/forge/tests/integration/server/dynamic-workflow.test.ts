@@ -2,6 +2,17 @@ import { createInMemoryExecutionRepositories, createInMemoryWorkflowFileReposito
 import { expect, it, vi } from "vitest";
 import { configureModel, createPlanningApp } from "./planning-fixtures.js";
 
+it("rejects a stale agent before creating a requirement", async () => {
+  const app = createPlanningApp();
+  const response = await app.request("/api/requirements", {
+    method: "POST", body: JSON.stringify({
+      title: "Goal", body: "Write a report", workflowMode: "dynamic", modelConfigId: "missing"
+    })
+  });
+  expect(response.status).toBe(400);
+  expect(await (await app.request("/api/requirements")).json()).toMatchObject({ requirements: [] });
+});
+
 it("previews, runs dependent tasks without accepting, then saves a reusable project template", async () => {
   const { tasks, requirements, workflowRuns } = createInMemoryExecutionRepositories();
   const files = createInMemoryWorkflowFileRepository();

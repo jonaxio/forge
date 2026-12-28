@@ -15,6 +15,8 @@ export type EditableDecompositionItem = {
   dependsOn: string[];
   orderOnly?: string[];
   executorType: ExecutorType;
+  modelConfigId?: string;
+  localCliPreset?: string | null;
   executorLabel: string;
 };
 
@@ -67,6 +69,8 @@ export function createEditableDecompositionItems(
     orderOnly: item.orderOnly,
     executorLabel: item.executorLabel,
     executorType: item.executorType,
+    modelConfigId: item.modelConfigId,
+    localCliPreset: item.localCliPreset,
     title: item.title
   }));
 }

@@ -76,6 +76,8 @@ Open **[http://localhost:8666](http://localhost:8666)** — both the React Web c
 2. Create a **Project** (bind an existing Git repo or let Forge create a workspace under `~/.forge/workspaces/`).
 3. Start a thread in **Task Mode** or draft a goal in **Workflow Mode**.
 
+In **New Requirement**, enter a goal and press Ctrl/⌘ + Enter to start. Select **Preview before running** to review the plan first. Expand **Workflow and title** for a template or custom name. The suggested agent uses project smart-team tiers and priorities, or compatible configurations with explicit reasoning effort. Simple edits favor speed and complex changes favor depth. You can override the choice before starting or per task in the plan. Delivery still waits for acceptance.
+
 <details>
 <summary><strong>Everyday <code>forge</code> CLI commands</strong></summary>
 

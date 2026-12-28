@@ -50,6 +50,11 @@ export function workflowActions(
   }: Pick<WorkbenchState, "templates" | "navigation" | "board" | "planning" | "projects" | "settings">,
   refreshAttentionInbox: () => Promise<void>
 ) {
+  function taskExecutor(task?: Task) {
+    const id = task?.collaborators?.[0]?.modelConfigId;
+    return id ? "model-config:" + id : resolveDefaultExecutorOptionValue(executorOptions, selectedProject, executionSettings);
+  }
+
   async function handleReviewWorkflowNodeRun(
     taskId: string,
     workflowRunId: string,
@@ -229,11 +234,7 @@ export function workflowActions(
     setWorkflowRunExecutorDialog({
       assignments: createWorkflowRunExecutorAssignments(
         workflow,
-        resolveDefaultExecutorOptionValue(
-          executorOptions,
-          selectedProject,
-          executionSettings
-        )
+        taskExecutor(projectTasks.find(task => task.id === taskId))
       ),
       taskId,
       workflowFileId: workflowFile.id
@@ -336,11 +337,7 @@ export function workflowActions(
         const nodeExecutorAssignments = Object.entries(
           createWorkflowRunExecutorAssignments(
             workflow,
-            resolveDefaultExecutorOptionValue(
-              executorOptions,
-              selectedProject,
-              executionSettings
-            )
+            taskExecutor(task)
           )
         ).map(([nodeId, value]) => ({
           ...readExecutorOptionValue(value, executorOptions),

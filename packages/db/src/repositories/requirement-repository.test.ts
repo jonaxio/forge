@@ -14,6 +14,19 @@ import {
 } from "../index.js";
 
 describe("RequirementRepository", () => {
+  it("keeps old requirements and the chosen agent across repeated initialization", async () => {
+    const sqlite = new Database(":memory:");
+    try {
+      const input = { title: "Existing", body: "Draft", workflowFileId: "wf" };
+      const old = await createRequirementRepository(sqlite).createRequirement(input);
+      sqlite.exec("ALTER TABLE requirements DROP COLUMN model_config_id");
+      const upgraded = createRequirementRepository(sqlite);
+      expect(await upgraded.getRequirement(old.id)).toEqual(old);
+      const next = await upgraded.createRequirement({ ...input, title: "New", modelConfigId: "mc_1" });
+      expect(await createRequirementRepository(sqlite).getRequirement(next.id)).toMatchObject({ modelConfigId: "mc_1" });
+    } finally { sqlite.close(); }
+  });
+
   it("handles legacy two-step deletion without resuming Auto-Loop", async () => {
     const sqlite = new Database(":memory:");
     const requirements = createRequirementRepository(sqlite);

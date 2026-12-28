@@ -45,7 +45,11 @@ export const plannedTasksSchema = z.object({
   stepSkills: z.array(plannedStepSkillSchema).optional(),
   summary: z.string().trim().optional(),
   steps: workflowSteps.optional(),
-  tasks: z.array(plannedTaskSchema.extend({ orderOnly: plannedTaskSchema.shape.dependsOn })).min(1)
+  tasks: z.array(plannedTaskSchema.extend({
+    orderOnly: plannedTaskSchema.shape.dependsOn,
+    modelConfigId: z.string().trim().min(1).optional(),
+    localCliPreset: z.string().trim().min(1).nullable().optional()
+  })).min(1)
 });
 const modelTasks = z.array(plannedTaskSchema.extend(taskResources.shape)).min(1);
 const plannedClarificationSchema = z.object({

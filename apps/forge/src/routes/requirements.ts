@@ -23,6 +23,7 @@ import { type Services } from "../server/services.js";
 import { type RequirementLoop } from "../orchestration/requirements.js";
 
 const createRequirementSchema = z.object({
+  modelConfigId: z.string().trim().min(1).optional(),
   autoLoop: z.boolean().optional(),
   isolated: z.boolean().optional(),
   externalRef: z.string().trim().nullable().optional(),
@@ -112,6 +113,9 @@ export function registerRequirementRoutes(api: Hono, {
 
     try {
       const { workflowMode, workflowFileId, workflowSource, isolated } = payload.data;
+      if (payload.data.modelConfigId) {
+        await getExecutorAssignment(await executionSettings.getExecutionSettings(), payload.data);
+      }
       if (isolated) {
         const defaults = await getProjectDefaults({ projectId: payload.data.projectId ?? null });
         const root = await checkedDirectory(defaults?.workspacePath);
@@ -629,7 +633,8 @@ export function registerRequirementRoutes(api: Hono, {
       const projectDefaults = await getProjectDefaults(requirement);
       const executor = await getExecutorAssignment(
         settings,
-        payload.data,
+        payload.data.executorType || payload.data.modelConfigId || payload.data.localCliPreset
+          ? payload.data : { modelConfigId: requirement.modelConfigId },
         projectDefaults
       );
 
@@ -698,22 +703,20 @@ export function registerRequirementRoutes(api: Hono, {
     }
 
     try {
+      const settings = await executionSettings.getExecutionSettings();
+      const items = await Promise.all(payload.data.tasks.map(async (task, index) => {
+        const executor = task.modelConfigId ? await getExecutorAssignment(settings, task) : {
+          executorLabel: task.executorLabel ?? (task.executorType === "local-cli" ? "Local CLI" : "Model API"),
+          executorType: task.executorType ?? "model-api",
+          localCliPreset: task.localCliPreset
+        };
+        return { ...task, ...executor, modelConfigId: task.modelConfigId, id: task.id ?? `item_${index + 1}`, sortOrder: index };
+      }));
       return c.json({
         decompositionResult:
           await decompositionResults.updateDecompositionResult({
             id: c.req.param("id"),
-            items: payload.data.tasks.map((task, index) => ({
-              body: task.body,
-              dependsOn: task.dependsOn ?? [],
-              orderOnly: task.orderOnly,
-              executorLabel:
-                task.executorLabel ??
-                (task.executorType === "local-cli" ? "Local CLI" : "Model API"),
-              executorType: task.executorType ?? "model-api",
-              id: task.id ?? `item_${index + 1}`,
-              sortOrder: index,
-              title: task.title
-            })),
+            items,
             summary: payload.data.summary ?? ""
           })
       });

@@ -590,6 +590,15 @@ export const en: Messages = {
     draft: "Save draft",
     pause: "Pause scheduling",
     automatic: "AI chooses the steps and runs them. You review the delivery.",
+    launchOptions: "Workflow and title",
+    launchAgent: "Execution agent",
+    autoAgent: "Auto-select",
+    agentReason: {
+      default: "Using default settings", standard: "Balance speed and quality", fast: "Prioritize speed",
+      powerful: "Prioritize deeper reasoning", team: "From the project’s smart team", quota: "Switched because the default agent is out of quota",
+      exhausted: "Quota exhausted. Switch agents or wait for the reset.", manual: "Selected manually",
+      unavailable: "No matching agent is available. Select one manually or save a draft."
+    },
     fixed: "Run the selected steps and review gates. You accept the delivery.",
     saveAs: "Save as template",
     scope: "Save to",
@@ -612,7 +621,7 @@ export const en: Messages = {
     defaultWorkflowHelp:
       "Uses the default Requirement workflow. Custom templates live in Workflow templates.",
     modelRequiredHelp:
-      "Model planning is not configured. Forge will save this Requirement, but it will not create Tasks yet."
+      "Save a draft or configure an agent in Settings before starting."
   },
   progress: {
     ariaLabel: "Forge progress",

@@ -628,6 +628,15 @@ export const zh: Messages = {
     draft: "保存草稿",
     pause: "暂停后续调度",
     automatic: "AI 按目标安排步骤，自动执行，最后由你验收。",
+    launchOptions: "工作流与名称",
+    launchAgent: "执行 Agent",
+    autoAgent: "自动选择",
+    agentReason: {
+      default: "沿用默认配置", standard: "平衡速度与质量", fast: "优先快速处理",
+      powerful: "优先深度推理", team: "来自项目智能团队", quota: "默认 Agent 额度已用尽，已切换",
+      exhausted: "额度已用尽，请切换 Agent 或等待重置", manual: "已手动指定",
+      unavailable: "没有符合条件的 Agent，请手动选择或先保存草稿。"
+    },
     fixed: "按选定模板执行，保留审核点，最后由你验收。",
     saveAs: "沉淀为模板",
     scope: "保存范围",
@@ -650,7 +659,7 @@ export const zh: Messages = {
     defaultWorkflowHelp:
       "创建需求后，可在需求页拆解需求。",
     modelRequiredHelp:
-      "模型配置尚未完成。Forge 会先保存这个需求，但暂时不能拆解需求。"
+      "可先保存草稿，或前往设置配置 Agent 后启动。"
   },
   progress: {
     ariaLabel: "Forge 进展",

@@ -561,6 +561,65 @@ test("confirm saves plan edits before execution and exposes each delivery at rev
   assert.deepEqual(errors, []);
 });
 
+test("a single goal selects an agent for planning and execution and honors manual selection", async t => {
+  const calls = [];
+  const { open, context, errors } = await setupWorkspace(t, [], undefined, undefined, {
+    requirementPlanner: async ({ executor }) => {
+      calls.push(["plan", executor.modelConfigId]);
+      return { kind: "tasks", summary: "Plan", steps: ["write"],
+        items: [{ title: "Write", body: "Write", sortOrder: 0 }] };
+    },
+    taskWorkflowNodeExecutor: async ({ executor }) => {
+      calls.push(["write", executor.modelConfigId]);
+      return "Done";
+    },
+    exitEvaluator: async () => ({ passed: true, summary: "ok", feedback: "", failedCriteria: [] })
+  });
+  async function addAgent(name, effort) {
+    const response = await context.request.post("/api/execution-settings/models", { data: {
+      kind: "model-api", name, modelName: name, modelProvider: "openai", modelApiKey: "test-key",
+      effort, setAsDefault: effort === "low"
+    } });
+    assert.equal(response.status(), 201);
+    return (await response.json()).modelConfig.id;
+  }
+  const fast = await addAgent("Swift", "low");
+  const strong = await addAgent("Deep", "high");
+  const page = await open("/requirements", 1400);
+  for (const manual of [false, true]) {
+    await page.getByRole("button", { name: "New Requirement", exact: true }).click();
+    const goal = page.getByTestId("requirement-body-textarea");
+    const agent = page.getByRole("combobox", { name: "Execution agent" });
+    await goal.fill("Fix a typo");
+    assert.equal(await agent.locator("option:checked").innerText(), "Auto-select · Swift");
+    if (manual) await agent.selectOption("model-config:" + fast);
+    await goal.fill(manual ? "Review database migration" : "Plan a database migration");
+    assert.equal(await agent.locator("option:checked").innerText(), manual ? "Swift" : "Auto-select · Deep");
+    await page.setViewportSize({ width: manual ? 320 : 1400, height: 850 });
+    assert.ok(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await goal.press(manual ? "Meta+Enter" : "Control+Enter");
+    await page.getByText("Pending acceptance", { exact: true }).nth(manual ? 1 : 0).waitFor();
+  }
+  assert.deepEqual(calls, [["plan", strong], ["write", strong], ["plan", fast], ["write", fast]]);
+  await page.evaluate(() => localStorage.setItem("forge.locale", "zh"));
+  await page.reload();
+  await page.getByRole("button", { name: "创建需求", exact: true }).click();
+  const goal = page.getByTestId("requirement-body-textarea");
+  await goal.fill("重构支付模块");
+  await page.getByText("执行前先看方案", { exact: true }).click();
+  assert.ok(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await goal.press("Control+Enter");
+  const executor = page.locator(".decomposition-item-executor-field select").first();
+  await executor.waitFor();
+  assert.equal(await executor.inputValue(), "model-config:" + strong);
+  assert.deepEqual(calls.slice(4), [["plan", strong]]);
+  await executor.selectOption("model-config:" + fast);
+  await page.getByRole("button", { name: "确认并执行", exact: true }).click();
+  await page.locator(".requirement-management-row").getByText("待验收", { exact: true }).nth(2).waitFor();
+  assert.deepEqual(calls.slice(4), [["plan", strong], ["write", fast]]);
+  assert.deepEqual(errors, []);
+});
+
 test("smart workflow starts from an empty library and waits for acceptance", async t => {
   const root = await mkdtemp(join(tmpdir(), "forge-smart-"));
   t.after(() => rm(root, { force: true, recursive: true }));
@@ -581,6 +640,7 @@ test("smart workflow starts from an empty library and waits for acceptance", asy
   const body = page.getByTestId("requirement-body-textarea");
   await body.fill("Draft report");
   await page.setViewportSize({ width: 320, height: 850 });
+  await page.getByText(/^Workflow and title/).click();
   await button("Predefined workflow").click();
   assert.ok(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth));
   await button("Smart workflow").click();
@@ -597,8 +657,9 @@ test("smart workflow starts from an empty library and waits for acceptance", asy
   await page.getByText("Saved to predefined workflows").waitFor();
   assert.deepEqual(await readdir(root), ["Report-workflow.wf"]);
   await button("New Requirement").click();
+  await page.getByText(/^Workflow and title/).click();
   await button("Predefined workflow").click();
-  assert.equal(await page.getByRole("dialog").locator("option:checked").innerText(), "Report workflow");
+  assert.equal(await page.getByRole("combobox", { name: "Predefined workflow" }).locator("option:checked").innerText(), "Report workflow");
   assert.deepEqual(calls, ["write"]);
   assert.deepEqual(errors, []);
 });

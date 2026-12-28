@@ -404,6 +404,7 @@ export type RequirementWorkspace = {
 };
 
 export type Requirement = {
+  modelConfigId?: string;
   workflowMode?: "dynamic" | "predefined";
   isolated?: boolean;
   workspace?: RequirementWorkspace;
@@ -424,6 +425,7 @@ export type Requirement = {
 };
 
 export type CreateRequirementInput = {
+  modelConfigId?: string;
   workflowMode?: "dynamic" | "predefined";
   isolated?: boolean;
   workspace?: RequirementWorkspace;
@@ -477,6 +479,8 @@ export type RequirementRepository = {
 };
 
 export type DecompositionResultItem = {
+  modelConfigId?: string;
+  localCliPreset?: string | null;
   id: string;
   title: string;
   body: string;

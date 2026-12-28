@@ -28,6 +28,7 @@ export type RequirementWorkspace = {
 };
 
 export type Requirement = {
+  modelConfigId?: string;
   id: string;
   projectId: string | null;
   title: string;
@@ -48,6 +49,8 @@ export type Requirement = {
 };
 
 export type DecompositionResultItem = {
+  modelConfigId?: string;
+  localCliPreset?: string | null;
   id: string;
   title: string;
   body: string;
@@ -69,6 +72,7 @@ export type DecompositionResult = {
 };
 
 export type CreateRequirementRequest = {
+  modelConfigId?: string;
   projectId?: string | null;
   title: string;
   body: string;
@@ -93,6 +97,8 @@ export type UpdateDecompositionResultRequest = {
     dependsOn?: string[];
     orderOnly?: string[];
     executorType?: ExecutorType;
+    modelConfigId?: string;
+    localCliPreset?: string | null;
     executorLabel?: string;
   }>;
 };

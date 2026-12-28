@@ -219,6 +219,7 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
   dropLegacyWorkflowFileScopeColumn(sqlite);
   ensureSqliteColumn(db, "workflow_files", "project_id", "TEXT");
   ensureSqliteColumn(db, "requirements", "workflow_mode", "TEXT");
+  ensureSqliteColumn(db, "requirements", "model_config_id", "TEXT");
   ensureSqliteColumn(db, "requirements", "workspace_json", "TEXT");
   ensureSqliteColumn(db, "requirements", "project_id", "TEXT");
   ensureSqliteColumn(db, "tasks", "project_id", "TEXT");

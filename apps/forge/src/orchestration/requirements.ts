@@ -116,7 +116,7 @@ export function createRequirementLoop({
       await decompositionResults.saveDecompositionResult({
         items: inferTaskDependencies(input.plannedDecomposition.items).map(({ id, title, body, sortOrder, dependsOn, orderOnly }) => ({
           id, title, body, sortOrder, dependsOn, orderOnly,
-          ...input.executor
+          ...input.executor, modelConfigId: input.executor.modelConfigId ?? undefined
         })),
         projectId: input.requirement.projectId,
         requirementId: input.requirement.id,
@@ -338,7 +338,7 @@ export function createRequirementLoop({
       const projectDefaults = await getProjectDefaults(activeRequirement);
       const executor = await getExecutorAssignment(
         settings,
-        undefined,
+        { modelConfigId: activeRequirement.modelConfigId },
         projectDefaults
       );
 
@@ -472,7 +472,7 @@ export function createRequirementLoop({
       if ((!current?.autoLoop && !current?.workflowMode) || current.loopStatus !== "running") return current;
       await startTaskWorkflowExecution({
         deferModelExecution: true,
-        nodeExecutorAssignments: parallel
+        nodeExecutorAssignments: parallel && !task.collaborators?.[0]?.modelConfigId
           ? workflow.nodes.map(node => ({ nodeId: node.id, executorType: "model-api" as const }))
           : undefined,
         task,

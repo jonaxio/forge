@@ -110,6 +110,9 @@ export function readExecutorOptionValue(
       ...(matched.modelConfigId ? { modelConfigId: matched.modelConfigId } : {})
     };
   }
+  if (value.startsWith("model-config:")) {
+    throw new Error("Selected agent is unavailable. Select another agent.");
+  }
   if (value === "local-cli" || value.startsWith("local-cli:")) {
     const preset = value.startsWith("local-cli:")
       ? value.replace("local-cli:", "")

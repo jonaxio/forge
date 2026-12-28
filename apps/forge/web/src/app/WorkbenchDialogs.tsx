@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { SegmentedControl, ForgeCheckbox, ForgeButton, ForgeDialog, ForgeSelect, ForgeForm, ForgeInput, ForgeTextarea } from "@forge/ui";
+import { recommendAgent } from "../features/requirements/launch";
+import { ForgeDetails, ForgeSummary, SegmentedControl, ForgeCheckbox, ForgeButton, ForgeDialog, ForgeSelect, ForgeForm, ForgeInput, ForgeTextarea } from "@forge/ui";
 import { ProjectManagerModal } from "../features/projects/ProjectManagerModal";
 import { AnimatePresence } from "motion/react";
 import { WorkflowPreviewGraph } from "../features/workflows/WorkflowPreviewGraph";
@@ -33,7 +34,7 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
       setSelectedPreviewWorkflowId, workflowPreview, workflowFiles, workflowImportStatus
     },
     projects: { selectedProject, selectedProjectId, projects, projectStatus },
-    settings: { skills, isModelConfigured },
+    settings: { skills, isModelConfigured, executorOptions, executionSettings, localCliQuotas },
     planning: {
       requirements, requirementTitle, setRequirementTitle, requirementBody, setRequirementBody,
       requirementStatus
@@ -51,7 +52,6 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
   const requirementFormId = "workbench-requirement-create-form";
   const workflowTemplateFormId = "workflow-template-dialog-form";
   const projectForm = renderProjectForm(workbench, { formId: projectFormId });
-  const isZh = locale === "zh";
   const selectedBuiltinTemplate = selectedPreviewWorkflowId.startsWith("builtin:")
     ? defaultWorkflowTemplates.find(
         (template) => `builtin:${template.key}` === selectedPreviewWorkflowId
@@ -84,6 +84,10 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
   const [isolated, setIsolated] = useState(false);
   const [templateId, setTemplateId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [agent, setAgent] = useState("");
+  const recommendation = recommendAgent(requirementBody, selectedProject, executionSettings, executorOptions, localCliQuotas);
+  const chosen = agent ? executorOptions.find(option => option.value === agent) : recommendation.option;
+  const canStart = Boolean(chosen || (!agent && isModelConfigured && !executionSettings?.modelConfigs?.length));
   const copy = t.workbench;
   const options = useMemo(() => {
     const labels = templateScopeLabels(t);
@@ -102,16 +106,19 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
   const requirementForm = (
     <ForgeForm id={requirementFormId} className="forge-dialog-form composer-form" onSubmit={async event => {
       event.preventDefault();
-      if (busy || (mode === "predefined" && !selected)) return;
+      if (busy || !requirementBody.trim() || (mode === "predefined" && !selected)) return;
       const draft = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "draft";
+      if (!draft && !canStart) return;
       setBusy(true);
       try {
         if (await handleCreateRequirement(
           mode,
           selected?.id ?? "",
           draft ? "draft" : preview ? "preview" : "run",
-          Boolean(selectedProject?.workspacePath && isolated)
+          Boolean(selectedProject?.workspacePath && isolated),
+          chosen?.modelConfigId ?? undefined
         )) {
+          setAgent("");
           setMode("dynamic");
           setPreview(false);
           setIsolated(false);
@@ -126,6 +133,12 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
             className="composer-textarea"
             autoFocus
             data-testid="requirement-body-textarea"
+            onKeyDown={event => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                if (canStart) event.currentTarget.form?.requestSubmit();
+              }
+            }}
             onChange={(event) => setRequirementBody(event.target.value)}
             placeholder={t.hero.bodyPlaceholder}
             required
@@ -135,53 +148,20 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
       </div>
 
       <div className="forge-form-secondary">
-        <div className="forge-form-section-head">
-          <span className="forge-form-section-title">{copy.workflowType}</span>
-        </div>
-        <SegmentedControl<"dynamic" | "predefined">
-          aria-label={copy.workflowType}
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: "dynamic", label: copy.dynamic },
-            { value: "predefined", label: copy.predefined }
-          ]}
-        />
-        {mode === "predefined" && <>
-          <ForgeSelect required aria-label={copy.predefined} value={selected?.id ?? ""} onChange={e => setTemplateId(e.target.value)}>
-            {!selected && <option value="">{t.workspace.unknownWorkflowTemplate}</option>}
-            {[...new Set(options.map(option => option.group))].map(group =>
-              <optgroup key={group} label={group}>
-                {options.filter(option => option.group === group).map(option =>
-                  <option value={option.id} key={option.id}>{option.name}</option>)}
-              </optgroup>)}
+        {executorOptions.length > 0 && <label>
+          {copy.launchAgent}
+          <ForgeSelect aria-label={copy.launchAgent} value={agent} onChange={event => setAgent(event.target.value)}>
+            <option value="">{copy.autoAgent}{recommendation.option && " · " + recommendation.option.label}</option>
+            {agent && !chosen && <option disabled value={agent}>{t.settings.modelMissing}</option>}
+            {executorOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
           </ForgeSelect>
-          {selected?.workflow && (
-            <p className="form-helper">{workflowStepSummary(selected.workflow, selected.steps)}</p>
-          )}
-        </>}
-        <p className="form-helper">{!isModelConfigured ? copy.modelRequiredHelp : mode === "dynamic" ? copy.automatic : copy.fixed}</p>
-      </div>
-
-      <div className="forge-form-secondary">
-        <div className="forge-form-section-head">
-          <span className="forge-form-section-title">
-            {isZh ? "名称与运行选项" : "Title & run options"}
-          </span>
-          <span className="forge-form-section-tag">
-            {isZh ? "可选" : "Optional"}
-          </span>
-        </div>
-        <label>
-          {t.hero.nameLabel}
-          <ForgeInput
-            data-testid="requirement-title-input"
-            minLength={1}
-            onChange={(event) => setRequirementTitle(event.target.value)}
-            placeholder={copy.optionalTitle}
-            value={requirementTitle}
-          />
-        </label>
+        </label>}
+        <p className="form-helper">
+          {!canStart ? (executorOptions.length ? copy.agentReason[agent ? "unavailable" : recommendation.reason] : copy.modelRequiredHelp) : <>
+            {chosen && <>{copy.agentReason[agent ? "manual" : recommendation.reason]} · </>}
+            {mode === "dynamic" ? copy.automatic : copy.fixed}
+          </>}
+        </p>
         <div className="forge-form-check-list">
           {selectedProject?.workspacePath ? (
             <label>
@@ -195,6 +175,46 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
           </label>
         </div>
       </div>
+      <ForgeDetails>
+        <ForgeSummary>{copy.launchOptions} · {mode === "dynamic" ? copy.dynamic : selected?.name}</ForgeSummary>
+        <div className="forge-form-secondary">
+          <div className="forge-form-section-head">
+            <span className="forge-form-section-title">{copy.workflowType}</span>
+          </div>
+          <SegmentedControl<"dynamic" | "predefined">
+            aria-label={copy.workflowType}
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "dynamic", label: copy.dynamic },
+              { value: "predefined", label: copy.predefined }
+            ]}
+          />
+          {mode === "predefined" && <>
+            <ForgeSelect required aria-label={copy.predefined} value={selected?.id ?? ""} onChange={e => setTemplateId(e.target.value)}>
+              {!selected && <option value="">{t.workspace.unknownWorkflowTemplate}</option>}
+              {[...new Set(options.map(option => option.group))].map(group =>
+                <optgroup key={group} label={group}>
+                  {options.filter(option => option.group === group).map(option =>
+                    <option value={option.id} key={option.id}>{option.name}</option>)}
+                </optgroup>)}
+            </ForgeSelect>
+            {selected?.workflow && (
+              <p className="form-helper">{workflowStepSummary(selected.workflow, selected.steps)}</p>
+            )}
+          </>}
+          <label>
+            {t.hero.nameLabel}
+            <ForgeInput
+              data-testid="requirement-title-input"
+              minLength={1}
+              onChange={(event) => setRequirementTitle(event.target.value)}
+              placeholder={copy.optionalTitle}
+              value={requirementTitle}
+            />
+          </label>
+        </div>
+      </ForgeDetails>
     </ForgeForm>
   );
   return (
@@ -298,7 +318,7 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
               <ForgeButton
                 variant="ember"
                 className="cat-action-button"
-                disabled={busy}
+                disabled={busy || !canStart || !requirementBody.trim()}
                 form={requirementFormId}
                 type="submit"
               >

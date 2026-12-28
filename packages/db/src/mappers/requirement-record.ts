@@ -33,6 +33,8 @@ export function normalizeDecompositionItems(items: DecompositionResultItemInput[
       body: item.body.trim(),
       dependsOn,
       orderOnly: item.orderOnly?.filter(source => dependsOn.includes(source)) ?? [],
+      ...(item.modelConfigId ? { modelConfigId: item.modelConfigId } : {}),
+      ...(item.executorType === "local-cli" && item.localCliPreset ? { localCliPreset: item.localCliPreset } : {}),
       executorLabel:
         item.executorLabel?.trim() ||
         (item.executorType === "local-cli" ? "Local CLI" : "Model API"),
@@ -128,6 +130,7 @@ export function toRequirement(row: RequirementRow): Requirement {
     title: row.title,
     body: row.body,
     ...(row.workflowMode === "dynamic" || row.workflowMode === "predefined" ? { workflowMode: row.workflowMode } : {}),
+    ...(row.modelConfigId ? { modelConfigId: row.modelConfigId } : {}),
     ...parseRequirementWorkspace(row.workspaceJson),
     workflowFileId: row.workflowFileId,
     status: row.status as RequirementStatus,

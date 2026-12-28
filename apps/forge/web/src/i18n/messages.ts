@@ -517,6 +517,10 @@ export type Messages = {
     draft: string;
     pause: string;
     automatic: string;
+    launchOptions: string;
+    launchAgent: string;
+    autoAgent: string;
+    agentReason: Record<"default" | "standard" | "fast" | "powerful" | "team" | "quota" | "exhausted" | "manual" | "unavailable", string>;
     fixed: string;
     saveAs: string;
     scope: string;

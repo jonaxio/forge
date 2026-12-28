@@ -106,6 +106,7 @@ export const requirements = sqliteTable("requirements", {
   title: text("title").notNull(),
   body: text("body").notNull(),
   workflowMode: text("workflow_mode"),
+  modelConfigId: text("model_config_id"),
   workflowFileId: text("workflow_file_id").notNull(),
   workspaceJson: text("workspace_json"),
   status: text("status").notNull(),

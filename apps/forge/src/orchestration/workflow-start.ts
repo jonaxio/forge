@@ -109,8 +109,9 @@ export function createWorkflowStarter({
       throw new Error(`Unknown Workflow Node executor assignment: ${unknownAssignment}`);
     }
 
+    const assigned = input.task.mode === "workflow" ? input.task.collaborators?.[0] : undefined;
     const taskDefaultSelection: ExecutorSelection | undefined =
-      input.task.executorType === "local-cli"
+      assigned?.modelConfigId ? { modelConfigId: assigned.modelConfigId } : input.task.executorType === "local-cli"
         ? {
             executorType: "local-cli",
             localCliPreset:

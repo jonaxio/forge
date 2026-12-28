@@ -17,7 +17,6 @@ import type { TaskCollaborationMode } from "../domain.js";
 import type {
   CreateTasksFromDecompositionResultInput,
   Task,
-  TaskCollaborator,
   TaskRepository
 } from "../contracts.js";
 import { normalizeDecompositionItems, toRequirement } from "../mappers/requirement-record.js";
@@ -49,11 +48,15 @@ export function createTaskRepository(sqlite: Database.Database): TaskRepository 
       body: item.body,
       dependsOn: item.dependsOn.map((dependency) => taskIdsByItemId.get(dependency)!),
       orderOnly: item.orderOnly?.filter(id => item.dependsOn.includes(id)).map(id => taskIdsByItemId.get(id)!) ?? [],
-      localCliPreset: null,
+      localCliPreset: item.localCliPreset ?? null,
       executorLabel: item.executorLabel,
       executorType: item.executorType,
       collaborationMode: "single" as const,
-      collaborators: [] as TaskCollaborator[],
+      collaborators: item.modelConfigId ? [{
+        id: "model-config:" + item.modelConfigId, label: item.executorLabel,
+        executorType: item.executorType, modelConfigId: item.modelConfigId,
+        localCliPreset: item.localCliPreset ?? null, role: null
+      }] : [],
       verifyCommands: [] as string[],
       mode: "workflow" as const,
       status: "init" as const,
@@ -69,7 +72,7 @@ export function createTaskRepository(sqlite: Database.Database): TaskRepository 
           createdTasks.map((task) => ({
             ...task,
             collaborationMode: "single",
-            collaboratorsJson: "[]",
+            collaboratorsJson: JSON.stringify(task.collaborators),
             dependsOn: JSON.stringify(task.dependsOn),
             orderOnly: JSON.stringify(task.orderOnly ?? []),
             verifyCommands: "[]"

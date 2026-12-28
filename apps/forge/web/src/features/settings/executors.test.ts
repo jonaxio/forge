@@ -46,6 +46,10 @@ function makeSettings(modelConfigs: ModelConfig[], defaultModelConfigId = modelC
 }
 
 describe("configured executor options", () => {
+  it("does not send a missing agent's work to the default API", () => {
+    expect(() => readExecutorOptionValue("model-config:deleted", [])).toThrow(/unavailable/);
+  });
+
   it("builds options only from ready configured models and excludes unconfigured CLIs or unconfigured APIs", () => {
     const settings = makeSettings([
       {
