@@ -259,14 +259,14 @@ Deep dives: [ARCHITECTURE.md](./ARCHITECTURE.md) · [Docs Index](./docs/README.m
 
 ### Codex automation permissions
 
-In **Automations**, choose **Act automatically** with Codex CLI. New automations in this mode default to **Full access**. Confirm the workspace and permissions once for manual and scheduled runs. Changing either requires fresh confirmation. Report and review runs stay read-only. The default for ordinary Tasks is unchanged.
+In **Automations**, choose **Act automatically** with Codex CLI. New automations in this mode default to **Full access**. Selecting permissions and saving authorizes manual and scheduled runs in the displayed workspace. Report and review runs stay read-only. The default for ordinary Tasks is unchanged.
 
 | Execution permissions | `config.codexSandbox` | Shell access |
 | --- | --- | --- |
 | Full access (default) | `danger-full-access` | Disables the Codex sandbox. Commands can modify files outside the workspace and access credentials available to the host account. Use only for trusted goals. |
 | Workspace access | `workspace-write-network` | Allows workspace edits, network access and local listeners. The sandbox can restrict Git commits and Skill sync in protected directories. |
 
-Existing automations keep their saved permissions. To upgrade an offline automation, edit it, confirm **Full access** and save. Automatic approval controls prompts separately from the sandbox.
+The automation list and detail view show the permissions for the next run. Older automations without a saved Codex permission level stay offline until edited. Select **Full access** or **Workspace access** and click **Save** to apply the change. Saving preserves the paused state and past run reports. Automatic approval controls prompts separately from the sandbox.
 
 Before each run Forge verifies the authorized directory, executor and conflicting CLI flags. The agent checks the goal's prerequisites inside its execution environment before acting, including connectivity, browser startup and write permissions. Full access is still subject to host permissions and available credentials.
 

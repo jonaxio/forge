@@ -121,8 +121,11 @@ export type Messages = {
     automationStatus: Record<AutomationRun["status"], string>;
     codexSandbox: string;
     sandboxNames: Record<CodexSandbox, string>;
-    sandboxConsent: Record<CodexAutomationSandbox, string>;
-    workspacePermissionHint: string;
+    sandboxDescription: Record<CodexAutomationSandbox, string>;
+    offlineAutomationHint: string;
+    permissionChange: (current: string, next: string) => string;
+    automationWorkspace: string;
+    automaticEditsHint: string;
     moreSettings: string;
     taskSettings: string;
     preview: string;

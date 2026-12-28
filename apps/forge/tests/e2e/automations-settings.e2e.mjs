@@ -121,16 +121,13 @@ test("Codex automation defaults to full access and shows incomplete outcomes at 
     assert.equal(await sandbox.inputValue(), "danger-full-access");
     assert.equal(await sandbox.locator("option").count(), 2);
     const save = button(zh ? "保存" : "Save");
-    const consent = dialog.locator(".automation-auth-card").getByRole("checkbox");
-    assert.equal(await consent.isChecked(), false);
-    assert.ok(await save.isDisabled());
-    await consent.check();
+    assert.equal(await dialog.getByRole("checkbox").count(), 0);
+    assert.ok(await save.isEnabled());
+    await dialog.getByText(workspacePath, { exact: true }).waitFor();
     if (zh) {
       await sandbox.selectOption("workspace-write-network");
       await dialog.getByText(/可联网和监听本地端口/).waitFor();
-      assert.equal(await consent.isChecked(), false);
-      assert.ok(await save.isDisabled());
-      await consent.check();
+      assert.ok(await save.isEnabled());
     }
     for (const width of [320, 1400]) {
       await page.setViewportSize({ width, height: 850 });
@@ -140,7 +137,7 @@ test("Codex automation defaults to full access and shows incomplete outcomes at 
     await save.click();
     await button(zh ? "编辑" : "Edit").click();
     assert.equal(await sandbox.inputValue(), zh ? "workspace-write-network" : "danger-full-access");
-    assert.ok(await consent.isChecked());
+    assert.ok(await save.isEnabled());
     await button(zh ? "取消" : "Cancel").click();
     await button(zh ? "立即执行" : "Run now").click();
     const label = zh ? "环境受阻" : "Partially completed";
@@ -152,6 +149,74 @@ test("Codex automation defaults to full access and shows incomplete outcomes at 
     await page.close();
   }
   assert.deepEqual(calls, ["danger-full-access", "workspace-write-network"]);
+  assert.deepEqual(errors, []);
+});
+
+test("an offline Codex automation upgrades on save without resuming or changing earlier reports", async t => {
+  const workspacePath = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  const automationRepository = createSqliteAutomationRepository();
+  const calls = [];
+  const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined, async input => {
+    calls.push(input.codexSandbox);
+    return { stdout: '{"status":"succeeded","summary":"Verified with new permissions"}' };
+  }, { automationRepository });
+  const updated = await context.request.patch("/api/projects/" + project.id, {
+    data: { workspacePath }
+  });
+  assert.ok(updated.ok());
+  const { executionSettings } = await (await context.request.get("/api/execution-settings")).json();
+  const modelConfigId = executionSettings.modelConfigs.find(model => model.localCliPreset === "codex").id;
+  const id = "offline-patrol";
+  const nextAt = "2030-01-01T00:00:00Z";
+  automationRepository.save({
+    id, projectId: project.id, enabled: false, nextAt,
+    config: { name: "Offline patrol", goal: "Verify reports", intervalMinutes: 360,
+      mode: "execute", notify: "changes", modelConfigId, executorType: "local-cli",
+      localCliPreset: "codex", authorizedWorkspace: workspacePath }
+  });
+  const timestamp = "2026-01-01T00:00:00Z";
+  automationRepository.start({
+    id: "offline-run", automationId: id, startedAt: timestamp, finishedAt: timestamp,
+    status: "partial", unread: false,
+    result: { summary: "No network", findings: [], mode: "execute", codexSandbox: "workspace-write" }
+  });
+  await context.addInitScript(() => localStorage.setItem("forge.locale", "zh"));
+  const page = await open("/tasks", 1400);
+  await page.locator(".codex-sidebar").getByText("Offline patrol", { exact: true }).click();
+  const stage = page.getByTestId("automation-stage-view");
+  const warning = stage.getByText(/当前仅可离线写入工作区/);
+  await warning.waitFor();
+  const dialog = page.getByRole("dialog");
+  const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+  const read = () => automationRepository.list(project.id)[0];
+  await button(stage, "编辑").click();
+  const sandbox = dialog.getByRole("combobox", { name: "Codex 执行权限" });
+  assert.equal(await sandbox.inputValue(), "danger-full-access");
+  await dialog.getByText(/当前为「仅工作区（离线）」，保存后切换为「完全访问/).waitFor();
+  await sandbox.selectOption("workspace-write-network");
+  await dialog.getByText(/保存后切换为「工作区权限」/).waitFor();
+  await button(dialog, "取消").click();
+  assert.equal(read().config.codexSandbox, undefined);
+  await warning.waitFor();
+  await page.setViewportSize({ width: 320, height: 850 });
+  await button(stage, "编辑").click();
+  await dialog.getByText(/保存后切换为「完全访问/).waitFor();
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await button(dialog, "保存").click();
+  await dialog.waitFor({ state: "hidden" });
+  await warning.waitFor({ state: "detached" });
+  await stage.getByText("完全访问（关闭沙箱）", { exact: true }).waitFor();
+  assert.equal(read().config.codexSandbox, "danger-full-access");
+  assert.equal(read().config.authorizedWorkspace, workspacePath);
+  assert.equal(read().config.modelConfigId, modelConfigId);
+  assert.equal(read().enabled, false);
+  assert.equal(read().nextAt, nextAt);
+  assert.deepEqual(calls, []);
+  await button(stage, "立即执行").click();
+  await stage.getByText("Verified with new permissions").waitFor();
+  assert.deepEqual(calls, ["danger-full-access"]);
+  assert.equal(automationRepository.history(id).at(-1).result.codexSandbox, "workspace-write");
   assert.deepEqual(errors, []);
 });
 

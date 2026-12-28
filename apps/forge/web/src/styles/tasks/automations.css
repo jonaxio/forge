@@ -409,56 +409,17 @@ select.automation-clock-select,
   color: var(--forge-ink-muted);
 }
 
-/* Auto-edit confirmation card */
 .automation-auth-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 12px 13px;
-  border-radius: var(--forge-radius-control);
-  border: 1px solid rgba(255, 214, 10, 0.34);
-  border-left: 3px solid #ffd60a;
-  background: rgba(255, 214, 10, 0.06);
+  gap: 6px;
+  min-width: 0;
 }
 
-.automation-auth-card.is-confirmed {
-  border-color: rgba(48, 209, 88, 0.32);
-  border-left-color: #30d158;
-  background: rgba(48, 209, 88, 0.06);
-}
-
-.automation-auth-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.automation-auth-head strong {
-  font-size: 12.5px;
-  font-weight: 650;
-  color: var(--forge-ink-primary);
-}
-
-.automation-auth-badge {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(255, 214, 10, 0.14);
-  color: #ffd60a;
-  font-size: 11px;
-  font-weight: 580;
-}
-
-.automation-auth-card.is-confirmed .automation-auth-badge {
-  background: rgba(48, 209, 88, 0.16);
-  color: #30d158;
-}
-
-.automation-auth-desc {
+.automation-offline-hint {
+  color: var(--forge-warning-fg);
   font-size: 12px;
   line-height: 1.5;
-  color: var(--forge-ink-secondary);
 }
 
 .automation-auth-path {
@@ -469,7 +430,7 @@ select.automation-clock-select,
   padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid var(--forge-border-subtle);
-  background: rgba(9, 10, 14, 0.65);
+  background: var(--forge-surface-inset);
 }
 
 .automation-auth-path strong {
@@ -485,6 +446,10 @@ select.automation-clock-select,
 }
 
 .automation-auth-warning {
+  padding: 12px;
+  border: 1px solid var(--forge-warning-border);
+  border-radius: var(--forge-radius-control);
+  background: var(--forge-warning-bg);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -509,20 +474,14 @@ select.automation-clock-select,
   color: var(--forge-ink-secondary);
 }
 
-.automation-auth-check {
-  display: flex;
-  flex-direction: row !important;
-  align-items: center !important;
-  gap: 8px;
-  font-size: 12.5px !important;
-  font-weight: 580 !important;
-  color: var(--forge-ink-primary) !important;
-  cursor: pointer;
-}
-
 .automation-footer-hint {
   font-size: 12px;
   color: var(--forge-ink-subtle);
+}
+
+.automation-footer-hint[role="status"] {
+  color: var(--forge-warning-fg);
+  line-height: 1.5;
 }
 
 .automation-footer-summary {

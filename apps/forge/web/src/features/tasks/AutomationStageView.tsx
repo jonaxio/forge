@@ -33,6 +33,7 @@ import {
   userError
 } from "../../shared/user-error";
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
+import { SavedAutomationPermissions } from "./AutomationPermissions";
 import { filterVisibleTrace, TraceTimelineList } from "./TaskExecutionTrace";
 
 type RunFilter = "all" | "findings" | "incomplete" | "unread";
@@ -467,6 +468,7 @@ export function AutomationStageView({
               >
                 {modeLabel(item.config.mode)}
               </span>
+              <SavedAutomationPermissions locale={locale} sandbox={item.effectiveCodexSandbox} />
             </div>
           </div>
 

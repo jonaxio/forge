@@ -4,6 +4,7 @@ import { apiUrl } from "./http.js";
 
 export type AutomationEntry = Automation & {
   runs: AutomationRun[];
+  effectiveCodexSandbox?: AutomationConfig["codexSandbox"];
   unread: number;
   running?: boolean;
 };

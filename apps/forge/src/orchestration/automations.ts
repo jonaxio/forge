@@ -4,7 +4,7 @@ import { generateText } from "ai";
 import { z } from "zod";
 import type { Automation, AutomationConfig, AutomationRun } from "@forge/db";
 import type { Services } from "../server/services.js";
-import type { ExecutorResolver } from "./executors.js";
+import type { ExecutorResolver, ExecutorSelection } from "./executors.js";
 import {
   buildEffectiveCliExtraArgs,
   createPlanningLanguageModel,
@@ -248,6 +248,14 @@ export function nextAt(scheduleOrConfig: Pick<AutomationConfig, "schedule" | "in
   return computeNextAutomationRunAt(schedule, now);
 }
 
+export function effectiveCodexSandbox(config: AutomationConfig, executor: ExecutorSelection) {
+  if (config.mode !== "execute" || executor.executorType !== "local-cli" || executor.localCliPreset !== "codex") {
+    return undefined;
+  }
+  // A saved authorization without an explicit sandbox only covers workspace writes.
+  return config.codexSandbox ?? "workspace-write";
+}
+
 export function createAutomations(services: Services & ExecutorResolver) {
   const { automations, projects, executionSettings, realtimeEvents, runLocalCliPrompt } = services;
   const activeControllers = new Map<string, AbortController>();
@@ -276,13 +284,12 @@ export function createAutomations(services: Services & ExecutorResolver) {
       const effective = resolveSettingsForExecutor(settings, executor);
       const effectiveEffort = resolveEffectiveEffort(settings, executor);
       run.result.executor = executor.executorLabel;
-      const codexExecution = write && executor.executorType === "local-cli" && executor.localCliPreset === "codex";
-      if (!codexExecution && config.codexSandbox) {
+      const sandbox = effectiveCodexSandbox(config, executor);
+      if (!sandbox && config.codexSandbox) {
         throw new AutomationBlocked("Codex permissions require Codex CLI in execute mode.");
       }
-      if (codexExecution) {
-        // A saved authorization without an explicit sandbox only covers workspace writes.
-        run.result.codexSandbox = config.codexSandbox ?? "workspace-write";
+      if (sandbox) {
+        run.result.codexSandbox = sandbox;
         await checkCodexPermissions(project.workspacePath!, effective.localCliExtraArgs);
         controller.signal.throwIfAborted();
       }

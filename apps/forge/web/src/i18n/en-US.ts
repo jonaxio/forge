@@ -120,11 +120,14 @@ export const en: Messages = {
       "workspace-write": "Workspace only (offline)", "workspace-write-network": "Workspace access",
       "danger-full-access": "Full access (no sandbox)"
     },
-    sandboxConsent: {
-      "workspace-write-network": "I allow scheduled workspace changes, network requests and local listeners.",
-      "danger-full-access": "I allow this automation to run unsandboxed commands, use the network, read and write files outside the workspace and use my account’s credentials."
+    sandboxDescription: {
+      "workspace-write-network": "Allows network access and local listeners. The sandbox may restrict Git commits and Skill sync.",
+      "danger-full-access": "Saving allows Codex to run unsandboxed commands, access the network and your account’s credentials, and read and write files outside the workspace."
     },
-    workspacePermissionHint: "Allows network access and local listeners. The sandbox may restrict Git commits and Skill sync.",
+    offlineAutomationHint: "Offline workspace only. Edit and save permissions to enable network access.",
+    permissionChange: (current, next) => `Saving changes permissions from “${current}” to “${next}”.`,
+    automationWorkspace: "Working directory",
+    automaticEditsHint: "Saving allows this automation to edit files and run commands here without asking each time.",
     moreSettings: "More settings",
     taskSettings: "Task settings",
     preview: "Local preview and checks",

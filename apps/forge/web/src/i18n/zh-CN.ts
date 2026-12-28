@@ -120,11 +120,14 @@ export const zh: Messages = {
       "workspace-write": "仅工作区（离线）", "workspace-write-network": "工作区权限",
       "danger-full-access": "完全访问（关闭沙箱）"
     },
-    sandboxConsent: {
-      "workspace-write-network": "允许定时修改工作区、访问网络和监听本地端口。",
-      "danger-full-access": "允许此任务定时在沙箱外运行命令、联网、读写工作区外的文件，并使用本机账号可用的凭据。"
+    sandboxDescription: {
+      "workspace-write-network": "可联网和监听本地端口。沙箱可能限制 Git 提交和 Skill 同步。",
+      "danger-full-access": "保存后，Codex 可在沙箱外运行命令、联网、读写工作区外的文件，并使用本机账号可用的凭据。"
     },
-    workspacePermissionHint: "可联网和监听本地端口。沙箱可能限制 Git 提交和 Skill 同步。",
+    offlineAutomationHint: "当前仅可离线写入工作区。请编辑并保存执行权限以启用联网。",
+    permissionChange: (current, next) => `当前为「${current}」，保存后切换为「${next}」。`,
+    automationWorkspace: "执行目录",
+    automaticEditsHint: "保存后，任务可在此目录自动修改文件并运行命令，无需逐次确认。",
     moreSettings: "更多设置",
     taskSettings: "任务设置",
     preview: "本地预览与验证",

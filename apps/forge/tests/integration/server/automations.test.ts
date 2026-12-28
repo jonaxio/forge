@@ -128,10 +128,14 @@ describe("project automations", () => {
   });
 
   it.each([undefined, "workspace-write"] as const)("preserves earlier workspace-only grants (%s)", async codexSandbox => {
-    const { id, repo, project, send, calls } = await setupCodex({ status: "blocked", summary: "No network" });
+    const { id, repo, project, send, calls, app, path } = await setupCodex({ status: "blocked", summary: "No network" });
+    const read = async () => (await (await app.request(path + "?history=1")).json())[0];
+    expect((await read()).effectiveCodexSandbox).toBeUndefined();
     const item = repo.list(project.id)[0]!;
     const execute = { ...config, mode: "execute" } as const;
     repo.save({ ...item, config: { ...execute, authorizedWorkspace: project.workspacePath, codexSandbox } });
+    expect((await read()).effectiveCodexSandbox).toBe("workspace-write");
+    expect(repo.list(project.id)[0]?.config.codexSandbox).toBe(codexSandbox);
     const updated = { op: "save", id, config: { ...execute, codexSandbox: "danger-full-access" } };
     expect((await send(updated)).status).toBe(400);
     await send({ op: "run", id });
@@ -140,6 +144,9 @@ describe("project automations", () => {
     expect(repo.history(id)[0]).toMatchObject({ status: "blocked", result: { codexSandbox: "workspace-write" } });
     expect((await send({ ...updated, authorize: project.workspacePath })).status).toBe(200);
     expect(repo.list(project.id)[0]?.config.codexSandbox).toBe("danger-full-access");
+    expect(await read()).toMatchObject({
+      effectiveCodexSandbox: "danger-full-access", runs: [{ result: { codexSandbox: "workspace-write" } }]
+    });
   });
 
   it.each([

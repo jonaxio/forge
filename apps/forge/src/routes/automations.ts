@@ -14,7 +14,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { Services } from "../server/services.js";
 import type { ExecutorResolver } from "../orchestration/executors.js";
-import { nextAt, type createAutomations } from "../orchestration/automations.js";
+import { effectiveCodexSandbox, nextAt, type createAutomations } from "../orchestration/automations.js";
 
 const id = z.string().trim().min(1);
 const command = z.discriminatedUnion("op", [
@@ -79,12 +79,25 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
   const { automations, projects, executionSettings, workflowFiles, workflowRuns, tasks, requirements } = services;
   const path = "/projects/:projectId/automations";
   const busy = new Set<string>();
-  api.get(path, c => {
-    const items = automations.list(c.req.param("projectId"));
-    const results = items.map(item => ({
-      ...item, unread: automations.unread(item.id),
-      running: automations.isRunning(item.id),
-      runs: c.req.query("history") === "1" ? automations.history(item.id) : []
+  api.get(path, async c => {
+    const projectId = c.req.param("projectId");
+    const items = automations.list(projectId);
+    const [settings, projectList] = items.some(item => item.config.mode === "execute")
+      ? await Promise.all([executionSettings.getExecutionSettings(), projects.listProjects()])
+      : [];
+    const project = projectList?.find(p => p.id === projectId);
+    const results = await Promise.all(items.map(async item => {
+      const { config } = item;
+      // Keep the list readable if a saved model has since been removed.
+      const executor = config.mode === "execute" && settings && project
+        ? await services.getExecutorAssignment(settings, config, project).catch(() => undefined)
+        : undefined;
+      return {
+        ...item, unread: automations.unread(item.id),
+        effectiveCodexSandbox: executor ? effectiveCodexSandbox(config, executor) : undefined,
+        running: automations.isRunning(item.id),
+        runs: c.req.query("history") === "1" ? automations.history(item.id) : []
+      };
     }));
     return c.json(results);
   });

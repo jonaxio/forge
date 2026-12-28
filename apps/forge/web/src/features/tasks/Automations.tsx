@@ -24,7 +24,6 @@ import type { ModelChoice } from "./task-models";
 import {
   ForgeAlert,
   ForgeButton,
-  ForgeCheckbox,
   ForgeDetails,
   ForgeDialog,
   ForgeForm,
@@ -45,7 +44,7 @@ import {
   userError
 } from "../../shared/user-error";
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
-import { AutomationPermissions } from "./AutomationPermissions";
+import { AutomationPermissions, SavedAutomationPermissions } from "./AutomationPermissions";
 import { automationStatusTone, AutomationTraceBlock } from "./AutomationStageView";
 
 function createDefaultConfig(): AutomationConfig {
@@ -161,7 +160,6 @@ export function Automations({
   const [draft, edit] = useState<AutomationConfig | null>(null);
   const [rawTimeout, setRawTimeout] = useState("");
   const [scheduleValid, setScheduleValid] = useState(true);
-  const [authorization, authorize] = useState<Pick<AutomationConfig, "authorizedWorkspace" | "codexSandbox"> | null>(null);
   const [template, setTemplate] = useState("");
   const [removing, remove] = useState(false);
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -227,12 +225,6 @@ export function Automations({
         : zh
           ? "直接自动改"
           : "Auto-edit";
-
-  const workspaceFolderName = useMemo(() => {
-    if (!project.workspacePath) return "";
-    const parts = project.workspacePath.replace(/\/+$/, "").split(/[\\/]/);
-    return parts.at(-1) || project.workspacePath;
-  }, [project.workspacePath]);
 
   useEffect(() => {
     let active = true;
@@ -341,16 +333,18 @@ export function Automations({
   }, [eligibleModels, projectDefaultModel]);
 
   const resolvedExecutorType =
-    selectedModel?.executorType ?? project.defaultExecutorType;
+    selectedModel?.executorType ?? draft?.executorType ?? project.defaultExecutorType;
   const resolvedLocalCliPreset =
     selectedModel?.localCliPreset ??
-    (selectedModel ? null : project.defaultLocalCliPreset);
+    (selectedModel ? null : draft?.localCliPreset ?? project.defaultLocalCliPreset);
   const cli = resolvedExecutorType === "local-cli";
   const codexExecution = cli && resolvedLocalCliPreset === "codex" && draft?.mode === "execute";
   const sandbox = draft?.codexSandbox === "workspace-write-network" ? draft.codexSandbox : defaultCodexAutomationSandbox;
   const codexSandbox = codexExecution ? sandbox : undefined;
-  const authorized = Boolean(project.workspacePath &&
-    authorization?.authorizedWorkspace === project.workspacePath && authorization.codexSandbox === codexSandbox);
+  const savedSandbox = current?.effectiveCodexSandbox;
+  const permissionChange = savedSandbox && codexSandbox && savedSandbox !== codexSandbox
+    ? copy.permissionChange(copy.sandboxNames[savedSandbox], copy.sandboxNames[codexSandbox])
+    : "";
 
   const draftSchedule = useMemo(
     () =>
@@ -383,7 +377,7 @@ export function Automations({
       draft.goal.trim() &&
       scheduleValid &&
       timeoutValid &&
-      (draft.mode !== "execute" || (authorized && executeReady))
+      (draft.mode !== "execute" || executeReady)
   );
 
   const saveBlockerHint = useMemo(() => {
@@ -397,12 +391,9 @@ export function Automations({
       if (!executeReady) {
         return zh ? "需指定本地 CLI 执行模型" : "Choose a Local CLI executor";
       }
-      if (!authorized) {
-        return zh ? "请先勾选「自动修改确认」" : "Confirm automatic edits first";
-      }
     }
     return "";
-  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, authorized, zh]);
+  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, zh]);
 
   function reset() {
     remove(false);
@@ -410,7 +401,6 @@ export function Automations({
     edit(null);
     setRawTimeout("");
     setScheduleValid(true);
-    authorize(null);
     setError("");
   }
 
@@ -428,7 +418,6 @@ export function Automations({
       schedule: normalizeAutomationSchedule(item.config)
     });
     setRawTimeout(item.config.timeoutMinutes ? String(item.config.timeoutMinutes) : "");
-    authorize(item.config.mode === "execute" ? item.config : null);
   }
 
   async function submit(command: AutomationCommand) {
@@ -491,7 +480,6 @@ export function Automations({
 
   function handleModeChange(nextMode: AutomationConfig["mode"]) {
     if (!draft || draft.mode === nextMode) return;
-    authorize(null);
     // When switching to auto-execute while project default is not a Local CLI, auto-pick a ready Local CLI if available.
     if (
       nextMode === "execute" &&
@@ -514,7 +502,6 @@ export function Automations({
   function applyStarterPreset(preset: StarterPreset) {
     if (!draft) return;
     const schedule = preset.schedule(getBrowserTimeZone());
-    authorize(null);
     edit({
       ...draft,
       name: zh ? preset.zhName : preset.enName,
@@ -536,7 +523,7 @@ export function Automations({
         intervalMinutes: automationScheduleIntervalMinutes(draftSchedule),
         codexSandbox
       },
-      authorize: draft.mode === "execute" ? authorization?.authorizedWorkspace : undefined
+      authorize: draft.mode === "execute" ? project.workspacePath ?? undefined : undefined
     });
   }
 
@@ -606,8 +593,8 @@ export function Automations({
             footer={
               draft ? (
                 <div className="forge-dialog__footer-split">
-                  {saveBlockerHint ? (
-                    <span className="automation-footer-hint">{saveBlockerHint}</span>
+                  {saveBlockerHint || permissionChange ? (
+                    <span className="automation-footer-hint" role="status">{saveBlockerHint || permissionChange}</span>
                   ) : (
                     <span className="automation-footer-hint">
                       {zh ? "⌘/Ctrl + Enter 快捷保存" : "⌘/Ctrl + Enter to save"}
@@ -792,7 +779,6 @@ export function Automations({
                         value={selectedModel?.id ?? ""}
                         onChange={(e) => {
                           const model = models.find((m) => m.id === e.target.value);
-                          authorize(null);
                           edit({
                             ...draft,
                             modelConfigId: model?.modelConfigId ?? null,
@@ -894,18 +880,11 @@ export function Automations({
                       <AutomationPermissions
                         locale={locale}
                         sandbox={sandbox}
-                        onSandboxChange={codexSandbox => {
-                          authorize(null);
-                          edit({ ...draft, codexSandbox });
-                        }}
+                        onSandboxChange={codexSandbox => edit({ ...draft, codexSandbox })}
                       />
                     )}
                     {draft.mode === "execute" ? (
-                      <div
-                        className={`automation-auth-card${
-                          authorized && executeReady ? " is-confirmed" : ""
-                        }`}
-                      >
+                      <div className="automation-auth-card">
                         {!executeReady ? (
                           <div className="automation-auth-warning">
                             <div className="automation-auth-copy">
@@ -922,13 +901,10 @@ export function Automations({
                                     : "Choose a ready Local CLI executor above first."}
                               </span>
                             </div>
-                            {project.workspacePath &&
-                            !executeReady &&
-                            firstReadyLocalCli ? (
+                            {project.workspacePath && firstReadyLocalCli ? (
                               <ForgeButton
                                 size="xs"
                                 onClick={() => {
-                                  authorize(null);
                                   edit({
                                     ...draft,
                                     modelConfigId: firstReadyLocalCli.modelConfigId ?? null,
@@ -945,40 +921,11 @@ export function Automations({
                           </div>
                         ) : (
                           <>
-                            <div className="automation-auth-head">
-                              <strong>{zh ? "自动修改确认" : "Confirm automatic edits"}</strong>
-                              <span className="automation-auth-badge">
-                                {authorized
-                                  ? zh
-                                    ? "已确认"
-                                    : "Confirmed"
-                                  : zh
-                                    ? "勾选后可保存"
-                                    : "Required to save"}
-                              </span>
-                            </div>
-                            <p className="automation-auth-desc">
-                              {zh
-                                ? "到点触发时会在下面目录中按目标自主检查、修改文件并运行所需命令，执行前不再逐次询问："
-                                : "Scheduled runs can inspect, edit files, and run commands in this folder end-to-end without asking each time:"}
-                            </p>
                             <div className="automation-auth-path">
-                              <strong>{workspaceFolderName}</strong>
+                              <strong>{copy.automationWorkspace}</strong>
                               <code>{project.workspacePath}</code>
                             </div>
-                            <label className="automation-auth-check">
-                              <ForgeCheckbox
-                                checked={authorized}
-                                onChange={e => authorize(e.target.checked
-                                  ? { authorizedWorkspace: project.workspacePath ?? undefined, codexSandbox }
-                                  : null)}
-                              />
-                              <span>
-                                {codexExecution ? copy.sandboxConsent[sandbox] : zh
-                                  ? "我已了解风险，允许定时修改这个目录"
-                                  : "I understand and allow scheduled changes to this folder"}
-                              </span>
-                            </label>
+                            {!codexExecution && <small>{copy.automaticEditsHint}</small>}
                           </>
                         )}
                       </div>
@@ -1172,6 +1119,7 @@ export function Automations({
                               >
                                 {modeLabel(item.config.mode)}
                               </span>
+                              <SavedAutomationPermissions locale={locale} sandbox={item.effectiveCodexSandbox} />
                               {latestRun ? (
                                 <span className="automation-meta-item automation-meta-last-run">
                                   <StatusBeacon
@@ -1283,6 +1231,7 @@ export function Automations({
                       </StatusBadge>
                       <strong>{scheduleSummary(current.config)}</strong>
                       <span>· {modeLabel(current.config.mode)}</span>
+                      <SavedAutomationPermissions locale={locale} sandbox={current.effectiveCodexSandbox} />
                     </div>
                     <span>
                       {current.enabled
