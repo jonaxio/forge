@@ -257,6 +257,10 @@ Deep dives: [ARCHITECTURE.md](./ARCHITECTURE.md) · [Docs Index](./docs/README.m
 
 > **Security Boundary**: Forge is an actively evolving, single-user self-hosted platform backed by local SQLite. Always place TLS and access controls in front of non-loopback deployments and protect your SQLite file and host account. See [SECURITY.md](./SECURITY.md) for vulnerability reporting.
 
+### Direct Task timeouts
+
+For a direct Task's primary Local CLI agent, the node timeout measures inactivity (600 seconds by default). New output or a changed execution trace resets the timer. The Workflow Run duration limit (3600 seconds by default) still counts from the start of the run, including retries. Explicit node timeouts remain fixed. Automations use their own timeout and permissions. Continuing a report as a Task uses the Task settings.
+
 ### Codex automation permissions
 
 In **Automations**, choose **Act automatically** with Codex CLI. New automations in this mode default to **Full access**. Selecting permissions and saving authorizes manual and scheduled runs in the displayed workspace. Report and review runs stay read-only. The default for ordinary Tasks is unchanged.

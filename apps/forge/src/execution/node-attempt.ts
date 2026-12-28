@@ -12,6 +12,11 @@ export async function executeNodeAttempt(
 ) {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, input.signal]);
+  const budgetSeconds = input.settings.maxWorkflowDurationSeconds ?? 3600;
+  const deadline = Date.parse(input.workflowRun.createdAt) + budgetSeconds * 1000;
+  const watchProgress = input.workflowFile.id === "direct-task" &&
+    input.node.type === "direct-agent" && input.executor?.executorType === "local-cli" &&
+    input.node.exit.timeoutSeconds === undefined && budgetSeconds > 0 && Number.isFinite(deadline);
   let latestTrace: NodeRunTraceItem[] = [];
   let latestSessionId = input.nodeRun.sessionId ?? null;
   let pending: NodeExecutionProgress | undefined;
@@ -70,11 +75,12 @@ export async function executeNodeAttempt(
       : pending?.trace;
     const mergedOutput = progress.output ?? pending?.output;
     const mergedSessionId = progress.sessionId ?? pending?.sessionId;
-    const contentSignature = `${mergedSessionId ?? ""}:${mergedOutput?.length ?? 0}:${(mergedTrace ?? [])
+    const contentSignature = `${mergedSessionId ?? ""}:${mergedOutput ?? ""}:${(mergedTrace ?? [])
       .map((item) => `${item.id}:${item.status}:${item.title}:${item.output?.length ?? 0}`)
       .join("|")}`;
     if (contentSignature === lastContentSignature) return;
     lastContentSignature = contentSignature;
+    if (watchProgress && (progress.output || progress.trace?.length)) timer?.refresh();
 
     pending = {
       output: mergedOutput,
@@ -102,10 +108,17 @@ export async function executeNodeAttempt(
 
   const timer = input.timeoutMs > 0 ? setTimeout(() => {
     controller.abort(new Error(
-      `Workflow Node "${input.node.id}" timed out after ${input.timeoutMs / 1000}s`
+      `Workflow Node "${input.node.id}" timed out after ${input.timeoutMs / 1000}s` +
+        (watchProgress ? " without progress" : "")
     ));
   }, input.timeoutMs) : undefined;
   timer?.unref?.();
+  const budgetError = new Error(`Workflow duration budget exceeded (${budgetSeconds}s)`);
+  const expireBudget = () => controller.abort(budgetError);
+  const remainingMs = deadline - Date.now();
+  if (watchProgress && remainingMs <= 0) expireBudget();
+  const budgetTimer = watchProgress && remainingMs > 0
+    ? setTimeout(expireBudget, remainingMs).unref() : undefined;
   let rejectAbort: (reason: unknown) => void;
   const aborted = new Promise<never>((_, reject) => { rejectAbort = reject; });
   const onAbort = () => rejectAbort(signal.reason);
@@ -114,7 +127,8 @@ export async function executeNodeAttempt(
     signal.addEventListener("abort", onAbort, { once: true });
     const result = await Promise.race([
       aborted,
-      execute({ ...input, onProgress, signal })
+      // The CLI's fixed timer would otherwise kill an active attempt before the workflow deadline.
+      execute({ ...input, timeoutMs: watchProgress ? 0 : input.timeoutMs, onProgress, signal })
     ]);
     if (typeof result !== "string") {
       if (result.trace) latestTrace = result.trace;
@@ -129,6 +143,7 @@ export async function executeNodeAttempt(
   } catch (error) {
     return {
       output: "",
+      budgetExceeded: error === budgetError,
       latestTrace,
       latestSessionId,
       executionError: error instanceof Error ? error.message : String(error)
@@ -136,6 +151,7 @@ export async function executeNodeAttempt(
   } finally {
     closed = true;
     clearTimeout(timer);
+    clearTimeout(budgetTimer);
     clearTimeout(flushTimer);
     signal.removeEventListener("abort", onAbort);
     await inFlight;

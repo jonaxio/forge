@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { executeNodeAttempt } from "./node-attempt.js";
 
 describe("executeNodeAttempt", () => {
-  it("coalesces burst progress callbacks and skips duplicate snapshots", async () => {
+  async function fixture() {
     const workflowRuns = createInMemoryWorkflowRunRepository();
     const { workflowRun, nodeRuns } = await workflowRuns.createWorkflowRunWithNodes({
       taskId: "task-1",
@@ -12,6 +12,71 @@ describe("executeNodeAttempt", () => {
       nodes: [{ nodeId: "execute", sortOrder: 0, status: "running", dependsOn: [] }]
     });
     const nodeRun = nodeRuns[0]!;
+    const input: Parameters<typeof executeNodeAttempt>[2] = {
+      executor: { executorType: "local-cli", executorLabel: "Codex CLI", localCliPreset: "codex" },
+      node: {
+        id: "execute",
+        type: "direct-agent",
+        description: "Run",
+        dependsOn: [],
+        inputs: [],
+        outputs: [],
+        uses: [],
+        exit: { criteria: [], maxRetries: 0, review: "none", verifyCommands: [] }
+      },
+      nodeRun,
+      nodeRuns,
+      settings: { maxWorkflowDurationSeconds: 13 } as never,
+      signal: new AbortController().signal,
+      task: { id: "task-1", title: "Test", body: "Test", mode: "direct" } as never,
+      taskDependencyOutputs: [],
+      timeoutMs: 5000,
+      workflow: { name: "Direct", nodes: [], artifacts: [], inputs: [], agents: [], skills: [], version: "1.1" },
+      workflowFile: { id: "direct-task", name: "Direct", nodeCount: 1, definition: "", createdAt: "", templateType: "builtin" },
+      workflowRun,
+      workspacePath: null
+    };
+    return { workflowRuns, input };
+  }
+
+  it.each(["active", "trace", "duplicate", "deadline", "explicit", "model"] as const)(
+    "bounds direct CLI execution with %s progress",
+    async scenario => {
+      vi.useFakeTimers();
+      try {
+        const { workflowRuns, input } = await fixture();
+        if (scenario === "explicit") input.node.exit.timeoutSeconds = 5;
+        if (scenario === "model") input.executor = { executorType: "model-api", executorLabel: "Model" };
+        if (scenario === "deadline") vi.advanceTimersByTime(2000);
+        const attempt = executeNodeAttempt(async ({ onProgress, timeoutMs }) => {
+          for (const output of ["one", scenario === "duplicate" ? "one" : "two", "end"]) {
+            await new Promise(resolve => setTimeout(resolve, 4000));
+            onProgress?.(scenario === "trace"
+              ? { trace: [{ id: output, kind: "command", title: "Check", status: "succeeded" }] }
+              : { output });
+          }
+          return String(timeoutMs);
+        }, workflowRuns, input);
+        await vi.advanceTimersByTimeAsync(12000);
+        const result = await attempt;
+        expect(Boolean(result.budgetExceeded)).toBe(scenario === "deadline");
+        if (scenario === "active" || scenario === "trace") {
+          expect(result.executionError).toBeNull();
+          expect(result.output).toBe("0");
+        } else {
+          expect(result.executionError).toContain(
+            scenario === "duplicate" ? "5s without progress" :
+            scenario === "deadline" ? "Workflow duration budget exceeded" : "timed out after 5s"
+          );
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("coalesces burst progress callbacks and skips duplicate snapshots", async () => {
+    const { workflowRuns, input } = await fixture();
     const spy = vi.spyOn(workflowRuns, "updateNodeRunStatus");
 
     const result = await executeNodeAttempt(
@@ -34,30 +99,7 @@ describe("executeNodeAttempt", () => {
         return { output: "ABC", trace };
       },
       workflowRuns,
-      {
-        executor: { executorType: "local-cli", executorLabel: "Codex CLI", localCliPreset: "codex" },
-        node: {
-          id: "execute",
-          type: "direct-agent",
-          description: "Run",
-          dependsOn: [],
-          inputs: [],
-          outputs: [],
-          uses: [],
-          exit: { criteria: [], maxRetries: 0, review: "none", verifyCommands: [] }
-        },
-        nodeRun,
-        nodeRuns,
-        settings: {} as never,
-        signal: new AbortController().signal,
-        task: { id: "task-1", title: "Test", body: "Test", mode: "direct" } as never,
-        taskDependencyOutputs: [],
-        timeoutMs: 5000,
-        workflow: { name: "Direct", nodes: [], artifacts: [], inputs: [], agents: [], skills: [], version: "1.1" },
-        workflowFile: { id: "direct-task", name: "Direct", nodeCount: 1, definition: "", createdAt: "", templateType: "builtin" },
-        workflowRun,
-        workspacePath: null
-      }
+      input
     );
 
     expect(result.executionError).toBeNull();

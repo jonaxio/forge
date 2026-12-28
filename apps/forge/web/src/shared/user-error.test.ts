@@ -9,6 +9,8 @@ import {
 
 describe("userError", () => {
   it.each([
+    ['Workflow Node "execute" timed out after 600s without progress (exhausted 0 retries)', "600 秒没有新进展", "no progress for 600s"],
+    ["Workflow duration budget exceeded (3600s) (exhausted 0 retries)", "3600 秒的总时长上限", "3600s total time limit"],
     ['Workflow Node "step-1" timed out after 600s (exhausted 0 retries)', "自动重试 0 次", "600s time limit"],
     ['Local CLI "dsh" timed out after 600s', "检查已有改动", "Check existing changes"],
     ['Local CLI "Codex CLI" timed out after 1800s', "继续对话", "continue the conversation"],

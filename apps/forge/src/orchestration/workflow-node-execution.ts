@@ -110,7 +110,7 @@ export function createNodeExecution({
         });
 
         const focus = direct && input.node.id === "execute" && executor.role?.trim();
-        const { output, latestTrace: attemptTrace, latestSessionId, executionError } = await executeNodeAttempt(
+        const { output, latestTrace: attemptTrace, latestSessionId, executionError, budgetExceeded } = await executeNodeAttempt(
           taskNodeExecutor,
           workflowRuns,
           {
@@ -176,6 +176,18 @@ export function createNodeExecution({
           return { reason, instruction: [failure.instruction, input.node.exit.retryInstruction].filter(Boolean).join("\n") };
         }
         if (executionError !== null) {
+          if (budgetExceeded) {
+            await failTaskWorkflowRun({
+              blocked: true,
+              errorMessage: executionError,
+              node: input.node,
+              nodeRun: currentNodeRun,
+              task: input.task,
+              workflowRun: input.workflowRun,
+              workflowRunId: input.workflowRun.id
+            });
+            return;
+          }
           const repair = await repairDecision(executionError);
           if (!repair.reason) {
             retryContext = buildRetryContextBlock({

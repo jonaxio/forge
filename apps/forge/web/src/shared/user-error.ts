@@ -122,10 +122,17 @@ export function userError(error: unknown, locale: Locale, fallback?: string) {
   if (dirInUse) return locale === "zh"
     ? `项目目录正被任务「${dirInUse[1]}」占用，请等待其完成或改用独立目录 (Worktree)。`
     : `Project directory is in use by "${dirInUse[1]}". Wait for it to finish or use an isolated worktree.`;
-  const timeout = /^(Workflow Node|Local CLI) "([^"]+)" timed out after (\d+)s(?: \(exhausted (\d+) retries\))?\.?$/.exec(message);
+  const budget = /^Workflow duration budget exceeded \((\d+)s\)/.exec(message);
+  if (budget) return locale === "zh"
+    ? `工作流已达到 ${budget[1]} 秒的总时长上限。请检查已有改动，确认剩余工作后再继续。`
+    : `The workflow reached its ${budget[1]}s total time limit. Check existing changes before continuing.`;
+  const timeout = /^(Workflow Node|Local CLI) "([^"]+)" timed out after (\d+)s( without progress)?(?: \(exhausted (\d+) retries\))?\.?$/.exec(message);
   if (timeout) {
-    const [, kind, name, seconds, retries] = timeout;
+    const [, kind, name, seconds, idle, retries] = timeout;
     const attempts = retries === undefined ? "" : locale === "zh" ? `（自动重试 ${retries} 次）` : ` (automatic retries: ${retries})`;
+    if (idle) return locale === "zh"
+      ? `${name} 连续 ${seconds} 秒没有新进展${attempts}。请检查命令是否卡住，再继续未完成的工作。`
+      : `${name} made no progress for ${seconds}s${attempts}. Check for stalled commands before continuing.`;
     if (kind === "Local CLI") {
       return locale === "zh"
         ? `${name} 已达到 ${seconds} 秒的执行上限${attempts}。请先检查已有改动，再缩小本轮范围、调高超时时间，或点击「继续对话」沿用已有进度。`
