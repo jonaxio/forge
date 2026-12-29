@@ -105,8 +105,10 @@
     padding: 0 4px;
   }
 
+  .studio-nav .nav-utility-actions,
   .studio-nav .settings-icon-button {
     grid-area: 1 / 3;
+    justify-self: end;
   }
 
   .workbench-panel.workbench-ready,

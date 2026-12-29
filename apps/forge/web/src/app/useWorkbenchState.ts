@@ -23,10 +23,13 @@ import { useTaskWorkspace } from "../features/tasks/use-task-workspace";
 import { shouldShowModelConfigurationStatus } from "../features/settings/status";
 import { type ActivePage, type SettingsSection, readActivePageFromLocation, readSettingsSection, settingsSections } from "./routes";
 import {
+  applyDocumentTheme,
   getBrowserStorage,
   readStoredProjectId,
   readStoredTaskBoardRequirementId,
-  readStoredTaskWorkflowSelections
+  readStoredTaskWorkflowSelections,
+  readStoredTheme,
+  type Theme
 } from "./preferences";
 import { useViewTransition } from "../shared/components/Motion";
 import { type StatusMessage, isIdleStatus } from "../shared/components/Feedback";
@@ -74,6 +77,7 @@ export type AppProps = {
   initialRequirementAcceptanceDialog?: string;
   initialArtifactPreviewDialog?: ArtifactPreviewDialogState;
   initialTaskDetailId?: string;
+  initialTheme?: Theme;
   initialWorkflowRunDetailDialog?: WorkflowRunDetailDialogState;
   initialWorkflowRunsByTaskId?: Record<string, WorkflowRunWithNodes[]>;
   initialWorkflowFiles?: WorkflowFileMetadata[];
@@ -108,6 +112,7 @@ export function useWorkbenchState({
   initialRequirementAcceptanceDialog = "",
   initialArtifactPreviewDialog = null,
   initialTaskDetailId = "",
+  initialTheme,
   initialWorkflowRunDetailDialog = null,
   initialWorkflowRunsByTaskId = {},
   initialWorkflowFiles = []
@@ -148,6 +153,12 @@ export function useWorkbenchState({
   const [locale, setLocale] = useState<Locale>(() =>
     readStoredLocale(typeof window === "undefined" ? undefined : window.localStorage)
   );
+  const [theme, setTheme] = useState<Theme>(
+    () => initialTheme ?? readStoredTheme(getBrowserStorage())
+  );
+  useEffect(() => {
+    applyDocumentTheme(theme);
+  }, [theme]);
   const t = getMessages(locale);
   const [projects, setProjects] = useState<Project[]>(normalizedInitialProjects);
   const [projectsLoaded, setProjectsLoaded] = useState(normalizedInitialProjects.length > 0);
@@ -399,7 +410,8 @@ export function useWorkbenchState({
     },
     navigation: {
       activePage, setActivePage, activeSettingsSection, setActiveSettingsSection, pageRef,
-      settingsRef, activeWorkbenchAction, setActiveWorkbenchAction, locale, setLocale, t,
+      settingsRef, activeWorkbenchAction, setActiveWorkbenchAction, locale, setLocale,
+      theme, setTheme, t,
       latestStatusMessage, hasProjects, hasGeneratedWork, showControlRoomPanels,
       showModelConfigurationStatus, workbenchTitle, workbenchBody
     },

@@ -44,15 +44,26 @@
   .studio-nav .project-switcher { grid-area: 1 / 2; }
   .studio-nav .mode-segmented-control { grid-area: 1 / 1 / 2 / -1; }
   .studio-nav .executor-status-chip { grid-area: 1 / 4; }
-  .studio-nav .settings-icon-button { grid-area: 1 / 5; }
+  .studio-nav .nav-utility-actions { grid-area: 1 / 5; }
 }
 @media (min-width: 641px) {
   .requirements-page .template-page-heading-row { grid-template-columns: minmax(0, 1fr) auto; }
 }
 @media (min-width: 781px) and (max-width: 1240px) {
   .studio-nav .project-switcher { width: 100%; }
-  .studio-nav .settings-icon-button { justify-self: end; }
+  .studio-nav .nav-utility-actions { justify-self: end; }
   .studio-nav .mode-segmented-control { grid-column: 1 / -1; justify-self: center; }
+}
+.studio-nav .nav-utility-actions .forge-icon-btn {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px !important;
+  flex: 0 0 36px;
+  padding: 0;
+}
+.studio-nav .nav-utility-actions .workspace-icon {
+  order: 0;
 }
 .studio-shell .studio-nav:has(.workflow-nav) {
   padding-bottom: 0;
@@ -578,6 +589,7 @@
 }
 @media (max-width: 640px) {
   .studio-shell .studio-nav { position: static; }
+  .studio-nav .nav-utility-actions { gap: 6px; }
   .studio-shell .codex-sidebar { padding: 10px; }
   .codex-sidebar.is-empty .codex-sidebar-top {
     display: grid;

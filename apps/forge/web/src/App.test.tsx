@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
-import { readStoredTaskBoardRequirementId, readStoredTaskWorkflowSelections } from "./app/preferences";
+import {
+  defaultTheme,
+  readStoredTaskBoardRequirementId,
+  readStoredTaskWorkflowSelections,
+  readStoredTheme,
+  saveStoredTheme
+} from "./app/preferences";
 import { defaultWorkflowTemplates } from "./features/workflows/default-workflow-templates";
 
 describe("App workbench layout", () => {
@@ -554,5 +560,32 @@ describe("App workbench layout", () => {
     };
 
     expect(readStoredTaskBoardRequirementId(storage)).toBe("req_second");
+  });
+
+  it("renders the top-right theme toggle and persists light and default dark themes", () => {
+    const defaultMarkup = renderToStaticMarkup(<App />);
+    const lightMarkup = renderToStaticMarkup(<App initialTheme="light" />);
+
+    expect(defaultMarkup).toContain('data-testid="theme-toggle-button"');
+    expect(defaultMarkup).toContain('aria-label="Switch to light theme"');
+    expect(defaultMarkup).toContain('aria-pressed="false"');
+
+    expect(lightMarkup).toContain('data-testid="theme-toggle-button"');
+    expect(lightMarkup).toContain('aria-label="Switch to default theme"');
+    expect(lightMarkup).toContain('aria-pressed="true"');
+
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value);
+      }
+    };
+
+    expect(readStoredTheme(storage)).toBe(defaultTheme);
+    saveStoredTheme(storage, "light");
+    expect(readStoredTheme(storage)).toBe("light");
+    saveStoredTheme(storage, "dark");
+    expect(readStoredTheme(storage)).toBe("dark");
   });
 });

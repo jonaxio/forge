@@ -308,3 +308,70 @@ test("workbench pages preserve edits across dialog dismissal and navigation", as
   assert.equal(new URL(page.url()).pathname, "/tasks");
   assert.deepEqual(errors, []);
 });
+
+test("top-right theme switcher toggles between default dark and white-ember light themes", async (t) => {
+  const { open, errors } = await setupWorkspace(t);
+  const page = await open("/tasks", 1400);
+  const themeButton = page.getByTestId("theme-toggle-button");
+  const settingsButton = page.locator(".settings-icon-button");
+
+  assert.equal(await themeButton.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ""), "");
+
+  const darkThemeBox = await themeButton.boundingBox();
+  const darkSettingsBox = await settingsButton.boundingBox();
+  assert.equal(Math.round(darkThemeBox.width), 36);
+  assert.equal(Math.round(darkThemeBox.height), 36);
+  assert.equal(Math.round(darkSettingsBox.width), 36);
+  assert.equal(Math.round(darkSettingsBox.height), 36);
+  assert.ok(Math.abs(darkThemeBox.y - darkSettingsBox.y) < 1);
+  await assertStableHover(themeButton);
+
+  await themeButton.click();
+  assert.equal(await themeButton.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+
+  const lightStyles = await page.evaluate(() => {
+    const rootStyle = getComputedStyle(document.documentElement);
+    const shell = document.querySelector(".studio-shell");
+    const shellStyle = getComputedStyle(shell);
+    const sidebar = document.querySelector(".codex-sidebar");
+    const sidebarStyle = sidebar ? getComputedStyle(sidebar) : null;
+    return {
+      colorScheme: rootStyle.colorScheme,
+      accent: rootStyle.getPropertyValue("--forge-accent").trim(),
+      shellSurfaceBase: shellStyle.getPropertyValue("--forge-surface-base").trim(),
+      sidebarBg: sidebarStyle?.backgroundColor ?? ""
+    };
+  });
+  assert.equal(lightStyles.colorScheme, "light");
+  assert.equal(lightStyles.accent, "#ff6b1a");
+  assert.equal(lightStyles.shellSurfaceBase, "#ffffff");
+  assert.match(lightStyles.sidebarBg, /rgba?\(255,\s*255,\s*255/);
+
+  await page.reload();
+  await themeButton.waitFor();
+  assert.equal(await themeButton.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+
+  for (const route of ["/tasks", "/main", "/settings"]) {
+    await page.goto(new URL(route, page.url()).toString());
+    await themeButton.waitFor();
+    for (const width of [1400, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const box = await themeButton.boundingBox();
+      assert.equal(Math.round(box.width), 36);
+      assert.equal(Math.round(box.height), 36);
+      assert.ok(box.x >= 0 && box.x + box.width <= width);
+    }
+  }
+
+  await themeButton.click();
+  assert.equal(await themeButton.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ""), "");
+  await page.reload();
+  await themeButton.waitFor();
+  assert.equal(await themeButton.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(errors, []);
+});

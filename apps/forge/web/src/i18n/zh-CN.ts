@@ -240,6 +240,8 @@ export const zh: Messages = {
     workflowPages: "工作流导航",
     requirements: "需求",
     settings: "设置",
+    switchToLightTheme: "切换到白色皮肤",
+    switchToDarkTheme: "切换到默认皮肤",
     workflowTemplates: "模板",
     statusLabel: "Forge 状态",
     brandAlt: "Forge 品牌标识"

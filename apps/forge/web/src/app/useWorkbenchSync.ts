@@ -13,7 +13,14 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveStoredLocale, type Locale } from "../i18n";
 import { type ActivePage, type SettingsSection, getPathForPage, saveStoredPreferredMode, readActivePageFromLocation, readSettingsSection } from "./routes";
-import { getBrowserStorage, readStoredProjectId, saveStoredProjectId } from "./preferences";
+import {
+  applyDocumentTheme,
+  getBrowserStorage,
+  readStoredProjectId,
+  saveStoredProjectId,
+  saveStoredTheme,
+  type Theme
+} from "./preferences";
 import { isTaskWorkflowTemplate } from "../features/workflows/templates";
 import {
   buildConfiguredExecutorOptions,
@@ -23,7 +30,7 @@ import type { WorkbenchState, WorkflowTemplateDialog } from "./useWorkbenchState
 
 export function useWorkbenchSync(
   {
-    navigation: { setActivePage, setActiveSettingsSection, setActiveWorkbenchAction, setLocale },
+    navigation: { setActivePage, setActiveSettingsSection, setActiveWorkbenchAction, setLocale, setTheme },
     templates: { setActiveWorkflowTemplateDialog, setSelectedPreviewWorkflowId, setWorkflowFiles },
     projects: {
       selectedProjectId, setSelectedProjectId, projects, setProjects, setProjectsLoaded,
@@ -386,6 +393,12 @@ export function useWorkbenchSync(
     );
   }
 
+  function handleChangeTheme(nextTheme: Theme) {
+    setTheme(nextTheme);
+    applyDocumentTheme(nextTheme);
+    saveStoredTheme(getBrowserStorage(), nextTheme);
+  }
+
   function handleExecutionSettingsUpdated(
     nextSettings: ExecutionSettings,
     updatedProject?: Project
@@ -407,6 +420,6 @@ export function useWorkbenchSync(
   return {
     cliScanFailed, refreshLocalClis, refreshLocalCliQuotas, refreshAttentionInbox, refreshWorkspaceAfterIntegration,
     handleNavigatePage, handleOpenWorkflowTemplateDialog, handleCloseWorkflowTemplateDialog,
-    handleChangeLocale, handleExecutionSettingsUpdated
+    handleChangeLocale, handleChangeTheme, handleExecutionSettingsUpdated
   };
 }

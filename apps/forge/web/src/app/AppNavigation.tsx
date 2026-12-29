@@ -5,6 +5,7 @@ import type { getMessages } from "../i18n";
 import { getModelLogo } from "../shared/components/ModelLogo";
 import { useTabIndicator } from "../shared/components/Motion";
 import { WorkspaceIcon } from "../shared/components/WorkspaceIcon";
+import type { Theme } from "./preferences";
 import { getPageMode, getPathForPage, type ActivePage } from "./routes";
 
 function SettingsGearIcon() {
@@ -35,14 +36,15 @@ function SettingsGearIcon() {
 
 export function AppNavigation({
   attentionCount = 0,
-  t, projects, selectedProjectId, activePage, executor,
-  onNavigate, onProjectAction, onSelectProject, onModelSettings
+  t, projects, selectedProjectId, activePage, theme = "dark", executor,
+  onNavigate, onProjectAction, onSelectProject, onModelSettings, onToggleTheme
 }: {
   attentionCount?: number;
   t: ReturnType<typeof getMessages>;
   projects: Project[];
   selectedProjectId: string;
   activePage: ActivePage;
+  theme?: Theme;
   executor: {
     defaultExecutorType: ExecutorType;
     defaultLocalCliPreset: string;
@@ -54,6 +56,7 @@ export function AppNavigation({
   onProjectAction: (action: "projects") => void;
   onSelectProject: (projectId: string) => void;
   onModelSettings: () => void;
+  onToggleTheme?: () => void;
 }) {
   const locale = t.locale;
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
@@ -230,16 +233,30 @@ export function AppNavigation({
           size="md"
           data-forge-hint={`${activeExecutorChipLabel}${activeQuotaSummary ? ` · ${activeQuotaSummary}` : ""} · ${locale === "zh" ? "管理模型配置" : "Manage model settings"}`}
         />
-        <IconButton size="md"
-          aria-current={activePage === "settings" ? "page" : undefined}
-          aria-label={t.nav.settings}
-          className="settings-icon-button"
-          onClick={() => onNavigate("settings")}
-          data-forge-hint={t.nav.settings}
-          type="button"
-        >
-          <SettingsGearIcon />
-        </IconButton>
+        <div className="nav-utility-actions">
+          <IconButton
+            size="md"
+            aria-label={theme === "light" ? t.nav.switchToDarkTheme : t.nav.switchToLightTheme}
+            aria-pressed={theme === "light"}
+            className="theme-toggle-button"
+            data-testid="theme-toggle-button"
+            onClick={onToggleTheme}
+            data-forge-hint={theme === "light" ? t.nav.switchToDarkTheme : t.nav.switchToLightTheme}
+            type="button"
+          >
+            <WorkspaceIcon name={theme === "light" ? "moon" : "sun"} />
+          </IconButton>
+          <IconButton size="md"
+            aria-current={activePage === "settings" ? "page" : undefined}
+            aria-label={t.nav.settings}
+            className="settings-icon-button"
+            onClick={() => onNavigate("settings")}
+            data-forge-hint={t.nav.settings}
+            type="button"
+          >
+            <SettingsGearIcon />
+          </IconButton>
+        </div>
       </div>
       {mode === "workflow" && (
         <nav className="workflow-nav" aria-label={t.nav.workflowPages}>

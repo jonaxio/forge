@@ -1,5 +1,10 @@
 type ProjectSelectionStorage = Pick<Storage, "getItem" | "removeItem" | "setItem">;
 
+export type Theme = "dark" | "light";
+
+export const defaultTheme: Theme = "dark";
+export const themeStorageKey = "forge:theme";
+
 const selectedProjectStorageKey = "forge:selected-project-id";
 
 const taskBoardRequirementStorageKey = "forge:task-board-requirement-id";
@@ -7,6 +12,37 @@ const taskWorkflowSelectionStorageKey = "forge:task-workflow-selections";
 
 export function getBrowserStorage(): Storage | undefined {
   return typeof window === "undefined" ? undefined : window.localStorage;
+}
+
+export function readStoredTheme(storage?: Pick<Storage, "getItem">): Theme {
+  try {
+    return storage?.getItem(themeStorageKey)?.trim() === "light" ? "light" : defaultTheme;
+  } catch {
+    return defaultTheme;
+  }
+}
+
+export function saveStoredTheme(
+  storage: Pick<Storage, "setItem"> | undefined,
+  theme: Theme
+) {
+  try {
+    storage?.setItem(themeStorageKey, theme);
+  } catch {
+    // Ignore storage failures so theme switching still works in restricted browsers.
+  }
+}
+
+export function applyDocumentTheme(theme: Theme) {
+  if (typeof document === "undefined") {
+    return;
+  }
+
+  if (theme === "light") {
+    document.documentElement.dataset.theme = "light";
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
 }
 
 export function readStoredProjectId(storage?: ProjectSelectionStorage) {

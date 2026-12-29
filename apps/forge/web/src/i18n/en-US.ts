@@ -240,6 +240,8 @@ export const en: Messages = {
     workflowPages: "Workflow pages",
     requirements: "Requirements",
     settings: "Settings",
+    switchToLightTheme: "Switch to light theme",
+    switchToDarkTheme: "Switch to default theme",
     workflowTemplates: "Templates",
     statusLabel: "Forge status",
     brandAlt: "Forge brand mark"

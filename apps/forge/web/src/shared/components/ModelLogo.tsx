@@ -10,11 +10,25 @@ const modelLogos = new Map([
   ["ollama", "ollama"], ["lmstudio", "lmstudio"], ["openrouter", "openrouter"]
 ]);
 
+const monochromeModelLogos = new Set([
+  "cursor",
+  "githubcopilot",
+  "groq",
+  "lmstudio",
+  "ollama",
+  "openai",
+  "opencode",
+  "openrouter",
+  "pi"
+]);
+
 export function getModelLogo(brand?: string | null) {
   const logo = modelLogos.get(brand ?? "");
-  return logo
-    ? <img className="model-logo" src={`/brand/models/${logo}.svg`} alt="" width={16} height={16} />
-    : null;
+  if (!logo) return null;
+  const className = monochromeModelLogos.has(logo)
+    ? "model-logo model-logo--monochrome"
+    : "model-logo";
+  return <img className={className} src={`/brand/models/${logo}.svg`} alt="" width={16} height={16} />;
 }
 
 export function ModelLogo({ brand, fallback = null }: {

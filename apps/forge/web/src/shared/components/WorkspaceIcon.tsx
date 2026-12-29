@@ -34,7 +34,9 @@ const paths = {
   refresh: "M20 12a8 8 0 1 1-2.3-5.6L20 8.5 M20 4v4.5h-4.5",
   layers: "M12 3 3 8l9 5 9-5-9-5Z M3 13l9 5 9-5 M3 18l9 5 9-5",
   file: "M6 3h8l4 4v14H6z M14 3v4h4",
-  expand: "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7"
+  expand: "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M4.93 19.07l1.41-1.41 M17.66 6.34l1.41-1.41",
+  moon: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"
 };
 
 export function WorkspaceIcon({ name }: { name: keyof typeof paths }) {

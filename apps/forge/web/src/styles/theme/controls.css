@@ -269,8 +269,16 @@ label {
 }
 
 .studio-nav .project-switcher,
+.studio-nav .nav-utility-actions,
 .studio-nav .settings-icon-button {
   grid-area: auto;
+}
+
+.studio-nav .nav-utility-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: end;
 }
 
 .brand-logo {

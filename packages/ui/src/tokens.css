@@ -79,3 +79,70 @@
   --forge-font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 }
+
+:root[data-theme="light"] {
+  /* Forge Porcelain & Ember — Apple Pro Light Theme Tokens */
+  color-scheme: light;
+
+  --forge-bg-canvas: #f5f6f8;
+  --forge-surface-base: #ffffff;
+  --forge-surface-raised: #ffffff;
+  --forge-surface-subtle: #f8f9fb;
+  --forge-surface-inset: #f2f4f7;
+  --forge-surface-hover: #ebeef3;
+  --forge-surface-glass: rgba(255, 255, 255, 0.86);
+
+  --forge-border-subtle: rgba(15, 23, 42, 0.08);
+  --forge-border-default: rgba(15, 23, 42, 0.13);
+  --forge-border-strong: rgba(15, 23, 42, 0.24);
+  --forge-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+  --forge-ink-primary: #18181b;
+  --forge-ink-heading: #0f172a;
+  --forge-ink-secondary: #3f3f46;
+  --forge-ink-muted: #5c6270;
+  --forge-ink-subtle: #717787;
+
+  /* Same Forge Ember Orange (#ff6b1a) with light-surface contrast tokens */
+  --forge-accent: #ff6b1a;
+  --forge-accent-hover: #f25e0e;
+  --forge-accent-active: #d94e06;
+  --forge-accent-ink: #c2410c;
+  --forge-accent-soft: rgba(255, 107, 26, 0.11);
+  --forge-accent-border: rgba(255, 107, 26, 0.38);
+  --forge-accent-ring: rgba(255, 107, 26, 0.24);
+
+  /* Apple Light Mode Semantic Tones (WCAG AA contrast on white) */
+  --forge-success-fg: #15803d;
+  --forge-success-bg: rgba(22, 163, 74, 0.11);
+  --forge-success-border: rgba(22, 163, 74, 0.30);
+
+  --forge-info-fg: #0369a1;
+  --forge-info-bg: rgba(2, 132, 199, 0.10);
+  --forge-info-border: rgba(2, 132, 199, 0.28);
+
+  --forge-warning-fg: #a16207;
+  --forge-warning-bg: rgba(234, 179, 8, 0.14);
+  --forge-warning-border: rgba(202, 138, 4, 0.34);
+
+  --forge-danger-fg: #dc2626;
+  --forge-danger-bg: rgba(220, 38, 38, 0.09);
+  --forge-danger-border: rgba(220, 38, 38, 0.28);
+
+  --forge-neutral-fg: #4b5563;
+  --forge-neutral-bg: rgba(15, 23, 42, 0.06);
+  --forge-neutral-border: rgba(15, 23, 42, 0.14);
+
+  --forge-shadow-panel:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 12px 32px rgba(15, 23, 42, 0.08);
+  --forge-shadow-card:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 12px rgba(15, 23, 42, 0.05);
+  --forge-shadow-card-hover:
+    0 2px 4px rgba(15, 23, 42, 0.05),
+    0 10px 24px rgba(15, 23, 42, 0.09);
+  --forge-shadow-modal:
+    0 24px 64px rgba(15, 23, 42, 0.18),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+}

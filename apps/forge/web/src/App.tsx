@@ -23,7 +23,7 @@ export function App(props: AppProps = {}) {
   const workbench = useWorkbench(props);
   const {
     navigation: {
-      activePage, pageRef, setActiveWorkbenchAction, locale, t,
+      activePage, pageRef, setActiveWorkbenchAction, locale, theme, t,
       showControlRoomPanels, showModelConfigurationStatus
     },
     projects: { selectedProjectId, projects, setProjects, setEditedProjectName, selectedProject },
@@ -41,7 +41,7 @@ export function App(props: AppProps = {}) {
       dispatchTasks, reconnectVersion, retryingNodeRunIds, detailReviewFeedbackByNodeId,
       setDetailReviewFeedbackByNodeId, directTasks
     },
-    sync: { handleNavigatePage, refreshLocalCliQuotas },
+    sync: { handleNavigatePage, handleChangeTheme, refreshLocalCliQuotas },
     projectActions: { handleSelectProject },
     workflowActions: {
       handleReviewWorkflowNodeRun, handleCancelWorkflowRun, handleRetryTaskWorkflowNodeRun
@@ -107,11 +107,13 @@ export function App(props: AppProps = {}) {
         projects={projects}
         selectedProjectId={selectedProjectId}
         activePage={activePage}
+        theme={theme}
         executor={{ defaultExecutorType, defaultLocalCliPreset, localClis, localCliQuotas, executionSettings }}
         onNavigate={handleNavigatePage}
         onSelectProject={handleSelectProject}
         onProjectAction={setActiveWorkbenchAction}
         onModelSettings={() => handleNavigatePage("settings", undefined, "model")}
+        onToggleTheme={() => handleChangeTheme(theme === "light" ? "dark" : "light")}
       />
 
       <header className="studio-hero" ref={pageRef}>
