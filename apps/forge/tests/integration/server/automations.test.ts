@@ -749,4 +749,273 @@ describe("project automations", () => {
       "Automation reported: VPN tunnel to staging metrics is disconnected"
     );
   });
+
+  it("runs parallel multi-agent automations with read-only proposals, synthesis, and team-preserving continue", async () => {
+    const repo = createSqliteAutomationRepository();
+    const calls: Array<{ presetId: string; permissionMode?: string; extraArgs?: string; prompt: string }> = [];
+    const app = createApp({
+      enableCronScheduler: false,
+      automationRepository: repo,
+      localCliExecutor: async (input) => {
+        calls.push({
+          presetId: input.presetId,
+          permissionMode: input.permissionMode,
+          extraArgs: input.extraArgs,
+          prompt: input.prompt
+        });
+        if (input.prompt.includes("[Multi-Agent Parallel Synthesis]")) {
+          return {
+            stdout: JSON.stringify({
+              status: "succeeded",
+              summary: "Synthesized findings from both agents.",
+              findings: [{ key: "perf-1", title: "Slow query", action: "Add index on runs" }]
+            }),
+            stderr: "", exitCode: 0, durationMs: 10, command: input.presetId, args: [], trace: [], sessionId: "synth-sess"
+          };
+        }
+        return {
+          stdout: `Independent report from ${input.presetId}`,
+          stderr: "", exitCode: 0, durationMs: 10, command: input.presetId, args: [], trace: [], sessionId: null
+        };
+      }
+    });
+    const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+    const project = await (await post("/api/projects", {
+      name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+    })).json();
+    const path = "/api/projects/" + project.id + "/automations";
+
+    const saved = await post(path, {
+      op: "save",
+      config: {
+        ...config,
+        mode: "review",
+        collaborationMode: "parallel",
+        collaborators: [
+          { executorType: "local-cli", localCliPreset: "codex", label: "Codex CLI", role: "Check backend" },
+          { executorType: "local-cli", localCliPreset: "claude", label: "Claude Code", role: "Check frontend" }
+        ]
+      }
+    });
+    expect(saved.status).toBe(200);
+    const { id } = await saved.json();
+
+    expect((await post(path, { op: "run", id })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+    const run = repo.history(id)[0]!;
+    expect(run.status).toBe("succeeded");
+    expect(run.result.collaborationMode).toBe("parallel");
+    expect(run.result.executor).toBe("Codex CLI ∥ Claude Code");
+    expect(run.result.summary).toBe("Synthesized findings from both agents.");
+    expect(run.result.steps?.map((s) => [s.id, s.duty, s.status])).toEqual([
+      ["parallel-1", "propose", "succeeded"],
+      ["parallel-2", "propose", "succeeded"],
+      ["synthesize", "synthesize", "succeeded"]
+    ]);
+    // Both parallel proposals and read-only synthesis ran in default read-only mode
+    expect(calls).toHaveLength(3);
+    expect(calls.every((c) => c.permissionMode === "default")).toBe(true);
+    const synthCall = calls.find((c) => c.prompt.includes("[Multi-Agent Parallel Synthesis]"))!;
+    expect(synthCall.prompt).toContain("Independent report from codex");
+    expect(synthCall.prompt).toContain("Independent report from claude");
+
+    // Continue preserves team collaboration mode and collaborators
+    const continued = await (await post(path, { op: "continue", id, runId: run.id })).json();
+    expect(continued.task.collaborationMode).toBe("parallel");
+    expect(continued.task.collaborators).toHaveLength(2);
+
+    // Converting a finding into a task also preserves the team
+    expect((await post(path, { op: "decide", id, runId: run.id, key: "perf-1", decision: "task" })).status).toBe(200);
+    const decidedTaskId = repo.history(id)[0]!.result.findings[0]!.targetId!;
+    const { tasks: projectTasks } = await (await app.request(`/api/tasks?projectId=${project.id}`)).json();
+    const decidedTask = projectTasks.find((t: { id: string }) => t.id === decidedTaskId);
+    expect(decidedTask.collaborationMode).toBe("parallel");
+    expect(decidedTask.collaborators).toHaveLength(2);
+  });
+
+  it("enforces read-only vs write permissions and Codex sandbox across sequential handoff teams", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+    onTestFinished(() => rm(workspace, { recursive: true, force: true }));
+    const repo = createSqliteAutomationRepository();
+    const calls: Array<{ presetId: string; permissionMode?: string; codexSandbox?: string; args: string[]; prompt: string }> = [];
+    const app = createApp({
+      enableCronScheduler: false,
+      automationRepository: repo,
+      localCliExecutor: async (input) => {
+        calls.push({
+          presetId: input.presetId,
+          permissionMode: input.permissionMode,
+          codexSandbox: input.codexSandbox,
+          args: buildLocalCliInvocation(input).args,
+          prompt: input.prompt
+        });
+        if (input.prompt.includes("[Independent Read-Only Review]")) {
+          return {
+            stdout: JSON.stringify({
+              status: "succeeded",
+              summary: "Reviewed and verified implementation.",
+              findings: []
+            }),
+            stderr: "", exitCode: 0, durationMs: 10, command: input.presetId, args: [], trace: [], sessionId: null
+          };
+        }
+        return {
+          stdout: `Step output from ${input.presetId}`,
+          stderr: "", exitCode: 0, durationMs: 10, command: input.presetId, args: [], trace: [], sessionId: "exec-sess"
+        };
+      }
+    });
+    const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+    const project = await (await post("/api/projects", {
+      name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: workspace
+    })).json();
+    const path = "/api/projects/" + project.id + "/automations";
+
+    // Rejects development mode for automations
+    expect((await post(path, {
+      op: "save",
+      authorize: workspace,
+      config: {
+        ...config,
+        mode: "execute",
+        collaborationMode: "development",
+        collaborators: [
+          { executorType: "local-cli", localCliPreset: "codex", scope: ["src"] },
+          { executorType: "local-cli", localCliPreset: "claude", scope: ["tests"] }
+        ]
+      }
+    })).status).toBe(400);
+
+    // Rejects execute mode when no writable Local CLI exists (e.g. parallel with Model API lead)
+    expect((await post(path, {
+      op: "save",
+      authorize: workspace,
+      config: {
+        ...config,
+        mode: "execute",
+        collaborationMode: "parallel",
+        collaborators: [
+          { executorType: "model-api" },
+          { executorType: "local-cli", localCliPreset: "codex" }
+        ]
+      }
+    })).status).toBe(400);
+
+    // Rejects codexSandbox when Codex is only a read-only reviewer (Claude is the sole writer)
+    expect((await post(path, {
+      op: "save",
+      authorize: workspace,
+      config: {
+        ...config,
+        mode: "execute",
+        codexSandbox: "danger-full-access",
+        collaborationMode: "sequential",
+        collaborators: [
+          { executorType: "local-cli", localCliPreset: "claude", duty: "execute" },
+          { executorType: "local-cli", localCliPreset: "codex", duty: "review" }
+        ]
+      }
+    })).status).toBe(400);
+
+    // Plan (Claude read-only) -> Execute (Codex writable with full access) -> Review (Claude read-only)
+    const saved = await post(path, {
+      op: "save",
+      authorize: workspace,
+      config: {
+        ...config,
+        mode: "execute",
+        collaborationMode: "sequential",
+        collaborators: [
+          { executorType: "local-cli", localCliPreset: "claude", label: "Claude Planner", duty: "plan" },
+          { executorType: "local-cli", localCliPreset: "codex", label: "Codex Builder", duty: "execute" },
+          { executorType: "local-cli", localCliPreset: "claude", label: "Claude Reviewer", duty: "review" }
+        ]
+      }
+    });
+    expect(saved.status).toBe(200);
+    const { id } = await saved.json();
+    const listed = await (await app.request(path)).json();
+    expect(listed[0].effectiveCodexSandbox).toBe("danger-full-access");
+
+    expect((await post(path, { op: "run", id })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+    const run = repo.history(id)[0]!;
+    expect(run.status).toBe("succeeded");
+    expect(run.result.codexSandbox).toBe("danger-full-access");
+    expect(run.result.steps?.map((s) => [s.id, s.duty, s.status])).toEqual([
+      ["plan", "plan", "succeeded"],
+      ["execute", "execute", "succeeded"],
+      ["review", "review", "succeeded"]
+    ]);
+    expect(calls).toHaveLength(3);
+    // Plan: read-only
+    expect(calls[0]!.permissionMode).toBe("default");
+    expect(calls[0]!.codexSandbox).toBeUndefined();
+    // Execute: auto-approve + danger-full-access sandbox + received plan output
+    expect(calls[1]!.permissionMode).toBe("auto-approve");
+    expect(calls[1]!.codexSandbox).toBe("danger-full-access");
+    expect(calls[1]!.args).toContain("danger-full-access");
+    expect(calls[1]!.prompt).toContain("Step output from claude");
+    // Review: read-only + received execute output
+    expect(calls[2]!.permissionMode).toBe("default");
+    expect(calls[2]!.codexSandbox).toBeUndefined();
+    expect(calls[2]!.prompt).toContain("Step output from codex");
+  });
+
+  it("escalates smart multi-agent automations to an upgrade agent when the primary fails", async () => {
+    const repo = createSqliteAutomationRepository();
+    const calls: string[] = [];
+    const app = createApp({
+      enableCronScheduler: false,
+      automationRepository: repo,
+      localCliExecutor: async (input) => {
+        calls.push(input.presetId);
+        if (input.presetId === "claude") {
+          throw new Error("Transient model error");
+        }
+        return {
+          stdout: JSON.stringify({
+            status: "succeeded",
+            summary: "Recovered by powerful agent.",
+            findings: []
+          }),
+          stderr: "", exitCode: 0, durationMs: 10, command: input.presetId, args: [], trace: [], sessionId: null
+        };
+      }
+    });
+    const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+    const project = await (await post("/api/projects", {
+      name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+    })).json();
+    const path = "/api/projects/" + project.id + "/automations";
+
+    const saved = await post(path, {
+      op: "save",
+      config: {
+        ...config,
+        goal: "Check lint status",
+        mode: "report",
+        collaborationMode: "smart",
+        collaborators: [
+          { executorType: "local-cli", localCliPreset: "claude", label: "Fast Claude", tier: "fast", objective: "cost", maxUpgrades: 1 },
+          { executorType: "local-cli", localCliPreset: "codex", label: "Powerful Codex", tier: "powerful" }
+        ]
+      }
+    });
+    expect(saved.status).toBe(200);
+    const { id } = await saved.json();
+
+    expect((await post(path, { op: "run", id })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+    const run = repo.history(id)[0]!;
+    expect(run.status).toBe("succeeded");
+    expect(run.result.collaborationMode).toBe("smart");
+    expect(run.result.routingReason).toBeTruthy();
+    expect(run.result.summary).toBe("Recovered by powerful agent.");
+    expect(run.result.steps?.map((s) => [s.id, s.label, s.status])).toEqual([
+      ["execute", "Fast Claude", "failed"],
+      ["upgrade-1", "Powerful Codex", "succeeded"]
+    ]);
+    expect(calls).toEqual(["claude", "codex"]);
+  });
 });

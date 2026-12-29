@@ -18,9 +18,13 @@ import {
   type AutomationRun,
   type OutdatedPeerInstance,
   type Project,
-  type Task
+  type Task,
+  type TaskCollaborationMode,
+  type TaskCollaborator
 } from "@forge/sdk";
-import type { ModelChoice } from "./task-models";
+import { newMember, type ModelChoice } from "./task-models";
+import { ComposerModelsDialog } from "./ComposerModelsDialog";
+import { handoffOf } from "./handoff";
 import {
   ForgeAlert,
   ForgeButton,
@@ -45,7 +49,12 @@ import {
 } from "../../shared/user-error";
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
 import { AutomationPermissions, SavedAutomationPermissions } from "./AutomationPermissions";
-import { automationStatusTone, AutomationTraceBlock } from "./AutomationStageView";
+import {
+  automationStatusTone,
+  AutomationStepsBlock,
+  AutomationTraceBlock,
+  formatCollaborationBadge
+} from "./AutomationStageView";
 
 function createDefaultConfig(): AutomationConfig {
   const schedule: AutomationSchedule = { kind: "interval", every: 6, unit: "hour" };
@@ -129,6 +138,7 @@ type Props = {
   models: ModelChoice[];
   templates: { id: string; name: string }[];
   version: number;
+  onOpenSettings?: () => void;
   onEntriesChange?: (entries: AutomationEntry[]) => void;
   externalOpen?: { id: string; nonce: number } | null;
   externalEdit?: { entry: AutomationEntry; nonce: number } | null;
@@ -144,6 +154,7 @@ export function Automations({
   models,
   templates,
   version,
+  onOpenSettings,
   onEntriesChange,
   externalOpen,
   externalEdit,
@@ -155,6 +166,7 @@ export function Automations({
   const zh = locale === "zh";
   const copy = getMessages(locale).taskViews;
   const [open, setOpen] = useState(false);
+  const [teamDialogOpen, setTeamDialogOpen] = useState(false);
   const [items, setItems] = useState<AutomationEntry[]>([]);
   const [selected, select] = useState("");
   const [draft, edit] = useState<AutomationConfig | null>(null);
@@ -337,8 +349,45 @@ export function Automations({
   const resolvedLocalCliPreset =
     selectedModel?.localCliPreset ??
     (selectedModel ? null : draft?.localCliPreset ?? project.defaultLocalCliPreset);
-  const cli = resolvedExecutorType === "local-cli";
-  const codexExecution = cli && resolvedLocalCliPreset === "codex" && draft?.mode === "execute";
+  const draftMembers =
+    draft?.collaborators && draft.collaborators.length > 0 ? draft.collaborators : null;
+  const effectiveCollabMode: TaskCollaborationMode = draftMembers
+    ? draft?.collaborationMode ?? (draftMembers.length > 1 ? "sequential" : "single")
+    : "single";
+  const hasCustomTeam = Boolean(
+    draftMembers &&
+      (draftMembers.length > 1 ||
+        effectiveCollabMode === "smart" ||
+        draftMembers.some(
+          (m) =>
+            Boolean(
+              m.model ||
+                m.effort ||
+                m.access ||
+                m.role ||
+                m.duty ||
+                m.condition ||
+                m.tokenBudget
+            )
+        ))
+  );
+  const memberCanWrite = (member: TaskCollaborator, index: number) =>
+    draft?.mode === "execute" &&
+    member.executorType === "local-cli" &&
+    Boolean(getLocalCliPreset(member.localCliPreset)) &&
+    member.access !== "read" &&
+    member.duty !== "plan" &&
+    member.duty !== "review" &&
+    (effectiveCollabMode !== "parallel" || index === 0);
+
+  const cli = draftMembers
+    ? draftMembers.some((member) => member.executorType === "local-cli")
+    : resolvedExecutorType === "local-cli";
+  const codexExecution =
+    draft?.mode === "execute" &&
+    (draftMembers
+      ? draftMembers.some((member, index) => memberCanWrite(member, index) && member.localCliPreset === "codex")
+      : cli && resolvedLocalCliPreset === "codex");
   const sandbox = draft?.codexSandbox === "workspace-write-network" ? draft.codexSandbox : defaultCodexAutomationSandbox;
   const codexSandbox = codexExecution ? sandbox : undefined;
   const savedSandbox = current?.effectiveCodexSandbox;
@@ -354,10 +403,41 @@ export function Automations({
     [draft]
   );
 
-  const executeReady =
-    resolvedExecutorType === "local-cli" &&
-    Boolean(getLocalCliPreset(resolvedLocalCliPreset)) &&
-    Boolean(project.workspacePath);
+  const cliWorkspaceValid =
+    !cli ||
+    (Boolean(project.workspacePath) &&
+      (!draftMembers ||
+        draftMembers.every(
+          (member) =>
+            member.executorType !== "local-cli" || Boolean(getLocalCliPreset(member.localCliPreset))
+        )));
+
+  const executeReady = (() => {
+    if (!project.workspacePath) return false;
+    if (!draftMembers) {
+      return (
+        resolvedExecutorType === "local-cli" &&
+        Boolean(getLocalCliPreset(resolvedLocalCliPreset))
+      );
+    }
+    if (effectiveCollabMode === "parallel") {
+      return Boolean(draftMembers[0] && memberCanWrite(draftMembers[0], 0));
+    }
+    if (effectiveCollabMode === "smart") {
+      return draftMembers.some(
+        (member, index) =>
+          (!member.duty || member.duty === "execute") &&
+          !member.condition &&
+          memberCanWrite(member, index)
+      );
+    }
+    const handoff = effectiveCollabMode === "sequential" ? handoffOf(draftMembers) : undefined;
+    if (handoff) {
+      const idx = draftMembers.findIndex((member) => member.duty === "execute");
+      return idx >= 0 && memberCanWrite(draftMembers[idx]!, idx);
+    }
+    return draftMembers.some((member, index) => memberCanWrite(member, index));
+  })();
 
   const timeoutValidationError = useMemo(() => {
     const trimmed = rawTimeout.trim();
@@ -377,6 +457,7 @@ export function Automations({
       draft.goal.trim() &&
       scheduleValid &&
       timeoutValid &&
+      cliWorkspaceValid &&
       (draft.mode !== "execute" || executeReady)
   );
 
@@ -384,20 +465,26 @@ export function Automations({
     if (!draft || save) return "";
     if (!scheduleValid) return zh ? "请先修正执行时间" : "Fix the schedule first";
     if (!timeoutValid) return zh ? "请修正超时时间" : "Fix the timeout first";
+    if (!cliWorkspaceValid) {
+      return zh ? "需先绑定项目目录" : "Bind a project workspace first";
+    }
     if (draft.mode === "execute") {
       if (!project.workspacePath) {
         return zh ? "需先绑定项目目录" : "Bind a project workspace first";
       }
       if (!executeReady) {
-        return zh ? "需指定本地 CLI 执行模型" : "Choose a Local CLI executor";
+        return draftMembers && draftMembers.length > 1
+          ? zh ? "需在协作团队中保留至少一位可写的本地 CLI" : "Include at least one writable Local CLI in the team"
+          : zh ? "需指定本地 CLI 执行模型" : "Choose a Local CLI executor";
       }
     }
     return "";
-  }, [draft, save, scheduleValid, timeoutValid, project.workspacePath, executeReady, zh]);
+  }, [draft, save, scheduleValid, timeoutValid, cliWorkspaceValid, project.workspacePath, executeReady, draftMembers, zh]);
 
   function reset() {
     remove(false);
     setPendingOnly(false);
+    setTeamDialogOpen(false);
     edit(null);
     setRawTimeout("");
     setScheduleValid(true);
@@ -480,9 +567,28 @@ export function Automations({
 
   function handleModeChange(nextMode: AutomationConfig["mode"]) {
     if (!draft || draft.mode === nextMode) return;
+    // Switching from execute to read-only clears sequential write duties so the team stays valid.
+    if (
+      nextMode !== "execute" &&
+      draft.collaborators?.length &&
+      draft.collaborationMode === "sequential" &&
+      draft.collaborators.some((m) => m.duty)
+    ) {
+      edit({
+        ...draft,
+        mode: nextMode,
+        collaborators: draft.collaborators.map((m) => ({
+          ...m,
+          duty: undefined,
+          access: undefined
+        }))
+      });
+      return;
+    }
     // When switching to auto-execute while project default is not a Local CLI, auto-pick a ready Local CLI if available.
     if (
       nextMode === "execute" &&
+      !draftMembers &&
       !selectedModel &&
       resolvedExecutorType !== "local-cli" &&
       firstReadyLocalCli
@@ -498,6 +604,59 @@ export function Automations({
     }
     edit({ ...draft, mode: nextMode });
   }
+
+  function buildInitialTeamSelection() {
+    const initialMembers = draftMembers
+      ? draftMembers
+      : selectedModel
+        ? [newMember(selectedModel, [])]
+        : projectDefaultModel
+          ? [newMember(projectDefaultModel, [])]
+          : eligibleModels[0]
+            ? [newMember(eligibleModels[0], [])]
+            : [];
+    const initialMode: TaskCollaborationMode = draftMembers
+      ? effectiveCollabMode === "development"
+        ? "parallel"
+        : effectiveCollabMode
+      : "smart";
+    return {
+      strategy: (draft?.mode === "execute" ? "quick" : "analysis") as "quick" | "analysis",
+      collaborationMode: initialMode,
+      members: initialMembers
+    };
+  }
+
+  function resetToSingleModel() {
+    if (!draft) return;
+    const lead = draftMembers?.[0];
+    edit({
+      ...draft,
+      collaborationMode: undefined,
+      collaborators: undefined,
+      modelConfigId: lead?.modelConfigId ?? null,
+      executorType: lead?.executorType,
+      localCliPreset: lead?.localCliPreset
+    });
+  }
+
+  const teamModeTitle = (mode: TaskCollaborationMode) =>
+    mode === "parallel"
+      ? zh ? "并行协作" : "Parallel"
+      : mode === "sequential"
+        ? zh ? "接力协作" : "Handoff"
+        : mode === "smart"
+          ? zh ? "智能分配" : "Smart"
+          : zh ? "单模型" : "Solo";
+
+  const dutyTag = (duty: TaskCollaborator["duty"]) =>
+    duty === "plan"
+      ? zh ? "规划" : "Plan"
+      : duty === "review"
+        ? zh ? "评审" : "Review"
+        : duty === "execute"
+          ? zh ? "执行" : "Execute"
+          : "";
 
   function applyStarterPreset(preset: StarterPreset) {
     if (!draft) return;
@@ -588,7 +747,7 @@ export function Automations({
             }
             closeLabel={zh ? "关闭" : "Close"}
             onClose={() => {
-              if (!busy) setOpen(false);
+              if (!busy && !teamDialogOpen) setOpen(false);
             }}
             footer={
               draft ? (
@@ -773,36 +932,137 @@ export function Automations({
                       </span>
                     </div>
 
-                    <label>
-                      {zh ? "执行模型" : "Executor"}
-                      <ForgeSelect
-                        value={selectedModel?.id ?? ""}
-                        onChange={(e) => {
-                          const model = models.find((m) => m.id === e.target.value);
-                          edit({
-                            ...draft,
-                            modelConfigId: model?.modelConfigId ?? null,
-                            executorType: model?.executorType,
-                            localCliPreset: model?.localCliPreset
-                          });
-                        }}
-                      >
-                        <option value="">{defaultOptionLabel}</option>
-                        {eligibleModels.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label} · {m.executorType === "local-cli" ? "CLI" : "API"}
-                          </option>
-                        ))}
-                      </ForgeSelect>
-                    </label>
+                    {hasCustomTeam && draftMembers ? (
+                      <div className="automation-team-card" data-testid="automation-team-card">
+                        <div className="automation-team-card-head">
+                          <div className="automation-team-card-title">
+                            <span className="automation-protocol-tag">
+                              {effectiveCollabMode === "sequential"
+                                ? "CHAIN"
+                                : effectiveCollabMode === "parallel"
+                                  ? "SYNC"
+                                  : effectiveCollabMode === "smart"
+                                    ? "SMART"
+                                    : "SOLO"}
+                            </span>
+                            <strong>{teamModeTitle(effectiveCollabMode)}</strong>
+                            <span className="automation-team-count">
+                              {zh ? `${draftMembers.length} 位成员` : `${draftMembers.length} agents`}
+                            </span>
+                          </div>
+                          <div className="automation-team-card-actions">
+                            <ForgeButton
+                              size="xs"
+                              onClick={() => setTeamDialogOpen(true)}
+                            >
+                              {zh ? "配置协作" : "Configure team"}
+                            </ForgeButton>
+                            <ForgeButton
+                              size="xs"
+                              variant="ghost"
+                              onClick={resetToSingleModel}
+                            >
+                              {zh ? "改回单模型" : "Single model"}
+                            </ForgeButton>
+                          </div>
+                        </div>
+                        <div className="automation-team-members">
+                          {draftMembers.map((member, index) => {
+                            const duty = dutyTag(member.duty);
+                            const sep =
+                              effectiveCollabMode === "sequential"
+                                ? "→"
+                                : effectiveCollabMode === "parallel"
+                                  ? "∥"
+                                  : "·";
+                            return (
+                              <span
+                                className="automation-team-member-wrap"
+                                key={`${member.id}-${index}`}
+                              >
+                                {index > 0 ? (
+                                  <span className="automation-team-sep" aria-hidden="true">
+                                    {sep}
+                                  </span>
+                                ) : null}
+                                <span className="automation-team-member-chip">
+                                  <strong>{member.label}</strong>
+                                  {duty ? (
+                                    <span className="automation-team-member-meta">{duty}</span>
+                                  ) : null}
+                                  {member.model ? (
+                                    <span className="automation-team-member-meta">
+                                      {member.model}
+                                    </span>
+                                  ) : null}
+                                  {member.role ? (
+                                    <span className="automation-team-member-meta">
+                                      {member.role}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="automation-executor-row">
+                        <label className="automation-executor-select">
+                          {zh ? "执行模型" : "Executor"}
+                          <ForgeSelect
+                            value={selectedModel?.id ?? ""}
+                            onChange={(e) => {
+                              const model = models.find((m) => m.id === e.target.value);
+                              edit({
+                                ...draft,
+                                collaborationMode: undefined,
+                                collaborators: undefined,
+                                modelConfigId: model?.modelConfigId ?? null,
+                                executorType: model?.executorType,
+                                localCliPreset: model?.localCliPreset
+                              });
+                            }}
+                          >
+                            <option value="">{defaultOptionLabel}</option>
+                            {eligibleModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label} · {m.executorType === "local-cli" ? "CLI" : "API"}
+                              </option>
+                            ))}
+                          </ForgeSelect>
+                        </label>
+                        {eligibleModels.length > 0 ? (
+                          <ForgeButton
+                            className="automation-team-trigger"
+                            size="sm"
+                            onClick={() => setTeamDialogOpen(true)}
+                          >
+                            {zh ? "多 Agent 协作" : "Multi-agent team"}
+                          </ForgeButton>
+                        ) : null}
+                      </div>
+                    )}
                     {!codexExecution && <small>
-                      {cli
-                        ? zh
-                          ? "可查看当前项目代码；能否联网取决于该 CLI 的本机配置。"
-                          : "Can read project files; tool and network access depend on your local CLI setup."
-                        : zh
-                          ? "纯对话模型，无法查看本地项目文件，也不能联网。"
-                          : "Text-only model without local workspace access or live web search."}
+                      {hasCustomTeam
+                        ? cli
+                          ? draft.mode === "execute"
+                            ? zh
+                              ? "按协作模式调度多 Agent 执行；规划、评审及并行提案步骤自动只读，仅授权执行成员可改工作区。"
+                              : "Runs the configured agent team; planning, review, and parallel proposals stay read-only while authorized executors can edit."
+                            : zh
+                              ? "当前模式为只读，协作团队所有成员均只检查和汇报，不会修改项目文件。"
+                              : "Read-only mode: all team agents inspect and report without modifying workspace files."
+                          : zh
+                            ? "当前团队全部为纯对话模型，无法查看本地项目文件，也不能联网。"
+                            : "All team agents are text-only models without local workspace access or live web search."
+                        : cli
+                          ? zh
+                            ? "可查看当前项目代码；能否联网取决于该 CLI 的本机配置。"
+                            : "Can read project files; tool and network access depend on your local CLI setup."
+                          : zh
+                            ? "纯对话模型，无法查看本地项目文件，也不能联网。"
+                            : "Text-only model without local workspace access or live web search."}
                     </small>}
 
                     <div className="automation-control-group">
@@ -896,17 +1156,30 @@ export function Automations({
                                   ? zh
                                     ? "这个项目还没绑定本地目录，请先在项目设置里选定代码目录。"
                                     : "Bind a local workspace folder to this project first."
-                                  : zh
-                                    ? "需要在上方「执行模型」里选一个可用的本地 CLI。"
-                                    : "Choose a ready Local CLI executor above first."}
+                                  : hasCustomTeam
+                                    ? zh
+                                      ? "需要在协作团队中保留至少一位可写的本地 CLI 执行成员（并行模式下需首位成员可写）。"
+                                      : "Include at least one writable Local CLI execution agent in the team (first agent for parallel mode)."
+                                    : zh
+                                      ? "需要在上方「执行模型」里选一个可用的本地 CLI。"
+                                      : "Choose a ready Local CLI executor above first."}
                               </span>
                             </div>
-                            {project.workspacePath && firstReadyLocalCli ? (
+                            {project.workspacePath && hasCustomTeam ? (
+                              <ForgeButton
+                                size="xs"
+                                onClick={() => setTeamDialogOpen(true)}
+                              >
+                                {zh ? "调整协作团队" : "Edit team"}
+                              </ForgeButton>
+                            ) : project.workspacePath && firstReadyLocalCli ? (
                               <ForgeButton
                                 size="xs"
                                 onClick={() => {
                                   edit({
                                     ...draft,
+                                    collaborationMode: undefined,
+                                    collaborators: undefined,
                                     modelConfigId: firstReadyLocalCli.modelConfigId ?? null,
                                     executorType: firstReadyLocalCli.executorType,
                                     localCliPreset: firstReadyLocalCli.localCliPreset
@@ -1119,6 +1392,15 @@ export function Automations({
                               >
                                 {modeLabel(item.config.mode)}
                               </span>
+                              {item.config.collaborators && item.config.collaborators.length > 1 ? (
+                                <span className="automation-mode-pill automation-team-pill">
+                                  {formatCollaborationBadge(
+                                    item.config.collaborationMode,
+                                    item.config.collaborators.length,
+                                    zh
+                                  )}
+                                </span>
+                              ) : null}
                               <SavedAutomationPermissions locale={locale} sandbox={item.effectiveCodexSandbox} />
                               {latestRun ? (
                                 <span className="automation-meta-item automation-meta-last-run">
@@ -1231,6 +1513,15 @@ export function Automations({
                       </StatusBadge>
                       <strong>{scheduleSummary(current.config)}</strong>
                       <span>· {modeLabel(current.config.mode)}</span>
+                      {current.config.collaborators && current.config.collaborators.length > 1 ? (
+                        <span className="automation-mode-pill automation-team-pill">
+                          {formatCollaborationBadge(
+                            current.config.collaborationMode,
+                            current.config.collaborators.length,
+                            zh
+                          )}
+                        </span>
+                      ) : null}
                       <SavedAutomationPermissions locale={locale} sandbox={current.effectiveCodexSandbox} />
                     </div>
                     <span>
@@ -1401,11 +1692,19 @@ export function Automations({
                             )
                           )}s`}
                       </small>
-                      <AutomationTraceBlock
-                        locale={locale}
-                        running={run.status === "running"}
-                        trace={run.result.trace}
-                      />
+                      {run.result.steps && run.result.steps.length > 0 ? (
+                        <AutomationStepsBlock
+                          locale={locale}
+                          nowMs={Date.now()}
+                          steps={run.result.steps}
+                        />
+                      ) : (
+                        <AutomationTraceBlock
+                          locale={locale}
+                          running={run.status === "running"}
+                          trace={run.result.trace}
+                        />
+                      )}
                       <p>
                         {run.status === "failed" || run.status === "blocked"
                           ? formatFailedAutomationSummary(run, locale)
@@ -1530,6 +1829,59 @@ export function Automations({
           </ForgeDialog>,
           document.body
         )}
+      {open && draft && teamDialogOpen ? (
+        <ComposerModelsDialog
+          allowDevelopment={false}
+          allowUnrestrictedReadOnly
+          dialogTitle={zh ? "定时任务多 Agent 协作" : "Automation multi-agent team"}
+          editing
+          goal={draft.goal}
+          initial={buildInitialTeamSelection()}
+          locale={locale}
+          modelChoices={eligibleModels}
+          onApply={(selection) => {
+            setTeamDialogOpen(false);
+            const first = selection.members[0];
+            const isSimpleSingle =
+              selection.members.length === 1 &&
+              selection.collaborationMode === "single" &&
+              first &&
+              !first.model &&
+              !first.effort &&
+              !first.access &&
+              !first.role &&
+              !first.duty &&
+              !first.condition &&
+              !first.tokenBudget;
+            if (isSimpleSingle && first) {
+              edit({
+                ...draft,
+                collaborationMode: undefined,
+                collaborators: undefined,
+                modelConfigId: first.modelConfigId ?? null,
+                executorType: first.executorType,
+                localCliPreset: first.localCliPreset
+              });
+            } else {
+              edit({
+                ...draft,
+                collaborationMode: selection.collaborationMode,
+                collaborators: selection.members,
+                modelConfigId: first?.modelConfigId ?? null,
+                executorType: first?.executorType,
+                localCliPreset: first?.localCliPreset
+              });
+            }
+          }}
+          onClose={() => setTeamDialogOpen(false)}
+          onOpenSettings={() => {
+            setTeamDialogOpen(false);
+            setOpen(false);
+            onOpenSettings?.();
+          }}
+          requireWritableCli={draft.mode === "execute"}
+        />
+      ) : null}
     </>
   );
 }

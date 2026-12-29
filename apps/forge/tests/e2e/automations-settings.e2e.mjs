@@ -752,3 +752,58 @@ test("Chinese project creation keeps Browse on one line and submits a custom ID"
     if (created.id) await context.request.delete("/api/projects/" + created.id);
   }
 });
+
+test("multi-agent automation can be configured, saved, and inspected at both widths", async t => {
+  const calls = [];
+  const { open, context, project, errors } = await setupWorkspace(t, ["codex", "claude"], undefined, async input => {
+    calls.push(input.presetId);
+    if (input.prompt.includes("[Multi-Agent Parallel Synthesis]")) {
+      return {
+        stdout: JSON.stringify({
+          status: "succeeded",
+          summary: "Unified multi-agent inspection summary",
+          findings: [{ key: "ma-1", title: "Tighten retry limit", action: "Review retry cap" }]
+        })
+      };
+    }
+    return { stdout: `Independent note from ${input.presetId}` };
+  });
+  const updated = await context.request.patch("/api/projects/" + project.id, {
+    data: { workspacePath: "/tmp", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex" }
+  });
+  assert.ok(updated.ok());
+
+  const page = await open("/tasks", 1400);
+  await page.getByRole("button", { name: /Automations/ }).first().click();
+  const dialog = page.getByRole("dialog").first();
+  await dialog.getByText("New automation").click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Parallel patrol");
+  await dialog.getByLabel("Recurring goal").fill("Inspect repo from multiple angles");
+  await dialog.getByRole("button", { name: "Multi-agent team", exact: true }).click();
+
+  const teamDialog = page.getByTestId("task-model-switcher-dialog");
+  await teamDialog.waitFor();
+  await teamDialog.getByRole("button", { name: "Parallel", exact: true }).click();
+  await teamDialog.getByRole("button", { name: "Save Models", exact: true }).click();
+
+  const teamCard = dialog.getByTestId("automation-team-card");
+  await teamCard.waitFor();
+  await teamCard.getByText("Parallel").waitFor();
+  for (const width of [320, 1400]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+
+  await dialog.getByRole("button", { name: "Save & run now", exact: true }).click();
+  const stage = page.getByTestId("automation-stage-view");
+  await stage.waitFor();
+  await stage.getByText("Multi-agent steps · 3").waitFor();
+  await stage.getByText("Parallel · 2 agents").waitFor();
+  await stage.getByText("Unified multi-agent inspection summary", { exact: true }).first().waitFor();
+  for (const width of [320, 1400]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.ok(await stage.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  assert.equal(calls.length, 3);
+  assert.deepEqual(errors, []);
+});

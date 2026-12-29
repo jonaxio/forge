@@ -40,7 +40,8 @@ function personalPreset() {
 }
 
 export function ComposerModelsDialog({
-  initial, locale, modelChoices, onApply, onClose, onOpenSettings, editing, busy, goal, checks = ""
+  initial, locale, modelChoices, onApply, onClose, onOpenSettings, editing, busy, goal, checks = "",
+  allowDevelopment = true, allowUnrestrictedReadOnly = false, requireWritableCli = false, dialogTitle
 }: {
   checks?: string;
   goal: string;
@@ -52,6 +53,10 @@ export function ComposerModelsDialog({
   onOpenSettings: () => void;
   editing?: boolean;
   busy?: boolean;
+  allowDevelopment?: boolean;
+  allowUnrestrictedReadOnly?: boolean;
+  requireWritableCli?: boolean;
+  dialogTitle?: string;
 }) {
   const isZh = locale === "zh";
   const t = (cn: string, en: string) => isZh ? cn : en;
@@ -121,6 +126,24 @@ export function ComposerModelsDialog({
   }));
   const selection = { strategy, collaborationMode: mode, members: normalized };
   const paths = normalized.flatMap(item => item.scope ?? []);
+  const hasWritableCliMember = (list: TaskCollaborator[]) => {
+    const isWritableCli = (item: TaskCollaborator, index: number) =>
+      item.executorType === "local-cli" &&
+      Boolean(getLocalCliPreset(item.localCliPreset)) &&
+      item.access !== "read" &&
+      item.duty !== "plan" &&
+      item.duty !== "review" &&
+      (mode !== "parallel" || index === 0);
+    if (mode === "parallel") return Boolean(list[0] && isWritableCli(list[0], 0));
+    if (mode === "smart") {
+      return list.some((item, index) => (!item.duty || item.duty === "execute") && !item.condition && isWritableCli(item, index));
+    }
+    if (handoff) {
+      const idx = list.findIndex((item) => item.duty === "execute");
+      return idx >= 0 && isWritableCli(list[idx]!, idx);
+    }
+    return list.some((item, index) => isWritableCli(item, index));
+  };
   const error = !choices.length
       ? (dev && modelChoices.length > 0
           ? t("请先配置一个可用的本机 CLI。", "Configure an available Local CLI first.")
@@ -135,12 +158,19 @@ export function ComposerModelsDialog({
     : !readOnly && (handoff && normalized.some(item => item.duty === "execute" && item.access === "read") ||
         sequential && normalized.every(item => item.access === "read"))
       ? t("实现成员只有读取权限，请调整权限或更换成员。", "The implementer is read-only. Change access or select another agent.")
+    : requireWritableCli && !readOnly && !hasWritableCliMember(normalized)
+      ? mode === "parallel"
+        ? t("「直接自动改」在并行模式下需要首位（汇总）成员为可写的本机 CLI。", "Auto-edit in parallel mode requires the first (synthesizing) agent to be a writable Local CLI.")
+        : t("「直接自动改」需要至少一位可写的本机 CLI 执行成员。", "Auto-edit requires at least one writable Local CLI execution agent.")
     : normalized.some(item => item.effort && !supportsEffort(item, choices))
       ? t("当前工具不支持指定推理强度，请重新添加该成员。", "Effort is unavailable. Remove and add the agent again.")
-    : normalized.some((item, index) => (readOnly || mode === "parallel" || pair && index === 1 ||
-        item.access === "read" || item.duty === "plan" || item.duty === "review" ||
-        strategy === "loop" && !smart && !normalized.some(m => m.duty === "review")) &&
-        item.executorType === "local-cli" && !getLocalCliPreset(item.localCliPreset)?.readOnlyArgs)
+    : normalized.some((item, index) => (
+        allowUnrestrictedReadOnly
+          ? (item.access === "read" || item.duty === "plan" || item.duty === "review")
+          : (readOnly || mode === "parallel" || pair && index === 1 ||
+              item.access === "read" || item.duty === "plan" || item.duty === "review" ||
+              strategy === "loop" && !smart && !normalized.some(m => m.duty === "review"))
+      ) && item.executorType === "local-cli" && !getLocalCliPreset(item.localCliPreset)?.readOnlyArgs)
       ? t("请选择支持只读的本机 CLI 或模型 API", "Select a Local CLI with read-only support or a Model API")
     : budget && (!Number.isSafeInteger(Number(budget)) || Number(budget) < 1)
       ? t("预算必须为正整数", "Enter a positive integer budget")
@@ -169,7 +199,7 @@ export function ComposerModelsDialog({
     : t("只使用所选模型完成任务。", "Use the selected model for the entire task.");
 
   return createPortal(
-    <ForgeDialog open title={editing ? t("切换执行模型", "Switch Task Models") : t("模型与协作", "Models and collaboration")}
+    <ForgeDialog open title={dialogTitle ?? (editing ? t("切换执行模型", "Switch Task Models") : t("模型与协作", "Models and collaboration"))}
       data-testid={editing ? "task-model-switcher-dialog" : undefined}
       closeLabel={t("关闭模型选择", "Close model selection")} onClose={onClose}
       footer={<div className="agent-footer">
@@ -238,7 +268,7 @@ export function ComposerModelsDialog({
             <option value="refine">{t("逐步完善（使用默认分工）", "Refine in order (default roles)")}</option>
           </ForgeSelect>
         </label>}
-        {(mode === "parallel" || dev) && strategy === "quick" &&
+        {allowDevelopment && (mode === "parallel" || dev) && strategy === "quick" &&
           <ForgeSelect aria-label={t("并行方式", "Parallel method")} value={mode}
             onChange={event => switchMode(event.target.value === "development" ? "development" : "parallel")}>
             <option value="parallel">{t("并行探索 · 独立提案，首位汇总", "Explore · first agent synthesizes")}</option>
@@ -249,10 +279,10 @@ export function ComposerModelsDialog({
           <div className="agent-summary">{t("部分成员无法指定推理强度，将使用工具默认设置。", "Some agents use their tool’s default effort.")}</div>}
         {handoff && normalized.some(item => item.duty === "execute" && item.executorType === "model-api") &&
           <div className="agent-summary">{t("模型 API 只能返回文本。需要修改项目文件时，请选择本机 CLI 实现。", "Model APIs return text. Choose a Local CLI to edit files.")}</div>}
-        {!readOnly && !checks.trim() && <div className="agent-summary">{hints.noChecks}</div>}
+        {!readOnly && !checks.trim() && !allowUnrestrictedReadOnly && <div className="agent-summary">{hints.noChecks}</div>}
         {sequential && !handoff && members[0]?.effort === "high" &&
           <div className="agent-summary">{t("第一位将直接实现。如需先出方案，请选「先规划再实现」。", "The first agent implements. Choose Plan then implement for a read-only first step.")}</div>}
-        {sequential && !handoff && members.length > 1 && inferParallelScopes(goal, members.length) &&
+        {allowDevelopment && sequential && !handoff && members.length > 1 && inferParallelScopes(goal, members.length) &&
           <div className="agent-summary">{t("检测到独立路径。若无需交接，可用快速执行和并行开发。", "Separate paths detected. Consider Quick and parallel development for independent edits.")}</div>}
         <div className="codex-model-section-header agent-picker-heading">
           <strong>{solo ? t("选择 Agent", "Choose agent") : t("参与成员", "Agents")}</strong>
@@ -320,7 +350,7 @@ export function ComposerModelsDialog({
               setMessage(t("已存到本机", "Saved locally"));
             }}>{preset ? t("更新个人预设", "Update personal preset") : t("保存个人预设", "Save personal preset")}</ForgeButton>
             <span role="status" className="agent-summary">{message}</span>
-            {preset && <ForgeButton size="xs" disabled={preset.collaborationMode === "development" && strategy !== "quick"} onClick={() => {
+            {preset && <ForgeButton size="xs" disabled={preset.collaborationMode === "development" && (!allowDevelopment || strategy !== "quick")} onClick={() => {
               setMode(preset.collaborationMode);
               setMembers(preset.members);
               setObjective(preset.members[0]?.objective ?? "balanced");

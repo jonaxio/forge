@@ -7,10 +7,12 @@ import {
   type AutomationCommand,
   type AutomationEntry,
   type AutomationRun,
+  type AutomationRunStep,
   type NodeRunTraceItem,
   type OutdatedPeerInstance,
   type Project,
-  type Task
+  type Task,
+  type TaskCollaborationMode
 } from "@forge/sdk";
 import {
   ForgeAlert,
@@ -91,9 +93,15 @@ function buildCopyMarkdown(item: AutomationEntry, run: AutomationRun, status: st
   return parts.filter(Boolean).join("\n\n");
 }
 
-function parseExecutorDisplay(raw?: string): { protocol?: "CLI" | "API"; label: string } | null {
+function parseExecutorDisplay(
+  raw?: string,
+  collaborationMode?: TaskCollaborationMode
+): { protocol?: "CLI" | "API" | "CHAIN" | "SYNC" | "SMART"; label: string } | null {
   const text = raw?.trim();
   if (!text) return null;
+  if (collaborationMode === "sequential") return { protocol: "CHAIN", label: text };
+  if (collaborationMode === "parallel") return { protocol: "SYNC", label: text };
+  if (collaborationMode === "smart") return { protocol: "SMART", label: text };
   if (/^Local CLI\s*·\s*/i.test(text)) {
     return { protocol: "CLI", label: text.replace(/^Local CLI\s*·\s*/i, "").trim() };
   }
@@ -101,6 +109,145 @@ function parseExecutorDisplay(raw?: string): { protocol?: "CLI" | "API"; label: 
     return { protocol: "API", label: text.replace(/^Model API\s*·\s*/i, "").trim() };
   }
   return { label: text };
+}
+
+export function formatCollaborationBadge(
+  mode: TaskCollaborationMode | undefined,
+  count: number,
+  zh: boolean
+): string {
+  if (count <= 1) return "";
+  const label =
+    mode === "parallel"
+      ? zh ? "并行协作" : "Parallel"
+      : mode === "sequential"
+        ? zh ? "接力协作" : "Handoff"
+        : zh ? "智能分配" : "Smart";
+  return zh ? `${label} · ${count} 个 Agent` : `${label} · ${count} agents`;
+}
+
+const stepStatusTone: Record<AutomationRunStep["status"], StatusBadgeTone> = {
+  running: "info",
+  succeeded: "success",
+  failed: "danger",
+  blocked: "warning",
+  cancelled: "neutral",
+  skipped: "neutral"
+};
+
+function stepDutyLabel(duty: AutomationRunStep["duty"], zh: boolean): string {
+  switch (duty) {
+    case "plan":
+      return zh ? "规划" : "Plan";
+    case "execute":
+      return zh ? "执行" : "Execute";
+    case "review":
+      return zh ? "评审" : "Review";
+    case "propose":
+      return zh ? "独立提案" : "Propose";
+    case "synthesize":
+      return zh ? "汇总" : "Synthesize";
+    default:
+      return "";
+  }
+}
+
+export function AutomationStepsBlock({
+  steps,
+  locale,
+  nowMs
+}: {
+  steps?: AutomationRunStep[];
+  locale: Locale;
+  nowMs: number;
+}) {
+  if (!steps || steps.length === 0) return null;
+  const zh = locale === "zh";
+  const statusLabel = (status: AutomationRunStep["status"]) =>
+    status === "running"
+      ? zh ? "执行中" : "Running"
+      : status === "succeeded"
+        ? zh ? "完成" : "Done"
+        : status === "blocked"
+          ? zh ? "受阻" : "Blocked"
+          : status === "cancelled"
+            ? zh ? "已取消" : "Cancelled"
+            : status === "skipped"
+              ? zh ? "已跳过" : "Skipped"
+              : zh ? "失败" : "Failed";
+
+  return (
+    <section className="automation-run-section automation-steps-section">
+      <div className="automation-run-section-head">
+        <span className="automation-run-section-label">
+          {zh ? `多 Agent 协作过程 · ${steps.length} 步` : `Multi-agent steps · ${steps.length}`}
+        </span>
+      </div>
+      <div className="automation-steps-list">
+        {steps.map((step, index) => {
+          const duty = stepDutyLabel(step.duty, zh);
+          const duration = formatElapsed(step.startedAt, step.finishedAt ?? null, nowMs);
+          const isRunning = step.status === "running";
+          const hasDetails = Boolean(
+            step.output?.trim() || step.errorDetail?.trim() || (step.trace && step.trace.length > 0)
+          );
+          return (
+            <div
+              className={`automation-step-card${isRunning ? " is-running" : ""}`}
+              key={`${step.id}-${index}`}
+            >
+              <div className="automation-step-head">
+                <div className="automation-step-title">
+                  <StatusBeacon
+                    size="sm"
+                    pulse={isRunning}
+                    tone={stepStatusTone[step.status]}
+                  />
+                  <span className="automation-step-index">{index + 1}.</span>
+                  <strong>{step.label}</strong>
+                  {duty ? <span className="automation-step-duty">{duty}</span> : null}
+                  {step.role ? <span className="automation-step-role">{step.role}</span> : null}
+                </div>
+                <div className="automation-step-meta">
+                  {duration ? <span className="automation-run-duration">{duration}</span> : null}
+                  <StatusBadge showBeacon={false} tone={stepStatusTone[step.status]}>
+                    {statusLabel(step.status)}
+                  </StatusBadge>
+                </div>
+              </div>
+              {isRunning ? (
+                <AutomationTraceBlock
+                  liveOutput={step.liveOutput}
+                  locale={locale}
+                  running
+                  trace={step.trace}
+                />
+              ) : hasDetails ? (
+                <ForgeDetails className="automation-step-details">
+                  <ForgeSummary className="automation-step-summary">
+                    {zh ? "查看本步输出与过程" : "View step output & trace"}
+                  </ForgeSummary>
+                  <div className="automation-step-body">
+                    {step.errorDetail ? (
+                      <pre className="automation-trace-detail automation-error-pre">
+                        {step.errorDetail}
+                      </pre>
+                    ) : null}
+                    {step.output ? (
+                      <div className="automation-report-prose automation-step-prose">
+                        <MarkdownMessage content={step.output} locale={locale} />
+                      </div>
+                    ) : null}
+                    <AutomationTraceBlock locale={locale} running={false} trace={step.trace} />
+                  </div>
+                </ForgeDetails>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 export function AutomationTraceBlock({
@@ -447,7 +594,14 @@ export function AutomationStageView({
   const hasFindings = item.runs.some((r) => r.result.findings.length > 0);
   const hasIncomplete = item.runs.some(incomplete);
   const activeRunNumber = activeRun ? (runNumberById.get(activeRun.id) ?? 0) : 0;
-  const activeExecutor = activeRun ? parseExecutorDisplay(activeRun.result.executor) : null;
+  const activeExecutor = activeRun
+    ? parseExecutorDisplay(activeRun.result.executor, activeRun.result.collaborationMode)
+    : null;
+  const teamBadge = formatCollaborationBadge(
+    item.config.collaborationMode,
+    item.config.collaborators?.length ?? 0,
+    zh
+  );
   const activeDuration = activeRun
     ? activeRun.status === "running"
       ? (zh ? "已运行 " : "Elapsed ") + formatElapsed(activeRun.startedAt, null, nowMs)
@@ -501,6 +655,9 @@ export function AutomationStageView({
               >
                 {modeLabel(item.config.mode)}
               </span>
+              {teamBadge ? (
+                <span className="automation-mode-pill automation-team-pill">{teamBadge}</span>
+              ) : null}
               <SavedAutomationPermissions locale={locale} sandbox={item.effectiveCodexSandbox} />
             </div>
           </div>
@@ -743,6 +900,11 @@ export function AutomationStageView({
                             <span>{activeExecutor.label}</span>
                           </span>
                         ) : null}
+                        {activeRun.result.routingReason ? (
+                          <span className="automation-routing-reason">
+                            {activeRun.result.routingReason}
+                          </span>
+                        ) : null}
                         {activeRun.result.codexSandbox && <span>{copy.sandboxNames[activeRun.result.codexSandbox]}</span>}
                         {activeDuration ? (
                           <span className="automation-run-duration">
@@ -823,7 +985,15 @@ export function AutomationStageView({
                   </div>
 
                   {activeRun.status === "running" ? (
-                    <AutomationTraceBlock liveOutput={activeRun.result.liveOutput} locale={locale} running trace={activeRun.result.trace} />
+                    activeRun.result.steps && activeRun.result.steps.length > 0 ? (
+                      <AutomationStepsBlock
+                        locale={locale}
+                        nowMs={nowMs}
+                        steps={activeRun.result.steps}
+                      />
+                    ) : (
+                      <AutomationTraceBlock liveOutput={activeRun.result.liveOutput} locale={locale} running trace={activeRun.result.trace} />
+                    )
                   ) : null}
 
                   {activeRun.result.summary ? (
@@ -1000,7 +1170,15 @@ export function AutomationStageView({
                     </section>
                   ) : null}
                   {activeRun.status !== "running" ? (
-                    <AutomationTraceBlock locale={locale} running={false} trace={activeRun.result.trace} />
+                    activeRun.result.steps && activeRun.result.steps.length > 0 ? (
+                      <AutomationStepsBlock
+                        locale={locale}
+                        nowMs={nowMs}
+                        steps={activeRun.result.steps}
+                      />
+                    ) : (
+                      <AutomationTraceBlock locale={locale} running={false} trace={activeRun.result.trace} />
+                    )
                   ) : null}
                 </article>
               ) : null}

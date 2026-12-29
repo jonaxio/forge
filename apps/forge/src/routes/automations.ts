@@ -4,17 +4,25 @@ import {
   automationSchedulesEqual,
   codexAutomationSandboxes,
   defaultCodexAutomationSandbox,
-  getLocalCliPreset,
   localCliPresetIds,
   normalizeAutomationSchedule,
   reasoningEfforts
 } from "@forge/core";
+import { taskCollaborationModes, type AutomationRunStep } from "@forge/db";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { Services } from "../server/services.js";
 import type { ExecutorResolver } from "../orchestration/executors.js";
+import {
+  allTeamLocalClisValid,
+  effectiveCodexSandboxForTeam,
+  hasWritableLocalCli,
+  resolveAutomationTeam,
+  teamUsesLocalCli
+} from "../orchestration/automation-team.js";
 import { resolveExecutorUsageModel } from "../execution/providers.js";
-import { effectiveCodexSandbox, nextAt, type createAutomations } from "../orchestration/automations.js";
+import { nextAt, type createAutomations } from "../orchestration/automations.js";
+import { taskCollaboratorSchema } from "./task-inputs.js";
 
 const id = z.string().trim().min(1);
 const command = z.discriminatedUnion("op", [
@@ -26,6 +34,8 @@ const command = z.discriminatedUnion("op", [
       codexSandbox: z.enum(codexAutomationSandboxes).optional(),
       effort: z.enum(reasoningEfforts).optional(),
       model: z.string().trim().min(1).max(256).optional(),
+      collaborationMode: z.enum(taskCollaborationModes).optional(),
+      collaborators: z.array(taskCollaboratorSchema).max(12).optional(),
       name: id.max(120), goal: id.max(12000),
       intervalMinutes: z.number().int().min(1).max(525600).optional(),
       schedule: automationScheduleSchema.optional(),
@@ -54,7 +64,8 @@ function formatRunReportMarkdown(
   startedAt: string,
   summary: string,
   findings: Array<{ title: string; action: string }>,
-  errorDetail?: string
+  errorDetail?: string,
+  steps?: AutomationRunStep[]
 ) {
   const parts = [
     `## ${automationName}`,
@@ -67,6 +78,18 @@ function formatRunReportMarkdown(
     parts.push(
       findings
         .map((finding) => `### ${finding.title}\n\n${finding.action}`)
+        .join("\n\n")
+    );
+  }
+  if (steps && steps.length > 1) {
+    parts.push(
+      "### Multi-agent steps\n\n" +
+      steps
+        .map((step, index) => {
+          const head = `${index + 1}. **${step.label}**${step.duty ? ` (${step.duty})` : ""} · ${step.status}`;
+          const excerpt = step.output?.trim() ? `\n\n${step.output.trim().slice(0, 1200)}` : "";
+          return head + excerpt;
+        })
         .join("\n\n")
     );
   }
@@ -89,12 +112,12 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
     const results = await Promise.all(items.map(async item => {
       const { config } = item;
       // Keep the list readable if a saved model has since been removed.
-      const executor = config.mode === "execute" && settings && project
-        ? await services.getExecutorAssignment(settings, config, project).catch(() => undefined)
+      const team = config.mode === "execute" && settings && project
+        ? await resolveAutomationTeam(services, settings, config, project).catch(() => undefined)
         : undefined;
       return {
         ...item, unread: automations.unread(item.id),
-        effectiveCodexSandbox: executor ? effectiveCodexSandbox(config, executor) : undefined,
+        effectiveCodexSandbox: team ? effectiveCodexSandboxForTeam(config, team) : undefined,
         running: automations.isRunning(item.id),
         runs: c.req.query("history") === "1" ? automations.history(item.id) : []
       };
@@ -121,11 +144,19 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
       if (input.op === "save") {
         const { config } = input;
         const settings = await executionSettings.getExecutionSettings();
-        const model = settings.modelConfigs.find(m => m.id === config.modelConfigId);
-        if (config.modelConfigId && !model) return c.json({ error: "Unknown model" }, 400);
-        const { executorType: effectiveKind, localCliPreset: effectivePreset } =
-          await services.getExecutorAssignment(settings, config, project);
-        const codexExecution = config.mode === "execute" && effectiveKind === "local-cli" && effectivePreset === "codex";
+        if (!config.collaborators?.length) {
+          const model = settings.modelConfigs.find(m => m.id === config.modelConfigId);
+          if (config.modelConfigId && !model) return c.json({ error: "Unknown model" }, 400);
+        }
+        const team = await resolveAutomationTeam(services, settings, config, project);
+        const codexExecution =
+          config.mode === "execute" &&
+          Boolean(
+            effectiveCodexSandboxForTeam(
+              { mode: config.mode, codexSandbox: defaultCodexAutomationSandbox },
+              team
+            )
+          );
         if (!codexExecution && config.codexSandbox) {
           return c.json({ error: "Codex permissions require Codex CLI in execute mode." }, 400);
         }
@@ -139,20 +170,35 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
           item.config.codexSandbox === sandbox;
         const hasValidAuthorization =
           alreadyAuthorized || (Boolean(project.workspacePath) && input.authorize === project.workspacePath);
-        if (config.mode === "execute" && (!hasValidAuthorization || !project.workspacePath ||
-          effectiveKind !== "local-cli" || !getLocalCliPreset(effectivePreset))) {
+        if (
+          config.mode === "execute" &&
+          (!hasValidAuthorization || !project.workspacePath || !hasWritableLocalCli(config, team))
+        ) {
           return c.json({ error: "Select a local CLI, workspace and authorize execution" }, 400);
         }
-        if (effectiveKind === "local-cli" &&
-            (!project.workspacePath || !getLocalCliPreset(effectivePreset))) {
+        if (teamUsesLocalCli(team) && (!project.workspacePath || !allTeamLocalClisValid(team))) {
           return c.json({ error: "Choose an available Local CLI and a project workspace" }, 400);
         }
         const normalizedSchedule = normalizeAutomationSchedule({
           schedule: config.schedule,
           intervalMinutes: config.intervalMinutes ?? 360
         });
+        const hasExplicitTeam = Boolean(config.collaborators && config.collaborators.length > 0);
+        const primary = team.members[0];
         const savedConfig = {
           ...config,
+          ...(hasExplicitTeam && primary
+            ? {
+                collaborationMode: team.collaborationMode,
+                collaborators: team.members.map((m) => m.collaborator),
+                executorType: primary.executor.executorType,
+                localCliPreset: primary.executor.localCliPreset ?? null,
+                modelConfigId: primary.executor.modelConfigId ?? null
+              }
+            : {
+                collaborationMode: undefined,
+                collaborators: undefined
+              }),
           ...(codexExecution ? { codexSandbox: sandbox } : {}),
           schedule: normalizedSchedule,
           intervalMinutes: automationScheduleIntervalMinutes(normalizedSchedule),
@@ -212,7 +258,8 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               }
             }
             const settings = await executionSettings.getExecutionSettings();
-            const [primary] = await services.resolveTaskCollaborators(settings, undefined, item.config, project);
+            const team = await resolveAutomationTeam(services, settings, item.config, project);
+            const primary = team.members[0]!;
             const runStamp = new Date(run.startedAt).toISOString().slice(5, 16).replace("T", " ");
             const title = finding
               ? finding.title
@@ -224,8 +271,10 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               projectId,
               title: title.slice(0, 120),
               body,
-              ...primary!.executor,
-              collaborators: [primary!.collaborator],
+              ...primary.executor,
+              executorLabel: team.executorLabel,
+              collaborationMode: team.collaborationMode,
+              collaborators: team.members.map((m) => m.collaborator),
               execution: {
                 strategy: "quick",
                 isolated: false,
@@ -265,15 +314,16 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               run.startedAt,
               succeeded ? run.result.summary : `Automation status: ${run.status}\n\n${run.result.summary}`,
               finding ? [finding] : run.result.findings,
-              run.result.errorDetail
+              run.result.errorDetail,
+              finding ? undefined : run.result.steps
             );
             const { workflowRun, nodeRuns } = await workflowRuns.createWorkflowRunWithNodes({
               taskId: created.id,
               workflowFileId: "direct-task",
-              executorAssignments: { execute: primary!.executor },
+              executorAssignments: { execute: primary.executor },
               nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
             });
-            const executorModel = resolveExecutorUsageModel(primary!.executor);
+            const executorModel = resolveExecutorUsageModel(primary.executor);
             const trace = (run.result.trace ?? []).map(entry => entry.usage
               ? {
                   ...entry,
@@ -333,8 +383,15 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               services.realtimeEvents.publish({ type: "requirement.updated", requirement });
             } else if (input.decision === "task") {
               const settings = await executionSettings.getExecutionSettings();
-              const [primary] = await services.resolveTaskCollaborators(settings, undefined, item.config, project);
-              const task = await tasks.createDirectTask({ ...content, ...primary!.executor, collaborators: [primary!.collaborator] });
+              const team = await resolveAutomationTeam(services, settings, item.config, project);
+              const primary = team.members[0]!;
+              const task = await tasks.createDirectTask({
+                ...content,
+                ...primary.executor,
+                executorLabel: team.executorLabel,
+                collaborationMode: team.collaborationMode,
+                collaborators: team.members.map((m) => m.collaborator)
+              });
               finding.targetId = task.id;
             }
             finding.decision = input.decision;

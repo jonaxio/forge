@@ -840,6 +840,7 @@ export function TaskModeWorkspace({
             templates={templates}
             version={automationVersion + (reconnectVersion ?? 0)}
             models={modelChoices}
+            onOpenSettings={onOpenSettings}
             onEntriesChange={setAutomationEntries}
             externalEdit={editAutomation}
             externalDuplicate={duplicateAutomation}

@@ -899,6 +899,24 @@
   color: var(--forge-danger-fg);
 }
 
+:root[data-theme="light"] .automation-team-card,
+:root[data-theme="light"] .automation-step-card {
+  background: var(--forge-surface-inset);
+  border-color: var(--forge-border-default);
+}
+
+:root[data-theme="light"] .automation-team-member-chip {
+  background: #ffffff;
+  border-color: var(--forge-border-default);
+}
+
+:root[data-theme="light"] .automation-team-member-meta,
+:root[data-theme="light"] .automation-step-duty,
+:root[data-theme="light"] .automation-step-role {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: var(--forge-border-subtle);
+}
+
 /* --- Workflow Mode, Requirements, Runs, Templates & Artifacts --- */
 
 :root[data-theme="light"] .studio-shell .attention-inbox-panel {
