@@ -234,6 +234,31 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               }
             });
             const succeeded = run.status === "succeeded";
+            const partial = run.status === "partial";
+            const cancelled = run.status === "cancelled";
+            const taskStatus = cancelled
+              ? "cancelled"
+              : succeeded
+                ? "completed"
+                : partial
+                  ? "pending_acceptance"
+                  : "failed";
+            const workflowStatus = cancelled
+              ? "cancelled"
+              : succeeded || partial
+                ? "succeeded"
+                : "failed";
+            const nodeStatus = succeeded || partial
+              ? "succeeded"
+              : run.status === "blocked"
+                ? "blocked"
+                : cancelled
+                  ? "skipped"
+                  : "failed";
+            const errorMessage =
+              run.status === "failed" || run.status === "blocked"
+                ? run.result.summary
+                : null;
             const reportMarkdown = formatRunReportMarkdown(
               item.config.name,
               item.config.goal,
@@ -248,7 +273,6 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               executorAssignments: { execute: primary!.executor },
               nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
             });
-            const nodeStatus = succeeded ? "succeeded" : "failed";
             const executorModel = resolveExecutorUsageModel(primary!.executor);
             const trace = (run.result.trace ?? []).map(entry => entry.usage
               ? {
@@ -270,15 +294,15 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               sessionId: elevated ? null : run.result.sessionId ?? null,
               startedAt: run.startedAt,
               finishedAt: run.finishedAt ?? new Date().toISOString(),
-              errorMessage: succeeded ? null : run.result.summary
+              errorMessage
             });
             await workflowRuns.updateWorkflowRunStatus({
               id: workflowRun.id,
-              status: run.status === "cancelled" ? "cancelled" : nodeStatus
+              status: workflowStatus
             });
             const finalizedTask = await tasks.updateTaskStatus({
               id: created.id,
-              status: run.status === "cancelled" ? "cancelled" : succeeded ? "completed" : "failed"
+              status: taskStatus
             });
             if (finding) {
               finding.targetId = finalizedTask.id;

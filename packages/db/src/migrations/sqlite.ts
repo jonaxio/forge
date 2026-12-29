@@ -349,6 +349,56 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
   db.run("CREATE INDEX IF NOT EXISTS runs_by_task ON workflow_runs(task_id, created_at)");
   db.run("CREATE INDEX IF NOT EXISTS runs_by_status ON workflow_runs(task_id, status, created_at)");
   db.run("CREATE INDEX IF NOT EXISTS nodes_by_run ON node_runs(workflow_run_id, sort_order)");
+  migratePartialAutomationTasks(sqlite);
+}
+
+export function migratePartialAutomationTasks(sqlite: Database.Database) {
+  sqlite.transaction(() => {
+    const candidates = sqlite.prepare(`
+      SELECT
+        t.id AS task_id,
+        w.id AS workflow_run_id,
+        n.id AS node_run_id
+      FROM tasks t
+      JOIN workflow_runs w ON w.id = (
+        SELECT w2.id
+        FROM workflow_runs w2
+        WHERE w2.task_id = t.id
+        ORDER BY w2.created_at DESC, w2.rowid DESC
+        LIMIT 1
+      )
+      JOIN node_runs n ON n.workflow_run_id = w.id
+      WHERE t.mode = 'direct'
+        AND t.status = 'failed'
+        AND w.workflow_file_id = 'direct-task'
+        AND w.status = 'failed'
+        AND n.node_id = 'execute'
+        AND n.status = 'failed'
+        AND n.output LIKE ?
+        AND (SELECT COUNT(*) FROM node_runs n2 WHERE n2.workflow_run_id = w.id) = 1
+    `).all("## %\n\nAutomation status: partial\n\n%") as Array<{
+      task_id: string;
+      workflow_run_id: string;
+      node_run_id: string;
+    }>;
+
+    if (candidates.length === 0) return;
+
+    const updateNode = sqlite.prepare(
+      "UPDATE node_runs SET status = 'succeeded', error_message = NULL WHERE id = ?"
+    );
+    const updateRun = sqlite.prepare(
+      "UPDATE workflow_runs SET status = 'succeeded' WHERE id = ?"
+    );
+    const updateTask = sqlite.prepare(
+      "UPDATE tasks SET status = 'pending_acceptance' WHERE id = ?"
+    );
+    for (const row of candidates) {
+      updateNode.run(row.node_run_id);
+      updateRun.run(row.workflow_run_id);
+      updateTask.run(row.task_id);
+    }
+  }).immediate();
 }
 
 export function migrateAutomationPermissions(db: BetterSQLite3Database) {

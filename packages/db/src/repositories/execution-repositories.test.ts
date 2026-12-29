@@ -120,4 +120,89 @@ describe("Execution repositories", () => {
     expect(summaries[0]?.nodeRuns).toEqual([node]);
     expect(await workflowRuns.listWorkflowRunsWithNodes("a")).toHaveLength(3);
   });
+
+  it("migrates legacy failed partial automation tasks to pending_acceptance idempotently without touching genuine follow-up failures", async () => {
+    const sqlite = new Database(":memory:");
+    const tasks = createTaskRepository(sqlite);
+    const runs = createWorkflowRunRepository(sqlite);
+
+    const legacyPartial = await tasks.createDirectTask({
+      projectId: "p",
+      title: "Partial patrol finding",
+      body: "Follow up on patrol",
+      executorType: "local-cli",
+      localCliPreset: "codex",
+      executorLabel: "Local CLI · Codex CLI"
+    });
+    const partialRun = await runs.createWorkflowRunWithNodes({
+      taskId: legacyPartial.id,
+      workflowFileId: "direct-task",
+      nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
+    });
+    await runs.updateNodeRunStatus({
+      id: partialRun.nodeRuns[0]!.id,
+      status: "failed",
+      output: "## Patrol\n\nAutomation status: partial\n\nFirst pass done.\n\n---\n_Scheduled run at 2026-12-29T14:52:13.912Z · Goal: patrol_",
+      errorMessage: "First pass done."
+    });
+    await runs.updateWorkflowRunStatus({ id: partialRun.workflowRun.id, status: "failed" });
+    await tasks.updateTaskStatus({ id: legacyPartial.id, status: "failed" });
+
+    // A task whose initial run was partial, followed by a genuine later failed run, must stay failed.
+    const followUpFailed = await tasks.createDirectTask({
+      projectId: "p",
+      title: "Follow-up failed",
+      body: "Follow up",
+      executorType: "local-cli",
+      localCliPreset: "codex",
+      executorLabel: "Local CLI · Codex CLI"
+    });
+    const initialRun = await runs.createWorkflowRunWithNodes({
+      taskId: followUpFailed.id,
+      workflowFileId: "direct-task",
+      nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
+    });
+    await runs.updateNodeRunStatus({
+      id: initialRun.nodeRuns[0]!.id,
+      status: "failed",
+      output: "## Patrol\n\nAutomation status: partial\n\nFirst pass done.\n\n---\n_Scheduled run at 2026-12-29T14:52:13.912Z · Goal: patrol_",
+      errorMessage: "First pass done."
+    });
+    await runs.updateWorkflowRunStatus({ id: initialRun.workflowRun.id, status: "failed" });
+    const laterRun = await runs.createWorkflowRunWithNodes({
+      taskId: followUpFailed.id,
+      workflowFileId: "direct-task",
+      nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
+    });
+    await runs.updateNodeRunStatus({
+      id: laterRun.nodeRuns[0]!.id,
+      status: "failed",
+      output: null,
+      errorMessage: "CLI exited with code 1"
+    });
+    await runs.updateWorkflowRunStatus({ id: laterRun.workflowRun.id, status: "failed" });
+    await tasks.updateTaskStatus({ id: followUpFailed.id, status: "failed" });
+
+    // Run schema init twice to verify upgrade and idempotency.
+    for (let i = 0; i < 2; i += 1) {
+      const upgradedTasks = createTaskRepository(sqlite);
+      const upgradedRuns = createWorkflowRunRepository(sqlite);
+      expect((await upgradedTasks.getTask(legacyPartial.id))?.status).toBe("pending_acceptance");
+      const upgradedPartialRuns = await upgradedRuns.listWorkflowRunsWithNodes(legacyPartial.id);
+      expect(upgradedPartialRuns[0]?.workflowRun.status).toBe("succeeded");
+      expect(upgradedPartialRuns[0]?.nodeRuns[0]).toMatchObject({
+        status: "succeeded",
+        errorMessage: null
+      });
+
+      expect((await upgradedTasks.getTask(followUpFailed.id))?.status).toBe("failed");
+      const followUpRuns = await upgradedRuns.listWorkflowRunsWithNodes(followUpFailed.id);
+      expect(followUpRuns.at(-1)?.workflowRun.status).toBe("failed");
+      expect(followUpRuns.at(-1)?.nodeRuns[0]).toMatchObject({
+        status: "failed",
+        errorMessage: "CLI exited with code 1"
+      });
+    }
+    sqlite.close();
+  });
 });

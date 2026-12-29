@@ -286,6 +286,24 @@ export function TaskConversation({
     const isCopied = copiedMessageId === nodeRun.id;
     const trace = nodeRun.trace ?? [];
     const report = !workflowRun.hasDirectPlan && nodeRun.output ? readAutomationTaskReport(nodeRun.output) : null;
+    const reportTone = report
+      ? report.status === "partial" || report.status === "blocked"
+        ? "warning"
+        : getStatusTone(report.status)
+      : null;
+    const diagnosticMessage = nodeRun.errorMessage
+      ? userError(nodeRun.errorMessage, locale)
+      : !report &&
+          (nodeRun.status === "failed" || nodeRun.status === "blocked") &&
+          !nodeRun.reviewFeedback?.trim()
+        ? nodeRun.status === "blocked"
+          ? isZh
+            ? "执行已阻塞，但未返回具体原因。请展开执行步骤查看详情或重试。"
+            : "Execution was blocked without a specific reason. Inspect execution steps or retry."
+          : isZh
+            ? "执行失败，但未返回具体错误信息。请展开执行步骤查看详情或重试。"
+            : "Execution failed without an error message. Inspect execution steps or retry."
+        : null;
     const resumeCommand = isLatestTurn && !report ? nativeResumeCommand(task, workflowRun, nodeRun) : null;
     const resumeCopyId = `${nodeRun.id}-resume`;
     const decisionPrompt =
@@ -312,7 +330,7 @@ export function TaskConversation({
               <StatusBeacon
                 pulse={isRunning}
                 size="sm"
-                tone={getStatusTone(nodeRun.status)}
+                tone={reportTone ?? getStatusTone(nodeRun.status)}
               />
               <strong>{modelLabel}</strong>
               {nodeRun.sessionId && !resumeCommand ? (
@@ -387,7 +405,7 @@ export function TaskConversation({
             </div>
           ) : null}
 
-          {nodeRun.errorMessage && !report ? (
+          {diagnosticMessage && !report ? (
             <DiagnosticCallout
               action={
                 isLatestTurn &&
@@ -404,7 +422,7 @@ export function TaskConversation({
                 ) : null
               }
               className="codex-chat-error"
-              message={userError(nodeRun.errorMessage, locale)}
+              message={diagnosticMessage}
               title={
                 task.executorType === "local-cli"
                   ? isZh
@@ -414,6 +432,7 @@ export function TaskConversation({
                     ? "模型执行诊断"
                     : "Model Diagnostic"
               }
+              tone={nodeRun.status === "blocked" ? "warning" : "danger"}
             />
           ) : null}
 
@@ -429,7 +448,7 @@ export function TaskConversation({
               <header className="codex-automation-report-head">
                 <h3>{report.title}</h3>
                 <div className="codex-automation-report-meta">
-                  <StatusBadge tone={report.status === "partial" || report.status === "blocked" ? "warning" : getStatusTone(report.status)}>
+                  <StatusBadge tone={reportTone ?? getStatusTone(report.status)}>
                     {views.automationStatus[report.status]}
                   </StatusBadge>
                   <time dateTime={report.startedAt}>
@@ -445,7 +464,7 @@ export function TaskConversation({
                 </ForgeDetails>
               ) : null}
               <AutomationTraceBlock running={false} locale={locale} trace={trace} />
-              {nodeRun.errorMessage && isLatestTurn && task.status !== "running" && !isBusy ? (
+              {nodeRun.errorMessage && report.status !== "partial" && isLatestTurn && task.status !== "running" && !isBusy ? (
                 <div><ForgeButton size="xs" variant="secondary" onClick={() => onRetry(task, nodeRun.reviewFeedback?.trim() || undefined)}>
                   {isZh ? "重试" : "Retry"}
                 </ForgeButton></div>

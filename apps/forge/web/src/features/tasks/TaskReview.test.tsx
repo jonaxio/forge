@@ -270,4 +270,93 @@ describe("TaskReview readability", () => {
     expect(threadHtml).toContain("codex-superseded-run");
     expect(threadHtml).toContain("早期未完成尝试已折叠");
   });
+
+  it("uses node run timestamps for seeded automation elapsed time, keeps partial reports non-error, and surfaces a fallback diagnostic when a failed node has no errorMessage", () => {
+    const partialTask = makeTask({
+      status: "pending_acceptance",
+      execution: { isolated: false, pending: [], strategy: "quick", directory: "/tmp/project" }
+    });
+    const seededRun: WorkflowRunWithNodes = {
+      workflowRun: {
+        ...makeRun(partialTask).workflowRun,
+        status: "succeeded",
+        createdAt: "2026-12-29T16:20:58.092Z",
+        updatedAt: "2026-12-29T16:20:58.121Z"
+      },
+      nodeRuns: [
+        {
+          ...makeRun(partialTask).nodeRuns[0]!,
+          status: "succeeded",
+          startedAt: "2026-12-29T14:52:13.912Z",
+          finishedAt: "2026-12-29T15:01:02.107Z",
+          output:
+            "## letsplay线上异常巡检\n\nAutomation status: partial\n\n第一轮巡检部分完成。\n\n---\n_Scheduled run at 2026-12-29T14:52:13.912Z · Goal: 巡检_",
+          errorMessage: null
+        }
+      ]
+    };
+
+    const reviewHtml = renderToStaticMarkup(
+      <TaskReview
+        busy={false}
+        isZh
+        onContinue={vi.fn()}
+        onFork={vi.fn()}
+        onResume={vi.fn()}
+        onUpdate={vi.fn()}
+        run={seededRun}
+        setBusy={vi.fn()}
+        task={partialTask}
+      />
+    );
+    expect(reviewHtml).toContain("8m 48s");
+    expect(reviewHtml).not.toContain("100ms");
+    expect(reviewHtml).not.toContain("根据日志修复");
+
+    const partialThreadHtml = renderToStaticMarkup(
+      <TaskConversation
+        isBusy={false}
+        locale="zh"
+        onRetry={vi.fn()}
+        scope="test"
+        selectedRuns={[seededRun]}
+        selectedTask={partialTask}
+      >
+        {null}
+      </TaskConversation>
+    );
+    expect(partialThreadHtml).toContain("部分完成");
+    expect(partialThreadHtml).not.toContain("重试");
+
+    const silentFailureTask = makeTask({
+      status: "failed",
+      execution: { isolated: false, pending: [], strategy: "quick" }
+    });
+    const silentFailureRun: WorkflowRunWithNodes = {
+      workflowRun: { ...makeRun(silentFailureTask).workflowRun, status: "failed" },
+      nodeRuns: [
+        {
+          ...makeRun(silentFailureTask).nodeRuns[0]!,
+          status: "failed",
+          output: "Partial output",
+          errorMessage: null,
+          reviewFeedback: null
+        }
+      ]
+    };
+    const silentFailureHtml = renderToStaticMarkup(
+      <TaskConversation
+        isBusy={false}
+        locale="zh"
+        onRetry={vi.fn()}
+        scope="test"
+        selectedRuns={[silentFailureRun]}
+        selectedTask={silentFailureTask}
+      >
+        {null}
+      </TaskConversation>
+    );
+    expect(silentFailureHtml).toContain("forge-diagnostic");
+    expect(silentFailureHtml).toContain("执行失败，但未返回具体错误信息");
+  });
 });

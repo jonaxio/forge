@@ -128,10 +128,39 @@ function verificationSummary(raw: string) {
   }
 }
 
-function getReceiptTone(status: string): StatusBadgeTone {
+function runElapsedWindow(run: WorkflowRunWithNodes): { start: string; end: string } {
+  let minStart = Number.POSITIVE_INFINITY;
+  let maxEnd = Number.NEGATIVE_INFINITY;
+  let start = "";
+  let end = "";
+  for (const node of run.nodeRuns) {
+    if (node.startedAt) {
+      const ts = Date.parse(node.startedAt);
+      if (Number.isFinite(ts) && ts < minStart) {
+        minStart = ts;
+        start = node.startedAt;
+      }
+    }
+    if (node.finishedAt) {
+      const ts = Date.parse(node.finishedAt);
+      if (Number.isFinite(ts) && ts > maxEnd) {
+        maxEnd = ts;
+        end = node.finishedAt;
+      }
+    }
+  }
+  if (start && end && maxEnd >= minStart) {
+    return { start, end };
+  }
+  return { start: run.workflowRun.createdAt, end: run.workflowRun.updatedAt };
+}
+
+function getReceiptTone(status: string, blockedOnly = false): StatusBadgeTone {
   if (status === "completed" || status === "succeeded") return "success";
   if (status === "running") return "info";
-  if (status === "pending_acceptance" || status === "reviewing") return "warning";
+  if (status === "pending_acceptance" || status === "reviewing" || (status === "failed" && blockedOnly)) {
+    return "warning";
+  }
   if (status === "failed" || status === "blocked") return "danger";
   return "neutral";
 }
@@ -188,18 +217,19 @@ export function TaskReview({
   const preview = task.execution?.preview;
   const points = task.execution?.checkpoints ?? [];
   const trace = run?.nodeRuns.flatMap((n) => n.trace ?? []) ?? [];
-  const elapsed = run
-    ? Math.max(
-        0,
-        Date.parse(run.workflowRun.updatedAt) -
-          Date.parse(run.workflowRun.createdAt)
-      )
+  const elapsedWindow = run ? runElapsedWindow(run) : null;
+  const elapsed = elapsedWindow
+    ? Math.max(0, Date.parse(elapsedWindow.end) - Date.parse(elapsedWindow.start))
     : 0;
   const checks = task.execution?.checks;
   const ws = task.execution?.workspace;
   const pending = task.execution?.pending ?? [];
   const failed = run?.nodeRuns.find(
     (n) => n.status === "failed" || n.status === "blocked"
+  );
+  const blockedOnly = Boolean(
+    run?.nodeRuns.some((n) => n.status === "blocked") &&
+      !run.nodeRuns.some((n) => n.status === "failed")
   );
   const running = task.status === "running";
   const canApply =
@@ -367,7 +397,7 @@ export function TaskReview({
       mono: true,
       value: running
         ? zh("运行中", "Running")
-        : formatDuration(run.workflowRun.createdAt, run.workflowRun.updatedAt, null) ??
+        : formatDuration(elapsedWindow?.start, elapsedWindow?.end, null) ??
           `${(elapsed / 1000).toFixed(1)}s`
     });
     const retries = run.nodeRuns.reduce(
@@ -633,7 +663,7 @@ export function TaskReview({
       running={running}
       strategyLabel={strategyLabel}
       strategyHint={task.execution && workspace.strategyHints[task.execution.strategy]}
-      tone={getReceiptTone(task.status)}
+      tone={getReceiptTone(task.status, blockedOnly)}
     >
       {hasBodyContent ? (
         <>

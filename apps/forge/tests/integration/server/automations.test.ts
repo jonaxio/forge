@@ -85,9 +85,11 @@ describe("project automations", () => {
     expect(calls[0]).toContain("danger-full-access");
     expect(calls[0]).not.toContain("workspace-write");
     const continued = await (await send({ op: "continue", id, runId: partial.id })).json();
-    expect(continued.task.status).toBe("failed");
+    expect(continued.task.status).toBe("pending_acceptance");
     const { workflowRuns } = await (await app.request(`/api/tasks/${continued.taskId}/workflow-runs`)).json();
-    expect(workflowRuns[0].workflowRun.status).toBe("failed");
+    expect(workflowRuns[0].workflowRun.status).toBe("succeeded");
+    expect(workflowRuns[0].nodeRuns[0].status).toBe("succeeded");
+    expect(workflowRuns[0].nodeRuns[0].errorMessage).toBeNull();
     expect(workflowRuns[0].nodeRuns[0].output).toContain("partial");
     expect(workflowRuns[0].nodeRuns[0].sessionId).toBeNull();
     expect(repo.history(id)[0]?.result.sessionId).toBe("thread");
@@ -729,12 +731,21 @@ describe("project automations", () => {
       "Local CLI authentication failed. Sign in again or check credentials."
     );
 
-    // 3) Agent-reported {"error": "..."} preserves the specific blocker reason
+    // 3) Agent-reported {"error": "..."} preserves the specific blocker reason and blocked node status on continue
     scenario = "reported";
     await post(path, { op: "run", id });
     await vi.waitFor(() => expect(repo.history(id)).toHaveLength(3));
     await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("blocked"));
-    expect(repo.history(id)[0]?.result.summary).toBe(
+    const blockedRun = repo.history(id)[0]!;
+    expect(blockedRun.result.summary).toBe(
+      "Automation reported: VPN tunnel to staging metrics is disconnected"
+    );
+    const blockedContinued = await (await post(path, { op: "continue", id, runId: blockedRun.id })).json();
+    expect(blockedContinued.task.status).toBe("failed");
+    const blockedRuns = await (await app.request(`/api/tasks/${blockedContinued.taskId}/workflow-runs`)).json();
+    expect(blockedRuns.workflowRuns[0].workflowRun.status).toBe("failed");
+    expect(blockedRuns.workflowRuns[0].nodeRuns[0].status).toBe("blocked");
+    expect(blockedRuns.workflowRuns[0].nodeRuns[0].errorMessage).toBe(
       "Automation reported: VPN tunnel to staging metrics is disconnected"
     );
   });
