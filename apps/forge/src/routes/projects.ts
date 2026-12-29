@@ -24,6 +24,12 @@ const createProjectSchema = z.object({
 
 const updateProjectSchema = z.object({
   createWorkspace: z.boolean().optional(),
+  memories: z.array(z.object({
+    text: z.string().trim().min(1).max(1000),
+    keywords: z.string().trim().max(160),
+    enabled: z.boolean(),
+    taskId: z.string().min(1).max(128).optional()
+  }).strict()).max(32).optional(),
   taskDefaults: z.object({
     ...taskEnvironment,
     strategy: strategySchema,
@@ -129,12 +135,20 @@ export function registerProjectRoutes(api: Hono, { automations, decompositionRes
 
     try {
       const input = { ...payload.data };
+      for (const id of new Set(input.memories?.map(entry => entry.taskId))) {
+        if (!id) continue;
+        const task = await tasks.getTask(id);
+        if (task?.projectId !== c.req.param("id") || task.status !== "completed") {
+          return c.json({ error: "Memory source must be a completed Task in this Project" }, 400);
+        }
+      }
       if (input.createWorkspace && !input.name) {
         const current = (await projects.listProjects()).find(project => project.id === c.req.param("id"));
         if (!current) return c.json({ error: "Project not found" }, 404);
         input.name = current.name;
       }
       const project = await saveWithWorkspace(input, workspacePath => projects.updateProject({
+        memories: input.memories,
         taskDefaults: payload.data.taskDefaults,
         autonomyMode: payload.data.autonomyMode,
         defaultExecutorType: payload.data.defaultExecutorType,

@@ -1,4 +1,4 @@
-import { StatusBadge, ForgeButton, ForgeDialog, ForgeForm, ForgeInput } from "@forge/ui";
+import { StatusBadge, ForgeButton, ForgeDialog, ForgeForm, ForgeInput, ForgeSelect, ForgeTextarea, ForgeDetails, ForgeSummary, ForgeCheckbox } from "@forge/ui";
 import { userError } from "../../shared/user-error";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -31,7 +31,8 @@ export type ProjectManagerModalProps = {
     projectId: string,
     name: string,
     workspacePath?: string | null,
-    createWorkspace?: boolean
+    createWorkspace?: boolean,
+    memories?: Project["memories"]
   ) => Promise<Project>;
   onDeleteProject: (projectId: string) => Promise<void>;
   initialCreateOpen?: boolean;
@@ -132,6 +133,7 @@ export function ProjectManagerModal({
   const [createError, setCreateError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
+  const [notes, setNotes] = useState<NonNullable<Project["memories"]>>([]);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [workspaceDraft, setWorkspaceDraft] = useState("");
@@ -260,6 +262,7 @@ export function ProjectManagerModal({
     setDeletingProjectId(null);
     setDeleteError(null);
     setEditingProjectId(project.id);
+    setNotes(project.memories ?? []);
     setRenameDraft(project.name);
     setWorkspaceDraft(project.workspacePath ?? "");
     setUseDefaultWorkspace(false);
@@ -277,7 +280,8 @@ export function ProjectManagerModal({
       return;
     }
 
-    if (!useDefaultWorkspace && trimmed === project.name && normalizedWorkspace === (project.workspacePath ?? null)) {
+    const notesChanged = JSON.stringify(notes) !== JSON.stringify(project.memories ?? []);
+    if (!notesChanged && !useDefaultWorkspace && trimmed === project.name && normalizedWorkspace === (project.workspacePath ?? null)) {
       setEditingProjectId(null);
       setRenameError(null);
       return;
@@ -291,7 +295,7 @@ export function ProjectManagerModal({
     setRenameError(null);
 
     try {
-      await onRenameProject(project.id, trimmed, normalizedWorkspace, useDefaultWorkspace);
+      await onRenameProject(project.id, trimmed, normalizedWorkspace, useDefaultWorkspace, notesChanged ? notes : undefined);
       setEditingProjectId(null);
     } catch (error) {
       setRenameError(
@@ -481,8 +485,8 @@ export function ProjectManagerModal({
           </div>
           <p>
             {isZh
-              ? "查看每个项目的任务与需求统计，支持快速切换、重命名、新建与删除。"
-              : "View Task and Requirement counts per Project, switch workspaces, rename, create, or delete Projects."}
+              ? "选择“编辑项目”可管理长期记忆、项目名称和工作目录。"
+              : "Choose Edit Project to manage memory, name and workspace."}
           </p>
         </div>
         <div className="project-manager-header-actions">
@@ -604,6 +608,40 @@ export function ProjectManagerModal({
                             value={workspaceDraft}
                           />
                         ) : null}
+                        <ForgeDetails className="project-notes" open={notes.length > 0}>
+                          <ForgeSummary>{messages.memory.title} · {notes.length}</ForgeSummary>
+                          <p className="form-helper">{messages.memory.hint}</p>
+                          {notes.map((note, index) => {
+                            function update(change: Partial<typeof note>) {
+                              setNotes(notes.map((item, i) => i === index ? { ...item, ...change } : item));
+                            }
+                            return <fieldset key={index} disabled={isRenaming}>
+                              <ForgeTextarea required maxLength={1000} rows={3} value={note.text}
+                                aria-label={messages.memory.text} placeholder={messages.memory.text}
+                                onChange={event => update({ text: event.target.value })} />
+                              <ForgeInput value={note.keywords} maxLength={160}
+                                aria-label={messages.memory.keywords} placeholder={messages.memory.keywords}
+                                onChange={event => update({ keywords: event.target.value })} />
+                              <ForgeSelect value={note.taskId ?? ""} aria-label={messages.memory.source}
+                                onChange={event => update({ taskId: event.target.value || undefined })}>
+                                <option value="">{messages.memory.manual}</option>
+                                {tasks.filter(task => task.projectId === project.id && task.status === "completed")
+                                  .map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
+                              </ForgeSelect>
+                              <div className="project-manager-rename-actions">
+                                <label><ForgeCheckbox checked={note.enabled}
+                                  onChange={event => update({ enabled: event.target.checked })} /> {messages.memory.enabled}</label>
+                                <ForgeButton type="button" size="xs" onClick={() => setNotes(notes.filter((_, i) => i !== index))}>
+                                  {messages.memory.remove}
+                                </ForgeButton>
+                              </div>
+                            </fieldset>;
+                          })}
+                          <ForgeButton size="xs" type="button" disabled={isRenaming || notes.length >= 32}
+                            onClick={() => setNotes([...notes, { text: "", keywords: "", enabled: true }])}>
+                            {messages.memory.add}
+                          </ForgeButton>
+                        </ForgeDetails>
                         <div className="project-manager-rename-actions">
                           <ForgeButton variant="ember"
                             disabled={isRenaming || !renameDraft.trim()}
@@ -702,13 +740,13 @@ export function ProjectManagerModal({
                       <ForgeButton variant="secondary" size="sm"
                         aria-label={
                           isZh
-                            ? `重命名项目 ${project.name}`
-                            : `Rename Project ${project.name}`
+                            ? `编辑项目 ${project.name}`
+                            : `Edit Project ${project.name}`
                         }
                         onClick={() => startRename(project)}
                         type="button"
                       >
-                        {isZh ? "重命名" : "Rename"}
+                        {isZh ? "编辑项目" : "Edit Project"}
                       </ForgeButton>
                       <ForgeButton variant="danger" size="sm"
                         aria-label={

@@ -3,11 +3,33 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { App } from "../../../web/src/App";
-import { createWorkflowSourceFromBuilder } from "../../../web/src/features/workflows/workflow-builder";
+import { createWorkflowSourceFromBuilder, draftNodes, withoutNode, wouldCycle } from "../../../web/src/features/workflows/workflow-builder";
 import { defaultWorkflowTemplates } from "../../../web/src/features/workflows/default-workflow-templates";
 import { getMessages, supportedLocales } from "../../../web/src/i18n";
 
 describe("Workflow Builder", () => {
+  it("preserves rich contracts when editing a visual copy", () => {
+    for (const { workflow } of defaultWorkflowTemplates) {
+      const draft = draftNodes(workflow);
+      expect(parseWorkflowFile(createWorkflowSourceFromBuilder(workflow.name, draft, [], workflow))).toEqual(workflow);
+    }
+  });
+
+  it("builds parallel branches and a human gate with stable links across edits", () => {
+    const nodes = [[], [0], [0], [1, 2]].map((parents, i) => ({
+      parents, id: "n" + i, type: "task-work", maxRetries: 1, skillRef: "", output: i + ".md"
+    }));
+    expect(wouldCycle(nodes, 3, 0)).toBe(true);
+    expect(wouldCycle(nodes, 1, 2)).toBe(false);
+    nodes[1]!.id = "check";
+    const result = parseWorkflowFile(createWorkflowSourceFromBuilder("Review", [
+      ...nodes.slice(0, 3), { ...nodes[3]!, review: "human", commands: "pnpm test", criteria: "Ready" }
+    ]));
+    expect(result.nodes[3]).toMatchObject({ dependsOn: ["check", "n2"],
+      exit: { review: "human", verifyCommands: ["pnpm test"], criteria: ["Ready"] } });
+    expect(withoutNode(nodes, 1)[2]?.parents).toEqual([1]);
+  });
+
   it("generates Workflow File Skill declarations from selected builder tools", () => {
     const source = createWorkflowSourceFromBuilder(
       "Code workflow",

@@ -35,7 +35,7 @@ export function WorkflowTemplatesPage({ workbench }: { workbench: Workbench }) {
     projects: { projects, selectedProject },
     templates: {
       setSelectedPreviewWorkflowId, editedWorkflowNames, setEditedWorkflowNames, editingWorkflowId,
-      setEditingWorkflowId, visibleStoredWorkflowTemplates, setCopySource
+      setEditingWorkflowId, visibleStoredWorkflowTemplates, setCopySource, workflowBuilder
     },
     sync: { handleOpenWorkflowTemplateDialog },
     workflowActions: { handleUpdateWorkflowFile }
@@ -80,7 +80,7 @@ export function WorkflowTemplatesPage({ workbench }: { workbench: Workbench }) {
         </div>
         <div className="template-page-actions">
           <ForgeButton variant="ember" leadingIcon={<WorkspaceIcon name="plus" />}
-            onClick={() => { setFilter("all"); handleOpenWorkflowTemplateDialog("new"); }}
+            onClick={() => { workflowBuilder.openBuilder(); setFilter("all"); handleOpenWorkflowTemplateDialog("new"); }}
             type="button"
           >
             {t.templatePage.newWorkflow}
@@ -191,6 +191,10 @@ export function WorkflowTemplatesPage({ workbench }: { workbench: Workbench }) {
                     >
                       {t.templatePage.previewEyebrow}
                     </ForgeButton>
+                    {workflow && <ForgeButton size="sm" onClick={() => {
+                      workflowBuilder.openBuilder(workflow);
+                      handleOpenWorkflowTemplateDialog("new");
+                    }}>{t.graph.copy}</ForgeButton>}
                     <ForgeButton size="sm" onClick={() => openImport(source)}>{t.workbench.copyWorkflow}</ForgeButton>
                     {file && scope !== "builtin" && (
                       <ForgeButton

@@ -28,6 +28,7 @@ export const projects = sqliteTable("projects", {
   defaultExecutorType: text("default_executor_type").notNull(),
   defaultLocalCliPreset: text("default_local_cli_preset"),
   workspacePath: text("workspace_path"),
+  memories: text("memories", { mode: "json" }).$type<Project["memories"]>(),
   taskDefaults: text("task_defaults", { mode: "json" }).$type<Project["taskDefaults"]>(),
   autonomyMode: text("autonomy_mode").notNull(),
   createdAt: text("created_at").notNull(),

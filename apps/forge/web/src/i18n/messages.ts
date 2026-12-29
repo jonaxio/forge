@@ -6,6 +6,27 @@ export type Locale = "en" | "zh";
 
 export type Messages = {
   locale: Locale;
+  memory: {
+    title: string;
+    hint: string;
+    add: string;
+    text: string;
+    keywords: string;
+    source: string;
+    manual: string;
+    enabled: string;
+    remove: string;
+  };
+  graph: {
+    copy: string;
+    hint: string;
+    parents: string;
+    invalid: string;
+    instruction: string;
+    criteria: string;
+    commands: string;
+    cycle: string;
+  };
   companion: {
     greet: string;
     purr: string;

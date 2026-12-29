@@ -128,6 +128,7 @@ export function createProjectRepository(sqlite: Database.Database): ProjectRepos
       await db
         .update(projects)
         .set({
+          memories: input.memories,
           taskDefaults: input.taskDefaults,
           autonomyMode,
           defaultExecutorType,
@@ -141,6 +142,7 @@ export function createProjectRepository(sqlite: Database.Database): ProjectRepos
 
       return {
         ...toProject(current),
+        memories: input.memories ?? current.memories ?? undefined,
         taskDefaults: input.taskDefaults ?? current.taskDefaults ?? undefined,
         autonomyMode,
         defaultExecutorType,

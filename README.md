@@ -78,6 +78,12 @@ Open **[http://localhost:8666](http://localhost:8666)** — both the React Web c
 
 In **New Requirement**, enter a goal and press Ctrl/⌘ + Enter to start. Select **Preview before running** to review the plan first. Expand **Workflow and title** for a template or custom name. The suggested agent uses project smart-team tiers and priorities, or compatible configurations with explicit reasoning effort. Simple edits favor speed and complex changes favor depth. You can override the choice before starting or per task in the plan. Delivery still waits for acceptance.
 
+### Project memory and visual workflows
+
+In **Manage Projects → Edit Project → Project memory**, add notes about conventions, decisions or lessons from completed Tasks. Optionally select a completed Task as the source. Save the Project to persist changes. Enabled notes go to the selected agent during Requirement planning and Task execution. Comma-separated keywords match substrings of the title or body, ignoring case. Matching notes come first, followed by notes without keywords, up to 3,000 characters of note text per request. Keep secrets out. Disabling or removing a note cannot erase previous agent conversations.
+
+In **Templates**, choose **New Workflow** or **Edit a copy**. Add a node after the selected one. Drag a predecessor onto another node to toggle the dependency, or use the checkboxes. Remove all predecessors to start a parallel branch. Select multiple predecessors to join branches. Configure instructions, outputs, verification commands, retries and review before saving. Copies preserve the original template. Use source import for advanced artifact declarations or multiple Skills on a node.
+
 <details>
 <summary><strong>Everyday <code>forge</code> CLI commands</strong></summary>
 

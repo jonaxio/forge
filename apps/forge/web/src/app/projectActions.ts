@@ -77,10 +77,12 @@ export function projectActions(
     projectId: string,
     name: string,
     workspacePath?: string | null,
-    createWorkspace = false
+    createWorkspace = false,
+    memories?: Project["memories"]
   ): Promise<Project> {
     const updatedProject = await updateProject(projectId, {
       name,
+      memories,
       ...(createWorkspace ? { createWorkspace } : { workspacePath })
     });
     if (workspacePath || createWorkspace) rememberDirectory(updatedProject.workspacePath);

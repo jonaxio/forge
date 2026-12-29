@@ -16,6 +16,7 @@ export function toProject(row: ProjectRow): Project {
     ),
     defaultLocalCliPreset: row.defaultLocalCliPreset ?? null,
     workspacePath: row.workspacePath ?? null,
+    memories: row.memories ?? undefined,
     taskDefaults: row.taskDefaults ?? undefined,
     autonomyMode: (row.autonomyMode as AutonomyMode | null) ?? "manual",
     createdAt: row.createdAt,

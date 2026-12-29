@@ -71,6 +71,63 @@
   line-height: 1.45;
 }
 
+.template-builder-panel, .template-builder-node-list, .template-builder-node {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.builder-map {
+  overflow: auto;
+  max-height: 270px;
+  border-radius: var(--forge-radius-card);
+  border: 1px solid var(--forge-border-subtle);
+  background: radial-gradient(var(--forge-border-default) 1px, transparent 1px) 0 0 / 16px 16px var(--forge-surface-inset);
+}
+
+.builder-map > div {
+  position: relative;
+  margin-inline: auto;
+}
+
+.builder-map button {
+  position: absolute;
+  width: 124px;
+  cursor: grab;
+  background: var(--forge-surface-raised);
+}
+
+.builder-map button[aria-pressed="true"] {
+  border-color: var(--forge-accent);
+  box-shadow: 0 0 0 2px var(--forge-accent-ring);
+}
+
+.builder-map span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.builder-map small {
+  display: block;
+  font-weight: 400;
+}
+
+.builder-parents, .builder-parents label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.builder-parents label[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+.builder-parents input {
+  width: auto;
+}
+
 .template-builder-node-list {
   display: grid;
   gap: 10px;

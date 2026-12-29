@@ -1,5 +1,6 @@
 import { createWorkflowLibrary } from "../workspace/workflow-library.js";
 import { listAvailableSkills, resolveEffectiveSkills } from "../workspace/skill-library.js";
+import { projectContext } from "../execution/project-memory.js";
 import { createProjectPublisher } from "../integrations/project-publisher.js";
 import {
   createSqliteAutomationRepository,
@@ -182,6 +183,11 @@ export function createServices({
       projectId
     );
   }
+  async function memoryFor(record: { projectId?: string | null; title: string; body: string }) {
+    if (!record.projectId) return "";
+    const project = (await projects.listProjects()).find(item => item.id === record.projectId);
+    return projectContext(project?.memories, record.title + "\n" + record.body);
+  }
   const planner: RequirementPlanner =
     requirementPlanner ??
     (async (input) => {
@@ -190,7 +196,8 @@ export function createServices({
         (await loadEffectiveSkills(input.requirement.projectId ?? null, input.workspacePath ?? null)).map(
           ({ description, name, ref }) => ({ description, name, ref })
         );
-      return planRequirementWithExecutor({ ...input, skills: resolvedSkills }, runLocalCliPrompt);
+      const requirement = { ...input.requirement, body: await memoryFor(input.requirement) + input.requirement.body };
+      return planRequirementWithExecutor({ ...input, requirement, skills: resolvedSkills }, runLocalCliPrompt);
     });
   async function loadImages(input: { task: { projectId?: string | null }; executor?: { imageIds?: string[] } | null }) {
     return Promise.all((input.executor?.imageIds ?? []).map(async id => {
@@ -213,7 +220,8 @@ export function createServices({
         input,
         runLocalCliPrompt,
         images,
-        availableSkills
+        availableSkills,
+        await memoryFor(input.task)
       );
     });
   const resolvedExitEvaluator: TaskWorkflowExitEvaluator | undefined =

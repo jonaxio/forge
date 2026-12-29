@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createProjectRepository } from "./project-repository.js";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +12,21 @@ import {
 } from "../index.js";
 
 describe("ProjectRepository", () => {
+  it("upgrades existing projects and keeps memory on repeated migration", async () => {
+    const db = new Database(":memory:");
+    try {
+      const project = await createProjectRepository(db).createProject({ name: "Existing" });
+      db.exec("ALTER TABLE projects DROP COLUMN memories");
+      const repo = createProjectRepository(db);
+      expect(await repo.listProjects()).toMatchObject([{ name: "Existing" }]);
+      const memories = [{ text: "Check UI", keywords: "", enabled: true }];
+      await repo.updateProject({ id: project.id, memories });
+      expect(await createProjectRepository(db).listProjects()).toMatchObject([{ memories }]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("keeps a unique custom link ID across renames", async () => {
     const repository = createInMemoryProjectRepository();
     const project = await repository.createProject({ name: "Demo", shortId: "demo-1" });

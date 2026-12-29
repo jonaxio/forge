@@ -2,6 +2,27 @@ import type { Messages } from "./messages";
 
 export const zh: Messages = {
   locale: "zh",
+  memory: {
+    title: "项目长期记忆",
+    hint: "规划和执行时会将记忆发送给所选 Agent。关键词留空则对所有任务生效，请勿填写密钥。",
+    add: "添加记忆",
+    text: "需要 Agent 记住什么？",
+    keywords: "关键词，用逗号分隔",
+    source: "来源任务",
+    manual: "手动记录",
+    enabled: "启用",
+    remove: "移除",
+  },
+  graph: {
+    copy: "可视化编辑副本",
+    hint: "拖动节点到另一节点可添加或取消依赖，也可选中节点后勾选前置节点。无依赖的节点可并行执行。",
+    parents: "前置节点",
+    invalid: "请填写唯一的节点 ID、节点类型和输出。",
+    instruction: "执行指令",
+    criteria: "验收条件，每行一条",
+    commands: "验证命令，每行一条",
+    cycle: "该依赖会形成环路。",
+  },
   companion: {
     greet: "和 Forge 黑猫打招呼",
     purr: "呼噜噜…",
@@ -431,11 +452,11 @@ export const zh: Messages = {
     newWorkflow: "新建模板",
     importWorkflow: "导入模板",
     createDescription:
-      "通过填写节点、Skill、输出和重试次数，可视化创建 Task Workflow Template。",
+      "编排节点依赖，配置执行指令、产物和验收条件。",
     builderNameLabel: "模板名称",
     builderNameHelp:
       "展示在工作流模板库里的可读名称。",
-    builderNodesTitle: "Workflow Nodes",
+    builderNodesTitle: "工作流节点",
     builderNodeIdLabel: "Node ID",
     builderNodeIdHelp:
       "稳定标识，用于依赖关系和运行记录。",
@@ -452,7 +473,7 @@ export const zh: Messages = {
     builderRetriesLabel: "重试次数",
     builderRetriesHelp:
       "Forge 可以重试这个 Workflow Node 的次数。",
-    addWorkflowNode: "添加 Workflow Node",
+    addWorkflowNode: "添加节点",
     removeWorkflowNode: "移除节点",
     createWorkflow: "创建模板",
     totalTemplates: "模板总数",

@@ -2,6 +2,27 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../../../src/app.js";
 
 describe("Project API", () => {
+  it("validates and isolates project memories across saves and deletion", async () => {
+    const app = createApp();
+    const create = async (name: string) => (await app.request("/api/projects", {
+      method: "POST", body: JSON.stringify({ name })
+    })).json();
+    const first = await create("One");
+    await create("Two");
+    const patch = (data: unknown) => app.request("/api/projects/" + first.id, {
+      method: "PATCH", body: JSON.stringify(data)
+    });
+    const note = { text: "Run pnpm test", keywords: "tests", enabled: true };
+    expect((await patch({ memories: [{ ...note, taskId: "absent" }] })).status).toBe(400);
+    expect((await patch({ memories: [{ ...note, text: " " }] })).status).toBe(400);
+    expect((await patch({ memories: [note] })).status).toBe(200);
+    await patch({ name: "Updated" });
+    const { projects } = await (await app.request("/api/projects")).json();
+    expect(projects.find((p: { id: string }) => p.id === first.id).memories).toEqual([note]);
+    expect(projects.find((p: { id: string }) => p.id !== first.id).memories).toBeUndefined();
+    expect(await (await patch({ memories: [] })).json()).toMatchObject({ memories: [] });
+  });
+
   it("creates and lists projects", async () => {
     const app = createApp();
 

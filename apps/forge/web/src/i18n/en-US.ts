@@ -2,6 +2,27 @@ import type { Messages } from "./messages";
 
 export const en: Messages = {
   locale: "en",
+  memory: {
+    title: "Project memory",
+    hint: "Notes go to the selected agent during planning and execution. Leave keywords blank for all tasks. Keep secrets out.",
+    add: "Add note",
+    text: "What should agents remember?",
+    keywords: "Keywords, separated by commas",
+    source: "Source task",
+    manual: "Manual note",
+    enabled: "Enabled",
+    remove: "Remove",
+  },
+  graph: {
+    copy: "Edit a copy",
+    hint: "Drag a node onto another to toggle a dependency, or select a node and choose its predecessors. Independent nodes can run in parallel.",
+    parents: "Predecessors",
+    invalid: "Use unique, non-empty node IDs and fill in each node type and output.",
+    instruction: "Instructions",
+    criteria: "Exit criteria, one per line",
+    commands: "Verification commands, one per line",
+    cycle: "This dependency would create a cycle.",
+  },
   companion: {
     greet: "Say hi to the Forge cat",
     purr: "Purrr…",

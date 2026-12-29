@@ -1,13 +1,11 @@
 import type { WorkflowFile } from "@forge/sdk";
 
-type WorkflowPreviewNode = WorkflowFile["nodes"][number];
-
-export function workflowLayers(workflow: WorkflowFile): WorkflowPreviewNode[][] {
+export function workflowLayers<T extends { id: string; dependsOn: string[] }>(workflow: { nodes: T[] }): T[][] {
   const nodesById = new Map(workflow.nodes.map((node) => [node.id, node]));
   const levelByNodeId = new Map<string, number>();
   const resolving = new Set<string>();
 
-  function getNodeLevel(node: WorkflowPreviewNode): number {
+  function getNodeLevel(node: T): number {
     const currentLevel = levelByNodeId.get(node.id);
 
     if (currentLevel !== undefined) {
@@ -22,7 +20,7 @@ export function workflowLayers(workflow: WorkflowFile): WorkflowPreviewNode[][] 
 
     const dependencyLevels = (node.dependsOn ?? [])
       .map((dependency) => nodesById.get(dependency))
-      .filter((dependencyNode): dependencyNode is WorkflowPreviewNode =>
+      .filter((dependencyNode): dependencyNode is T =>
         Boolean(dependencyNode)
       )
       .map((dependencyNode) => getNodeLevel(dependencyNode) + 1);
@@ -35,7 +33,7 @@ export function workflowLayers(workflow: WorkflowFile): WorkflowPreviewNode[][] 
     return nextLevel;
   }
 
-  const layers: WorkflowPreviewNode[][] = [];
+  const layers: T[][] = [];
   for (const node of workflow.nodes) {
     const level = getNodeLevel(node);
     (layers[level] ??= []).push(node);

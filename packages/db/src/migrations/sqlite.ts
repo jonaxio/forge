@@ -44,6 +44,7 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
     BEGIN DELETE FROM automations WHERE project_id = OLD.id; END`);
   ensureSqliteColumn(db, "projects", "default_local_cli_preset", "TEXT");
   ensureSqliteColumn(db, "projects", "workspace_path", "TEXT");
+  ensureSqliteColumn(db, "projects", "memories", "TEXT");
   ensureSqliteColumn(db, "projects", "task_defaults", "TEXT");
   ensureSqliteColumn(db, "projects", "autonomy_mode", "TEXT NOT NULL DEFAULT 'manual'");
   db.run(`

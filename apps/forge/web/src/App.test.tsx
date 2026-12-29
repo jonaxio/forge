@@ -244,7 +244,7 @@ describe("App workbench layout", () => {
     expect(markup).toContain('data-testid="project-task-count-proj_beta">0</strong>');
     expect(markup).toContain("1 running");
     expect(markup).toContain("1 completed");
-    expect(markup).toContain('aria-label="Rename Project Alpha"');
+    expect(markup).toContain('aria-label="Edit Project Alpha"');
     expect(markup).toContain('aria-label="Delete Project Beta"');
   });
 

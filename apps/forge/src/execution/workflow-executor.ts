@@ -312,7 +312,8 @@ export async function executeTaskWorkflowNodeWithExecutor(
   }: Parameters<TaskWorkflowNodeExecutor>[0],
   runLocalCli: LocalCliPromptExecutor,
   images: TaskImage[] = [],
-  skills: ExecutionSkill[] = []
+  skills: ExecutionSkill[] = [],
+  memory = ""
 ) {
   const effectiveSettings = resolveSettingsForExecutor(settings, executor);
   const effectiveEffort = resolveEffectiveEffort(settings, executor);
@@ -330,6 +331,8 @@ export async function executeTaskWorkflowNodeWithExecutor(
     workflow,
     workflowFile
   });
+
+  executionRequest.system += memory ? "\n\n" + memory : "";
 
   if (executor?.executorType === "local-cli") {
     const presetId = (executor.localCliPreset ||
@@ -377,7 +380,7 @@ export async function executeTaskWorkflowNodeWithExecutor(
           : undefined,
         permissionMode: readOnly ? "default" : effectiveSettings.localCliPermissionMode,
         presetId,
-        prompt: labelImages(prompt, attached),
+        prompt: labelImages((useSessionId ? memory : "") + prompt, attached),
         images: attached,
         sessionId: useSessionId,
         sessionTitle: node.id + " · " + task.title,

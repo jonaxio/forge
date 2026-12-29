@@ -111,8 +111,16 @@ export type ProjectTaskDefaults = TaskEnvironment & {
   mode: TaskCollaborationMode;
 };
 
+export type ProjectMemory = {
+  text: string;
+  keywords: string;
+  enabled: boolean;
+  taskId?: string;
+};
+
 export type Project = {
   shortId?: string;
+  memories?: ProjectMemory[];
   taskDefaults?: ProjectTaskDefaults;
   id: string;
   name: string;
@@ -138,6 +146,7 @@ export type CreateProjectInput = {
 };
 
 export type UpdateProjectInput = {
+  memories?: ProjectMemory[];
   taskDefaults?: ProjectTaskDefaults;
   id: string;
   name?: string;

@@ -8,10 +8,12 @@ import {
   ForgeTextarea,
   SegmentedControl
 } from "@forge/ui";
-import type { Project, Skill } from "@forge/sdk";
+import { parseWorkflowFile } from "@forge/core";
+import { BuilderGraph } from "./BuilderGraph";
+import type { Project, Skill, WorkflowFile } from "@forge/sdk";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import type { getMessages } from "../../i18n";
-import { createWorkflowSourceFromBuilder, type TemplateBuilderNode } from "./workflow-builder";
+import { draftNodes, editableOutput, withoutNode, createWorkflowSourceFromBuilder, type TemplateBuilderNode } from "./workflow-builder";
 
 type FormProps = {
   t: ReturnType<typeof getMessages>;
@@ -58,15 +60,20 @@ function useWorkflowScope(t: FormProps["t"], project: FormProps["project"]) {
 
 export function useWorkflowBuilder() {
   const [builderWorkflowName, setBuilderWorkflowName] = useState("");
-  const [builderNodes, setBuilderNodes] = useState<TemplateBuilderNode[]>([
-    {
-      id: "work",
-      maxRetries: 1,
-      output: "work.md",
-      skillRef: "",
-      type: "task-work"
-    }
-  ]);
+  const [base, setBase] = useState<WorkflowFile>();
+  const [active, select] = useState(0);
+  const [builderNodes, setBuilderNodes] = useState<TemplateBuilderNode[]>([newNode("work", [])]);
+
+  function newNode(id: string, parents: number[]): TemplateBuilderNode {
+    return { id, parents, maxRetries: 1, output: id + ".md", skillRef: "", type: "task-work" };
+  }
+
+  function openBuilder(workflow?: WorkflowFile) {
+    setBase(workflow);
+    select(0);
+    setBuilderWorkflowName(workflow ? workflow.name + " (2)" : "");
+    setBuilderNodes(workflow ? draftNodes(workflow) : [newNode("work", [])]);
+  }
 
   function updateBuilderNode(
     index: number,
@@ -80,27 +87,20 @@ export function useWorkflowBuilder() {
   }
 
   function addBuilderNode() {
-    setBuilderNodes((currentNodes) => [
-      ...currentNodes,
-      {
-        id: `node-${currentNodes.length + 1}`,
-        maxRetries: 1,
-        output: `node-${currentNodes.length + 1}.md`,
-        skillRef: "",
-        type: "task-work"
-      }
-    ]);
+    let n = builderNodes.length + 1;
+    while (builderNodes.some(node => node.id === "node-" + n)) n++;
+    setBuilderNodes([...builderNodes, newNode("node-" + n, [active])]);
+    select(builderNodes.length);
   }
 
   function removeBuilderNode(index: number) {
-    setBuilderNodes((currentNodes) =>
-      currentNodes.length <= 1
-        ? currentNodes
-        : currentNodes.filter((_, nodeIndex) => nodeIndex !== index)
-    );
+    if (builderNodes.length <= 1) return;
+    setBuilderNodes(withoutNode(builderNodes, index));
+    select(Math.max(0, index - 1));
   }
 
   return {
+    active, select, base, openBuilder,
     builderWorkflowName, setBuilderWorkflowName, builderNodes,
     addBuilderNode, updateBuilderNode, removeBuilderNode
   };
@@ -133,13 +133,25 @@ export function WorkflowBuilderForm({
   const { scope, projectId } = useWorkflowScope(t, project);
   const selectableSkills = selectDistinctSkills(skills, project?.id);
 
+  const [error, setError] = useState("");
+  const invalid = new Set(builderNodes.map(node => node.id.trim())).size !== builderNodes.length ||
+    builderNodes.some(node => !node.id.trim() || !node.type.trim() || (editableOutput(node.original) && !node.output.trim()));
+
   function handleCreateWorkflowFromBuilder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void onSubmit(createWorkflowSourceFromBuilder(builderWorkflowName, builderNodes, selectableSkills), projectId);
+    if (invalid) return;
+    try {
+      const source = createWorkflowSourceFromBuilder(builderWorkflowName, builderNodes, selectableSkills, builder.base);
+      parseWorkflowFile(source);
+      setError("");
+      void onSubmit(source, projectId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.graph.invalid);
+    }
   }
 
   return (
-    <ForgeForm id={formId} className="forge-dialog-form" onSubmit={handleCreateWorkflowFromBuilder}>
+    <ForgeForm id={formId} className="forge-dialog-form" onChange={() => setError("")} onSubmit={handleCreateWorkflowFromBuilder}>
       <div className="forge-form-primary">
         <label className="forge-form-primary-field">
           {t.templatePage.builderNameLabel}
@@ -161,7 +173,6 @@ export function WorkflowBuilderForm({
             <p className="template-builder-title">
               {t.templatePage.builderNodesTitle}
             </p>
-            <p>{t.templatePage.createDescription}</p>
           </div>
           <ForgeButton
             variant="secondary"
@@ -171,8 +182,10 @@ export function WorkflowBuilderForm({
             {t.templatePage.addWorkflowNode}
           </ForgeButton>
         </div>
+        <BuilderGraph t={t} nodes={builderNodes} active={builder.active} select={builder.select} update={updateBuilderNode} />
+        {(invalid || error) && <p role="alert">{invalid ? t.graph.invalid : error}</p>}
         <div className="template-builder-node-list">
-          {builderNodes.map((node, index) => (
+          {builderNodes.map((node, index) => index === builder.active && (
             <article className="template-builder-node" key={index}>
               <div className="template-builder-node-heading">
                 <strong>{String(index + 1).padStart(2, "0")}</strong>
@@ -217,12 +230,15 @@ export function WorkflowBuilderForm({
                 <label>
                   {t.templatePage.builderSkillLabel}
                   <ForgeSelect
+                    disabled={(node.original?.uses.filter(use => use.startsWith("skill:")).length ?? 0) > 1}
                     onChange={(event) =>
                       updateBuilderNode(index, { skillRef: event.target.value })
                     }
                     value={node.skillRef}
                   >
                     <option value="">{t.templatePage.builderNoSkill}</option>
+                    {node.skillRef && !selectableSkills.some(skill => skill.ref === node.skillRef) &&
+                      <option value={node.skillRef}>{node.skillRef}</option>}
                     {selectableSkills.map((skill) => (
                       <option key={skill.id} value={skill.ref}>
                         {skill.name}
@@ -240,7 +256,8 @@ export function WorkflowBuilderForm({
                     onChange={(event) =>
                       updateBuilderNode(index, { output: event.target.value })
                     }
-                    required
+                    readOnly={!editableOutput(node.original)}
+                    required={editableOutput(node.original)}
                     value={node.output}
                   />
                   <span className="form-helper template-builder-helper">
@@ -263,7 +280,19 @@ export function WorkflowBuilderForm({
                     {t.templatePage.builderRetriesHelp}
                   </span>
                 </label>
+                <label>{t.templatePage.reviewLabel}
+                  <ForgeSelect value={node.review ?? "model"} disabled={node.original?.humanReview?.required}
+                    onChange={event => updateBuilderNode(index, { review: event.target.value as TemplateBuilderNode["review"] })}>
+                    {Object.entries(t.templatePage.reviewModes).map(([mode, label]) =>
+                      <option key={mode} value={mode}>{label}</option>)}
+                  </ForgeSelect>
+                </label>
               </div>
+              {(["instruction", "criteria", "commands"] as const).map(field =>
+                <label key={field}>{t.graph[field]}
+                  <ForgeTextarea rows={2} value={node[field] ?? ""}
+                    onChange={event => updateBuilderNode(index, { [field]: event.target.value })} />
+                </label>)}
             </article>
           ))}
         </div>
