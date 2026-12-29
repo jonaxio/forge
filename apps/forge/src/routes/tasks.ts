@@ -118,6 +118,7 @@ export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projec
             implementation: { isolated: payload.data.isolated, commands: verifyCommands }
           } : {}),
           snapshot: payload.data.snapshot ?? true, setupCommand: payload.data.setupCommand,
+          previewCommand: payload.data.previewCommand,
           previewUrl: payload.data.previewUrl, previewSelector: payload.data.previewSelector
         },
         body: payload.data.body,

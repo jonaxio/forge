@@ -6,6 +6,19 @@ export type Locale = "en" | "zh";
 
 export type Messages = {
   locale: Locale;
+  delivery: {
+    title: string;
+    browser: string;
+    verified: string;
+    gap: string;
+    failed: string;
+    evidence: string;
+    suggest: string;
+    learn: string;
+    check: string;
+    stale: string;
+    hint: string;
+  };
   memory: {
     title: string;
     hint: string;

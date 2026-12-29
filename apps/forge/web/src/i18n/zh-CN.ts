@@ -2,6 +2,19 @@ import type { Messages } from "./messages";
 
 export const zh: Messages = {
   locale: "zh",
+  delivery: {
+    title: "交付验收报告",
+    browser: "浏览器验收 · CSS 或每行一步（click:、visible:、hidden:、text:）",
+    verified: "已验证",
+    gap: "未验证",
+    failed: "未通过",
+    evidence: "查看证据",
+    suggest: "推荐记忆",
+    learn: "加入草稿",
+    check: "返工后通过的验证命令",
+    stale: "上游已变化，请重新验证。",
+    hint: "仅汇总最新节点检查，验收前请核对原始需求。",
+  },
   memory: {
     title: "项目长期记忆",
     hint: "规划和执行时会将记忆发送给所选 Agent。关键词留空则对所有任务生效，请勿填写密钥。",

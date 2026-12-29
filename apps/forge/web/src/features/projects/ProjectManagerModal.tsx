@@ -2,7 +2,8 @@ import { StatusBadge, ForgeButton, ForgeDialog, ForgeForm, ForgeInput, ForgeSele
 import { userError } from "../../shared/user-error";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Project, Requirement, Task } from "@forge/sdk";
+import type { Project, Requirement, Task, WorkflowRunWithNodes } from "@forge/sdk";
+import { suggestNotes } from "./memory-suggestions";
 import { getMessages, type Locale } from "../../i18n";
 import { PathLabel } from "../../shared/components/PathLabel";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
@@ -19,6 +20,7 @@ export type ProjectStats = {
 };
 
 export type ProjectManagerModalProps = {
+  runs?: Record<string, WorkflowRunWithNodes[]>;
   locale: Locale;
   projects: Project[];
   selectedProjectId: string;
@@ -112,6 +114,7 @@ export function computeProjectStatsMap(
 }
 
 export function ProjectManagerModal({
+  runs = {},
   locale,
   projects,
   selectedProjectId,
@@ -534,6 +537,7 @@ export function ProjectManagerModal({
           {projects.map((project) => {
             const isActive = project.id === selectedProjectId;
             const isEditing = editingProjectId === project.id;
+            const suggestions = isEditing ? suggestNotes(project.id, tasks, runs, notes.map(note => note.text), messages.delivery.check) : [];
             const isConfirmingDelete = deletingProjectId === project.id;
             const stats = statsMap.get(project.id) ?? {
               totalTasks: 0,
@@ -611,6 +615,17 @@ export function ProjectManagerModal({
                         <ForgeDetails className="project-notes" open={notes.length > 0}>
                           <ForgeSummary>{messages.memory.title} · {notes.length}</ForgeSummary>
                           <p className="form-helper">{messages.memory.hint}</p>
+                          {suggestions.length > 0 && <ForgeDetails>
+                            <ForgeSummary>{messages.delivery.suggest} · {suggestions.length}</ForgeSummary>
+                            {suggestions.map(({ taskId, text, title }) => <div key={text}>
+                              <p>{text}</p>
+                              <p className="form-helper">{messages.memory.source} · {title}</p>
+                              <ForgeButton type="button" size="xs" disabled={isRenaming || notes.length >= 32}
+                                onClick={() => setNotes([...notes, { taskId, text, enabled: false, keywords: "" }])}>
+                                {messages.delivery.learn}
+                              </ForgeButton>
+                            </div>)}
+                          </ForgeDetails>}
                           {notes.map((note, index) => {
                             function update(change: Partial<typeof note>) {
                               setNotes(notes.map((item, i) => i === index ? { ...item, ...change } : item));

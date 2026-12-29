@@ -7,6 +7,7 @@
 | 项目概览、核心能力与快速上手 | [English README](../README.md) · [简体中文](i18n/README.zh-CN.md) · [日本語](i18n/README.ja.md) · [Français](i18n/README.fr.md) · [한국어](i18n/README.ko.md) · [Español](i18n/README.es.md) · [Deutsch](i18n/README.de.md) |
 | 多实例管理、共享工作区迁移、诊断日志与 `forgecli` | [运维与实例管理指南](operations.md) |
 | 模型选择、智能分配、预算和并行开发 | [配置任务协作](task-collaboration.md) |
+| 浏览器验收、需求报告、PR 跟进和历史回放 | [交付与评测](delivery.md) |
 | 交付效率、统计口径和原生 CLI 对照实验 | [交付效率与基准测试](efficiency.md) |
 | 本地开发、测试和提交 PR | [贡献指南](../CONTRIBUTING.md) · [Agent 工作约定](../AGENTS.md) |
 | 用 Forge 开发 Forge | [自举开发指南](forge-level1.md) · [工作流模板](forge-level1.wf) |

@@ -8,7 +8,7 @@ import { getErrorMessage } from "../shared/errors.js";
 import { diagnostic } from "../shared/diagnostics.js";
 import { readExecutorAssignments, type ExecutorAssignment } from "../orchestration/task-workflow-runner.js";
 import { runVerifyCommands } from "../execution/verify-runner.js";
-import { capturePreview, previewDir } from "../workspace/task-preview.js";
+import { capturePreview, previewDir, recheckPreview } from "../workspace/task-preview.js";
 import {
   canRecheckTask,
   checkedDirectory,
@@ -160,6 +160,8 @@ export function registerDirectTaskRoutes(api: Hono, {
         if (results.length !== commands.length || results.some((result, i) => result.command !== commands[i])) {
           throw new Error("Missing or mismatched verification result");
         }
+        const browser = await recheckPreview(task.execution);
+        results.push(...browser.results);
         const checks = results.map(({ command, passed, stdout, stderr }) => ({
           command, passed, stdout: stdout.slice(-8000), stderr: stderr.slice(-8000)
         }));
@@ -171,7 +173,7 @@ export function registerDirectTaskRoutes(api: Hono, {
         if (tree && tree !== await workspaceTree(cwd)) throw new Error("Files changed during verification.");
         if ((await tasks.getTask(task.id))?.updatedAt !== task.updatedAt) throw new Error("Task changed. Refresh before acceptance.");
         const scope = task.execution.smartReview;
-        await tasks.updateTask({ id: task.id, execution: { ...task.execution, checks,
+        await tasks.updateTask({ id: task.id, execution: { ...task.execution, checks, preview: browser.preview,
           smartReview: rechecked && scope && !scope.reviewed ? { ...scope, reviewed: task.execution.verifiedTree } : scope,
           verifiedTree: rechecked ? tree : task.execution.verifiedTree } });
         if (["pending_acceptance", "completed"].includes(task.status) && results.some(r => !r.passed)) {
@@ -193,6 +195,7 @@ export function registerDirectTaskRoutes(api: Hono, {
             id: task.id,
             execution: {
               ...task.execution,
+              preview: undefined,
               checks: undefined,
               verifiedTree: undefined,
               checkpoints,
@@ -212,7 +215,9 @@ export function registerDirectTaskRoutes(api: Hono, {
         if (results.length !== commands.length || results.some((result, i) => result.command !== commands[i])) {
           throw new Error("Missing or mismatched verification result");
         }
-        const checks = commands.length
+        const browser = await recheckPreview({ ...task.execution, workspace: rebased.workspace });
+        results.push(...browser.results);
+        const checks = results.length
           ? results.map(({ command, passed, stdout, stderr }) => ({
               command, passed, stdout: stdout.slice(-8000), stderr: stderr.slice(-8000)
             }))
@@ -230,6 +235,7 @@ export function registerDirectTaskRoutes(api: Hono, {
           id: task.id,
           execution: {
             ...task.execution,
+            preview: browser.preview,
             checks,
             verifiedTree,
             checkpoints,
@@ -240,7 +246,7 @@ export function registerDirectTaskRoutes(api: Hono, {
           updated = await tasks.updateTaskStatus({ id: task.id, status: "failed" });
         }
         const patch = await taskPatch(rebased.workspace, "diff");
-        return c.json({ ...patch, conflicts: [] as string[], ...(commands.length ? { results: checks } : {}), task: updated });
+        return c.json({ ...patch, conflicts: [] as string[], ...(results.length ? { results: checks } : {}), task: updated });
       }
       if (action === "fork") {
         const point = await checkpoint(ws, "Fork");
@@ -255,6 +261,7 @@ export function registerDirectTaskRoutes(api: Hono, {
           collaborators: task.collaborators, collaborationMode: task.collaborationMode, executorType: task.executorType,
           executorLabel: task.executorLabel, localCliPreset: task.localCliPreset, verifyCommands: task.verifyCommands,
           execution: { ...task.execution, pending: [], checks: undefined, checkpoints: [], preview: undefined,
+            replayBase: { root: copy.root, base: copy.base },
             parentId: task.id, context: context.slice(-10), verifiedTree: undefined, workspace: { ...copy, base: ws.base } }
         });
         return c.json({ task: fork }, 201);
@@ -479,14 +486,18 @@ export function registerDirectTaskRoutes(api: Hono, {
             }
           } else if (execution.isolated) {
             execution.workspace = await createTaskWorkspace(root, execution.snapshot ? "snapshot" : undefined);
+            execution.replayBase = { root, base: execution.workspace.base };
             if (phase && originalExecution) {
-              await tasks.updateTask({ id: task.id, execution: { ...originalExecution, workspace: execution.workspace } });
+              await tasks.updateTask({ id: task.id, execution: {
+                ...originalExecution, replayBase: execution.replayBase, workspace: execution.workspace
+              } });
             } else task = await tasks.updateTask({ id: task.id, execution });
           }
         }
       }
       const maxRetries = payload.data.maxRetries ?? Math.max(
-        review ? 2 : verifyCommands.length > 0 || smart?.onFailure ? 1 : 0, smart?.upgrades.length ?? 0);
+        review ? 2 : verifyCommands.length || execution.previewSelector || execution.previewCommand || smart?.onFailure ? 1 : 0,
+        smart?.upgrades.length ?? 0);
       const existingWorkflowRuns = await workflowRuns.listWorkflowRunsWithNodes(task.id);
       if (execution.workspace) {
         const ws = execution.workspace;

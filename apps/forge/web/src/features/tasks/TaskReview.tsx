@@ -770,6 +770,10 @@ export function TaskReview({
                       {task.execution?.previewSelector}
                     </p>
                   ) : null}
+                  {!!preview.steps?.length && <ForgeDetails>
+                    <ForgeSummary>{zh("浏览器操作记录", "Browser steps")} · {preview.steps.length}</ForgeSummary>
+                    <pre>{preview.steps.join("\n")}</pre>
+                  </ForgeDetails>}
                   {preview.errors.length > 0 ? (
                     <ForgeDetails>
                       <ForgeSummary>

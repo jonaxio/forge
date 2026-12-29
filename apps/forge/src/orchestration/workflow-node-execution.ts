@@ -8,6 +8,7 @@ import { capturePreview } from "../workspace/task-preview.js";
 import { runVerifyCommands } from "../execution/verify-runner.js";
 import { collectNodeRunDescendantIds } from "./workflow-review.js";
 import { diagnoseFailure } from "./repair.js";
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type {
   AdvanceTaskWorkflowRunInput, ExecuteNodeAndAdvanceInput, FailWorkflowRunInput,
@@ -223,7 +224,7 @@ export function createNodeExecution({
         const finalExecution = input.workflowFile.id === "direct-task" &&
           input.workflow.nodes.at(-1)?.id === input.node.id ? input.task.execution : undefined;
         const ws = finalExecution?.workspace;
-        const checkedPath = ws?.path ?? (input.node.exit.verifyCommands?.length ? finalExecution?.directory : undefined);
+        const checkedPath = ws?.path ?? (input.node.exit.verifyCommands?.length || finalExecution?.previewSelector ? finalExecution?.directory : undefined);
         const verifiedTree = ws ? await workspaceTree(ws.path)
           : checkedPath ? await gitTreeIfAvailable(checkedPath) : undefined;
         // Step 1: Deterministic verification commands
@@ -315,7 +316,7 @@ export function createNodeExecution({
         }
 
         if (controller.signal.aborted) return;
-        const preview = finalExecution?.previewUrl ? await capturePreview(finalExecution, "after") : undefined;
+        const preview = finalExecution?.previewUrl ? await capturePreview(finalExecution, "after", controller.signal) : undefined;
         if (controller.signal.aborted) return;
         const ranPostExecutionChecks =
           verifyCommands.length > 0 || shouldRunEvaluator || Boolean(finalExecution?.previewUrl);
@@ -324,7 +325,7 @@ export function createNodeExecution({
         }
         if (preview?.checked === false) {
           evaluation = { passed: false, failedCriteria: ["Browser check"], summary: "Browser check failed",
-            feedback: preview.errors.join("\n") };
+            feedback: preview.errors.filter(line => line.startsWith("after · ")).join("\n") };
         }
         if (finalExecution && (verifiedTree || preview)) {
           const point = ws ? await checkpoint(ws, input.task.title, verifiedTree) : undefined;
@@ -343,9 +344,14 @@ export function createNodeExecution({
           evaluation,
           verifyCommands: verifyResults
         };
+        const requiresHumanReview =
+          Boolean(input.node.humanReview?.required) || input.node.exit.review === "human";
         const serializedVerification =
-          verifyResults.length > 0 || evaluation !== null
-            ? JSON.stringify(verificationRecord)
+          verifyResults.length || evaluation || input.node.exit.criteria.length || preview?.checked !== undefined ||
+          requiresHumanReview || (!direct && input.node.outputs?.length)
+            ? JSON.stringify({ ...verificationRecord, criteria: input.node.exit.criteria, requiresHumanReview,
+              outputs: input.node.outputs, browser: preview?.checked, verifiedTree,
+              outputVersion: output ? createHash("sha256").update(output).digest("hex") : undefined })
             : null;
         const exitPassed = verifyPassed && (evaluation === null || evaluation.passed);
 
@@ -402,9 +408,6 @@ export function createNodeExecution({
         }
 
         // Step 3: Human review gate if required
-        const requiresHumanReview =
-          Boolean(input.node.humanReview?.required) ||
-          input.node.exit.review === "human";
 
         if (requiresHumanReview) {
           const reviewingNodeRun = await workflowRuns.updateNodeRunStatus({

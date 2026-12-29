@@ -4,6 +4,7 @@ export type TaskEnvironment = {
   snapshot?: boolean;
   setupCommand?: string;
   previewUrl?: string;
+  previewCommand?: string;
   previewSelector?: string;
 };
 
@@ -41,6 +42,7 @@ export type TaskMode = "workflow" | "direct";
 export type TaskStrategy = "quick" | "plan" | "loop" | "pair" | "analysis";
 export type TaskExecution = TaskEnvironment & {
   reviewAfterRepair?: boolean;
+  replayBase?: { root: string; base: string };
   implementation?: { isolated: boolean; commands: string[] };
   decisions?: string[];
   findings?: {
@@ -54,7 +56,7 @@ export type TaskExecution = TaskEnvironment & {
   smartReview?: { base: string; reviewed?: string; commands: string[] };
   directory?: string;
   checkpoints?: { commit: string; createdAt: string; label: string }[];
-  preview?: { before?: string; after?: string; errors: string[]; checked?: boolean };
+  preview?: { before?: string; after?: string; errors: string[]; checked?: boolean; steps?: string[] };
   checks?: { command: string; passed: boolean; stdout: string; stderr: string }[];
   strategy: TaskStrategy;
   isolated: boolean;

@@ -78,6 +78,14 @@ Open **[http://localhost:8666](http://localhost:8666)** — both the React Web c
 
 In **New Requirement**, enter a goal and press Ctrl/⌘ + Enter to start. Select **Preview before running** to review the plan first. Expand **Workflow and title** for a template or custom name. The suggested agent uses project smart-team tiers and priorities, or compatible configurations with explicit reasoning effort. Simple edits favor speed and complex changes favor depth. You can override the choice before starting or per task in the plan. Delivery still waits for acceptance.
 
+### Delivery review, browser checks and agent evaluation
+
+Open **Delivery review** on a Requirement to inspect the latest node checks, missing evidence and upstream changes. Use **View evidence** for outputs, reviews and retries. Verification and acceptance are separate.
+
+In Task settings, set a local preview URL and one browser step per line, for example `click: #filter` followed by `visible: #results`. Use test data. Each check runs on desktop and mobile. Isolated Tasks can start a dedicated preview service. Project memory suggests disabled drafts from accepted work.
+
+Use `forge replay <config.json>` to compare local agents on a historical snapshot and `forge pr-watch <config.json>` to follow an accepted Task's GitHub PR. Both run trusted commands and can incur model costs. See [configuration and review gates](docs/delivery.md).
+
 ### Project memory and visual workflows
 
 In **Manage Projects → Edit Project → Project memory**, add notes about conventions, decisions or lessons from completed Tasks. Optionally select a completed Task as the source. Save the Project to persist changes. Enabled notes go to the selected agent during Requirement planning and Task execution. Comma-separated keywords match substrings of the title or body, ignoring case. Matching notes come first, followed by notes without keywords, up to 3,000 characters of note text per request. Keep secrets out. Disabling or removing a note cannot erase previous agent conversations.

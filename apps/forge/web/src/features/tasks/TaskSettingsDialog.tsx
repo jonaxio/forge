@@ -15,6 +15,7 @@ type Settings = {
   setupCommand: string;
   commands: string;
   previewUrl: string;
+  previewCommand?: string;
   previewSelector: string;
 };
 
@@ -66,7 +67,8 @@ export function TaskSettingsDialog({
     }
     setSaving(true);
     try {
-      await onApply({ ...draft, previewUrl, previewSelector: previewUrl ? draft.previewSelector.trim() : "" }, saveDefaults);
+      await onApply({ ...draft, previewUrl, previewCommand: previewUrl && draft.isolated ? draft.previewCommand : "",
+        previewSelector: previewUrl ? draft.previewSelector.trim() : "" }, saveDefaults);
     } catch (cause) {
       setError(userError(cause, locale));
       setSaving(false);
@@ -146,16 +148,22 @@ export function TaskSettingsDialog({
         <div className="forge-form-secondary">
           <ForgeDetails open={Boolean(initial.previewUrl)}>
             <ForgeSummary>{copy.preview}</ForgeSummary>
-            <small>{zh ? "请先在任务目录启动服务。执行前后会截取桌面和手机画面。" : "Start the server in the task directory for desktop and mobile captures before and after execution."}</small>
+            <small>{zh ? "执行前后截取桌面和手机画面。未填启动命令时请自行启动服务。操作会在两个视口分别执行，请使用测试数据。" : "Captures desktop and mobile before and after execution. Start the server if no command is set. Steps run twice, so use test data."}</small>
             <label>
               {zh ? "本地预览地址" : "Local preview URL"}
               <ForgeInput type="url" value={draft.previewUrl} placeholder="http://localhost:8666/tasks"
                 onChange={e => change({ previewUrl: e.target.value })} />
             </label>
+            {previewUrl && showWorkspace && draft.isolated && <label>
+              {zh ? "预览服务启动命令（可选，使用独立端口）" : "Preview server command (optional, dedicated port)"}
+              <ForgeInput value={draft.previewCommand ?? ""} maxLength={1000}
+                onChange={e => change({ previewCommand: e.target.value })} placeholder="pnpm start" />
+            </label>}
             {previewUrl && <label data-forge-hint={hints.selector}>
-              {zh ? "验证时应可见的元素（CSS）" : "Required visible element (CSS)"}
-              <ForgeInput value={draft.previewSelector} onChange={e => change({ previewSelector: e.target.value })}
-                placeholder='[data-testid="task-list"]' />
+              {getMessages(locale).delivery.browser}
+              <ForgeTextarea rows={3} maxLength={3000} value={draft.previewSelector}
+                onChange={e => change({ previewSelector: e.target.value })}
+                placeholder={"click: #filter\nvisible: #results"} />
             </label>}
           </ForgeDetails>
         </div>

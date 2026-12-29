@@ -85,6 +85,21 @@ describe("smart collaboration", () => {
     expect(routeSmartTeam([a, b], "Search", false, history).primary).toBe(a);
   });
 
+  it("uses reported dollars per acceptance without losing acceptance quality", () => {
+    const a = member("standard", { model: "a", objective: "cost" });
+    const b = member("standard", { model: "b" });
+    const stats = { samples: 5, firstPass: 5, passed: 5, accepted: 4, tokens: 500, costUsd: 5 };
+    const history: RoutingHistory = new Map([[modelKey(a.executor)!, stats]]);
+    const select = (costUsd: number | null, accepted = 4) => {
+      history.set(modelKey(b.executor)!, { ...stats, costUsd, accepted, tokens: 50 });
+      return routeSmartTeam([a, b], "Search", false, history).primary;
+    };
+    expect(select(null)).toBe(a);
+    expect(select(6)).toBe(a);
+    expect(select(2, 3)).toBe(a);
+    expect(select(2)).toBe(b);
+  });
+
   it("avoids redundant planning and review for read-only investigations and long context alone", () => {
     for (const [request, readOnly] of [["分析数据库迁移", true], ["x".repeat(801), false]] as const) {
       const team = routeSmartTeam([standard, powerful], request, readOnly);

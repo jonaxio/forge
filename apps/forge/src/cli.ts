@@ -70,6 +70,10 @@ export async function runForgeCommand(
   const dir = io.currentDirectory ?? currentDirectory;
 
   try {
+    if (argv[0] === "replay" || argv[0] === "pr-watch") {
+      const { runDeliveryCommand } = await import("./integrations/delivery-command.js");
+      return await runDeliveryCommand(argv[0], argv.slice(1), io);
+    }
     const parsed = parseArgs({
       allowPositionals: true,
       args: argv,
@@ -575,6 +579,8 @@ function printUsage(io: Pick<ForgeCommandIo, "stdout">) {
   io.stdout("  forge stop [--port <port>] [--force]");
   io.stdout("  forge logs [--port <port>] [--lines <count>]");
   io.stdout("  forge doctor [--sqlite <path>]");
+  io.stdout("  forge replay <config.json>");
+  io.stdout("  forge pr-watch <config.json> [--publish <reviewed-commit>]");
   io.stdout("  forge --version");
   io.stdout("  forge --help");
 }

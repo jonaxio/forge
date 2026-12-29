@@ -11,6 +11,7 @@ import {
 } from "../features/requirements/planning";
 import { RequirementDetails } from "../features/requirements/RequirementDetails";
 import { RequirementWorkspacePanel } from "../features/requirements/RequirementWorkspacePanel";
+import { DeliveryReview } from "../features/requirements/DeliveryReview";
 import { getRequirementUnfinishedTaskCount, groupTasksByRequirement } from "../features/tasks";
 import type { Workbench } from "./useWorkbench";
 import { requirementControls } from "./requirementControls";
@@ -298,6 +299,8 @@ export function RequirementsPage({ workbench }: { workbench: Workbench }) {
                     linkedTasks={linkedTasks}
                     decompositionResult={decompositionResult}
                   />
+                  <DeliveryReview t={t} tasks={linkedTasks} runs={workbench.board.workflowRunsByTaskId}
+                    open={workbench.board.setWorkflowRunDetailDialog} />
                   <RequirementWorkspacePanel
                     t={t}
                     requirement={requirement}

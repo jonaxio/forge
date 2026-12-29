@@ -1,13 +1,16 @@
 import { executorTypes, taskCollaborationModes } from "@forge/db";
 import { z } from "zod";
-import { isLocalPreview } from "../workspace/task-preview.js";
+import { browserSteps, isLocalPreview } from "../workspace/task-preview.js";
 
 export const strategySchema = z.enum(["quick", "plan", "loop", "pair", "analysis"]);
 export const taskEnvironment = {
   snapshot: z.boolean().optional(),
   setupCommand: z.string().trim().optional(),
+  previewCommand: z.string().trim().max(1000).optional(),
   previewUrl: z.string().trim().refine(value => !value || isLocalPreview(value)).optional(),
-  previewSelector: z.string().trim().optional()
+  previewSelector: z.string().trim().refine(value => {
+    try { return !value || browserSteps(value).length > 0; } catch { return false; }
+  }).optional()
 };
 
 export const taskCollaboratorSchema = z.object({
@@ -43,7 +46,8 @@ export const createDirectTaskSchema = z.object({
   projectId: z.string().trim().min(1).nullable().optional(),
   title: z.string().trim().min(1),
   verifyCommands: z.array(z.string().trim().min(1)).optional()
-});
+}).refine(value => !value.previewCommand || (value.isolated && value.previewUrl))
+  .refine(value => !value.previewSelector || value.previewUrl);
 
 export const updateDirectTaskSchema = z.object({
   decisions: z.array(z.string().trim().min(1).max(500)).max(20).optional(),

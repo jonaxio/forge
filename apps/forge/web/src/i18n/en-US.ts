@@ -2,6 +2,19 @@ import type { Messages } from "./messages";
 
 export const en: Messages = {
   locale: "en",
+  delivery: {
+    title: "Delivery review",
+    browser: "Browser checks · CSS or one step per line (click:, visible:, hidden:, text:)",
+    verified: "Verified",
+    gap: "Unverified",
+    failed: "Failed",
+    evidence: "View evidence",
+    suggest: "Suggested notes",
+    learn: "Add draft",
+    check: "After repairs, verify with",
+    stale: "Upstream changed. Verify again.",
+    hint: "Latest node checks only. Review the original goal before accepting.",
+  },
   memory: {
     title: "Project memory",
     hint: "Notes go to the selected agent during planning and execution. Leave keywords blank for all tasks. Keep secrets out.",

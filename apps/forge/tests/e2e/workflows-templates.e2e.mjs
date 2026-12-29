@@ -76,6 +76,10 @@ test("blocked workflow Tasks link to prerequisites without starting a run", asyn
   });
   for (const width of [1400, 320]) {
     const page = await open("/main", width);
+    const report = page.locator(".delivery-review").first();
+    await report.locator("summary").click();
+    await report.getByText(/Publish document.*Unverified/).waitFor();
+    assert.ok(await report.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     const row = page.locator(".workflow-task-row").filter({ hasText: "Publish document" });
     await row.click();
     const dialog = page.getByRole("dialog", { name: "Publish document" });

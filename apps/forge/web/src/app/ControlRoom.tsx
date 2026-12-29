@@ -11,6 +11,7 @@ import {
 } from "../features/requirements/planning";
 import { getRequirementNextActionLabel } from "../features/requirements/RequirementDetails";
 import { RequirementWorkspacePanel } from "../features/requirements/RequirementWorkspacePanel";
+import { DeliveryReview } from "../features/requirements/DeliveryReview";
 import { TaskBoard } from "../features/tasks/TaskBoard";
 import type { Workbench } from "./useWorkbench";
 import { requirementControls } from "./requirementControls";
@@ -311,6 +312,8 @@ export function ControlRoom({ workbench, initialTaskDetailId = "" }: { workbench
                     }}>{copy.editRequirement}</ForgeButton>
                     {renderRequirementActions(requirement, linkedTasks)}
                   </div>
+                  <DeliveryReview t={t} tasks={linkedTasks} runs={workbench.board.workflowRunsByTaskId}
+                    open={workbench.board.setWorkflowRunDetailDialog} />
                   <RequirementWorkspacePanel
                     t={t}
                     requirement={requirement}

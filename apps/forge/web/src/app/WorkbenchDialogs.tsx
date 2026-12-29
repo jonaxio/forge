@@ -275,6 +275,7 @@ export function WorkbenchDialogs({ workbench }: { workbench: Workbench }) {
             role="dialog"
           >
             <ProjectManagerModal
+              runs={workbench.board.workflowRunsByTaskId}
               locale={locale}
               onClose={() => setActiveWorkbenchAction(null)}
               onCreateProject={handleCreateProjectByName}

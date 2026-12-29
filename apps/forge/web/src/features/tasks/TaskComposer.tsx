@@ -111,6 +111,7 @@ export function useTaskComposerDraft(
   const setSnapshot = (next: boolean) => setWorkspaceMode(isolated, next);
   const [setupCommand, setSetupCommand] = useState(project?.taskDefaults?.setupCommand ?? "");
   const [previewUrl, setPreviewUrl] = useState(project?.taskDefaults?.previewUrl ?? "");
+  const [previewCommand, setPreviewCommand] = useState(project?.taskDefaults?.previewCommand ?? "");
   const [previewSelector, setPreviewSelector] = useState(project?.taskDefaults?.previewSelector ?? "");
   const [prompt, setPrompt] = useDraft(scope + ":prompt");
   const images = useTaskImages(scope);
@@ -155,6 +156,7 @@ export function useTaskComposerDraft(
     defaults, setDefaults, promptInputRef, isSubmitting, setIsSubmitting,
     strategy, setStrategy, isolated, setIsolated, snapshot, setSnapshot, setWorkspaceMode,
     setupCommand, setSetupCommand, previewUrl, setPreviewUrl, previewSelector, setPreviewSelector,
+    previewCommand, setPreviewCommand,
     prompt, setPrompt, customTitle, setCustomTitle, verifyCommandInput, setVerifyCommandInput,
     collaborationMode, setCollaborationMode, selectedModelIds, setSelectedModelIds
   };
@@ -193,6 +195,7 @@ export function TaskComposer({
     defaults, setDefaults, promptInputRef, isSubmitting, setIsSubmitting,
     strategy: selectedStrategy, setStrategy, isolated, setIsolated, snapshot, setWorkspaceMode,
     setupCommand, setSetupCommand, previewUrl, setPreviewUrl, previewSelector, setPreviewSelector,
+    previewCommand, setPreviewCommand,
     prompt, setPrompt, customTitle, setCustomTitle, verifyCommandInput, setVerifyCommandInput,
     collaborationMode, setCollaborationMode, selectedModelIds, setSelectedModelIds
   } = draft;
@@ -320,7 +323,7 @@ export function TaskComposer({
         ...(strategy === "analysis" && baselineTaskId ? { baselineTaskId } : {}),
         strategy,
         isolated: useWorktree, snapshot, setupCommand: useWorktree ? setupCommand : "",
-        previewUrl, previewSelector,
+        previewUrl, previewSelector, previewCommand: useWorktree ? previewCommand : "",
         body: await images.attach(project.id, trimmedBody),
         collaborationMode,
         collaborators,
@@ -341,6 +344,7 @@ export function TaskComposer({
       setStrategy(defaults.strategy);
       setSetupCommand(project.taskDefaults?.setupCommand ?? "");
       setPreviewUrl(project.taskDefaults?.previewUrl ?? "");
+      setPreviewCommand(project.taskDefaults?.previewCommand ?? "");
       setPreviewSelector(project.taskDefaults?.previewSelector ?? "");
       setSelectedModelIds([...defaults.models]);
       setCollaborationMode(defaults.mode);
@@ -797,7 +801,7 @@ export function TaskComposer({
           usesCli={usesCli}
           readOnly={readOnly}
           invalidPair={invalidPair}
-          initial={{ customTitle, isolated, snapshot, setupCommand, previewUrl, previewSelector, commands: verifyCommandInput }}
+          initial={{ customTitle, isolated, snapshot, setupCommand, previewUrl, previewCommand, previewSelector, commands: verifyCommandInput }}
           onClose={() => setSettingsOpen(false)}
           onApply={async ({ customTitle, ...settings }, saveDefaults) => {
             if (saveDefaults) {
@@ -814,6 +818,7 @@ export function TaskComposer({
             setWorkspaceMode(collaborationMode === "development" || settings.isolated, settings.snapshot);
             setSetupCommand(settings.setupCommand);
             setPreviewUrl(settings.previewUrl);
+            setPreviewCommand(settings.previewCommand ?? "");
             setPreviewSelector(settings.previewSelector);
             setVerifyCommandInput(settings.commands);
             setSettingsOpen(false);

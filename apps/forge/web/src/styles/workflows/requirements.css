@@ -1,5 +1,8 @@
 /* 5. Requirement Composer, Clarification, Decomposition & Action Menus */
 
+.delivery-review { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.delivery-review > section { display: grid; gap: 6px; justify-items: start; padding: 10px 0; border-top: 1px solid var(--forge-border-subtle); }
+
 .executor-select { display: grid; position: relative; min-width: 0; }
 .executor-select select.forge-select:not([multiple]) { width: 100%; padding-inline-start: 36px; }
 .executor-select > :is(img, svg) {
