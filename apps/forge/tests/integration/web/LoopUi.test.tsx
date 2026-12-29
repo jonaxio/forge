@@ -44,6 +44,8 @@ describe("P0 & P2 Web UI components", () => {
     expect(html).toContain('/brand/models/deepseek.svg');
     expect(html).toContain('aria-label="DeepSeek · deepseek-chat"');
     expect(html).toContain('class="forge-executor-badge__label">deepseek-chat</span>');
+    expect(html).toContain('<span class="task-mode-label">任务模式</span>');
+    expect(html).not.toContain('workflow-mode-icon');
   });
 
   it("renders detected Local CLI presets with installed badges and guardrail inputs", () => {

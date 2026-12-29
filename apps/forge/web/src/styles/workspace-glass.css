@@ -107,25 +107,14 @@
   color: #fff;
   border-radius: 9px;
 }
-.studio-nav .mode-segmented-control button.mode-segment-btn {
+.studio-nav .mode-segmented-control .mode-segment-btn:has(.task-mode-label) {
   border-color: var(--forge-accent-border);
   background: var(--forge-accent-soft);
   color: #ffb07d;
   font-weight: 700;
 }
 
-.studio-nav .workflow-mode-icon {
-  display: inline-flex;
-  color: var(--forge-accent-hover);
-}
-
-.studio-nav .mode-segmented-control button.mode-segment-btn:hover:enabled:not(.is-active) {
-  border-color: var(--forge-accent-hover);
-  background: var(--forge-accent-soft);
-  color: var(--forge-ink-primary);
-}
-
-.studio-nav .mode-segmented-control button.mode-segment-btn.is-active {
+.studio-nav .mode-segmented-control .mode-segment-btn:has(.task-mode-label):is(.is-active, :hover:enabled) {
   border-color: var(--forge-accent-hover);
   background: linear-gradient(var(--forge-accent-soft), transparent), var(--forge-accent-soft);
   color: var(--forge-ink-primary);

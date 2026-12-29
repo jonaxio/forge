@@ -32,7 +32,7 @@ Forge exposes **two first-class operating modes** from the persistent top froste
    - The Git changes list, diff header, and project manager also prioritize the final name, clipping the start of the parent path as needed. The hint shows the full path.
    - **Centered New Task Composer / Active Execution Thread**: Prompt capsule, strategy & model pickers, multi-agent timeline, deduplicated `DiagnosticCallout` + `ExecutionReceipt`, and bottom follow-up Composer.
 2. **Workflow Mode (`工作流模式`, `/main`)**
-   - Both modes retain an Ember tint. Workflow Mode has a bright orange icon. A stronger fill, white label and bottom indicator mark the current mode.
+   - The mode switch keeps an Ember tint on Task Mode across both views. The bottom indicator marks the current mode.
    - The secondary navigation groups Overview, Requirements, Artifacts, and Templates. Each page keeps Workflow Mode selected. Project creation stays in the current mode, and Settings is global.
    - The board and batch actions cover Requirement-driven Tasks (`mode: "workflow"`, including legacy Tasks without a mode). The attention inbox also links to failed direct Tasks and those awaiting acceptance. Mixed queues show counts by action. Filter by failure or blockage, clarification, review or acceptance, and expand long details in place.
    - **Attention Inbox** (conditional) -> **4-Stage Pipeline Header** -> **KPI Metric Ribbon** -> **Requirements & Kanban Task Board** driven by `.wf` DAG templates and Exit Criteria.
