@@ -3,6 +3,37 @@ import { expect, it } from "vitest";
 import { createAutomationRepository } from "./automation-repository.js";
 import type { AutomationRun } from "../contracts.js";
 
+it("preserves old links and allocates independent numeric IDs across upgrades and deletions", () => {
+  const sqlite = new Database(":memory:");
+  const legacy = createAutomationRepository(sqlite);
+  const item = {
+    projectId: "p", nextAt: "2026", enabled: true,
+    config: { name: "T", goal: "Check", intervalMinutes: 60, mode: "report", notify: "changes", modelConfigId: null }
+  } as const;
+  const run: Omit<AutomationRun, "id"> = {
+    automationId: "legacy", startedAt: "2026", finishedAt: "2026", status: "succeeded", unread: false,
+    result: { mode: "report", summary: "Done", findings: [] }
+  };
+  legacy.save({ ...item, id: "legacy" });
+  legacy.start({ ...run, id: "old-run" });
+  sqlite.exec("DROP TABLE automation_sequences");
+
+  const repo = createAutomationRepository(sqlite);
+  expect(repo.history("legacy")).toEqual([{ ...run, id: "old-run" }]);
+  expect(repo.start(run)?.id).toBe("1");
+  const first = repo.save(item);
+  expect(first.id).toBe("1");
+  expect(repo.save({ ...first, enabled: false }).id).toBe("1");
+  expect(repo.start({ ...run, automationId: first.id })?.id).toBe("2");
+  repo.remove(first.id);
+
+  const reopened = createAutomationRepository(sqlite);
+  expect(reopened.save(item).id).toBe("2");
+  expect(reopened.start(run)?.id).toBe("3");
+  expect(reopened.history("legacy").map(entry => entry.id)).toContain("old-run");
+  sqlite.close();
+});
+
 it("removes obsolete capability selections once without widening saved permissions", () => {
   const sqlite = new Database(":memory:");
   createAutomationRepository(sqlite);
@@ -35,8 +66,8 @@ it("upgrades existing projects twice, claims one run and preserves enabled state
     id: "r", automationId: "a", startedAt: "2027", finishedAt: null, status: "running", unread: false,
     result: { mode: "execute", summary: "", findings: [] }
   };
-  expect(repo.start(run, "2028")).toBe(true);
-  expect(repo.start({ ...run, id: "r2" })).toBe(false);
+  expect(repo.start(run, "2028")).toEqual(run);
+  expect(repo.start({ ...run, id: "r2" })).toBeNull();
   expect(repo.due("2027")).toEqual([]);
   const reopened = createAutomationRepository(sqlite);
   reopened.recover();

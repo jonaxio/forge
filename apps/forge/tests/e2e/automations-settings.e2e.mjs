@@ -257,6 +257,9 @@ test("a running automation opens full-stage view from the sidebar and continues 
   const stage = page.getByTestId("automation-stage-view");
   await stage.getByRole("heading", { name: "Nightly watch" }).waitFor();
   await stage.getByRole("button", { name: "Stop run" }).first().waitFor();
+  const runQuery = new URL(page.url()).searchParams;
+  assert.equal(runQuery.get("automation"), "1");
+  assert.equal(runQuery.get("run"), "1");
 
   releaseRun();
   await stage.getByText("Checked 42 routes. Production verification is pending.").waitFor();

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   automationScheduleIntervalMinutes,
   automationScheduleSchema,
@@ -110,9 +109,9 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
     if (!project) return c.json({ error: "Unknown project" }, 404);
     const item = automations.list(projectId).find(a => a.id === input.id);
     if (input.id && !item) return c.json({ error: "Unknown automation" }, 404);
-    const lock = item?.id ?? randomUUID();
-    if (busy.has(lock)) return c.json({ error: "Operation in progress" }, 409);
-    busy.add(lock);
+    if (item && busy.has(item.id)) return c.json({ error: "Operation in progress" }, 409);
+    if (item) busy.add(item.id);
+    let automationId = item?.id;
     try {
       const history = item ? automations.history(item.id) : [];
       if (history.some(r => r.status === "running") && !["read", "enable", "decide", "continue", "cancel"].includes(input.op)) {
@@ -160,13 +159,13 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         };
         const scheduleUnchanged = item &&
           automationSchedulesEqual(normalizeAutomationSchedule(item.config), normalizedSchedule);
-        const savedItem = {
-          id: lock, projectId,
+        const savedItem = automations.save({
+          id: item?.id, projectId,
           config: savedConfig,
           enabled: item?.enabled ?? true,
           nextAt: scheduleUnchanged ? item.nextAt : nextAt(savedConfig)
-        };
-        automations.save(savedItem);
+        });
+        automationId = savedItem.id;
         if (input.runNow) {
           scheduler.start(savedItem);
         }
@@ -311,11 +310,11 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         }
       }
       scheduler.changed(projectId);
-      return c.json({ id: lock });
+      return c.json({ id: automationId });
     } catch {
       return c.json({ error: "Unable to save. Check the model, title and template." }, 400);
     } finally {
-      busy.delete(lock);
+      if (item) busy.delete(item.id);
     }
   });
 }

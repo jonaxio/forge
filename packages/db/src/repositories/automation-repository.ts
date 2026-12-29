@@ -1,8 +1,8 @@
 import type Database from "better-sqlite3";
-import { and, count, desc, eq, lte } from "drizzle-orm";
+import { and, count, desc, eq, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { initializeSqliteSchema, migrateAutomationPermissions } from "../migrations/sqlite.js";
-import { automations, automationRuns } from "../schema/index.js";
+import { automations, automationRuns, automationSequences } from "../schema/index.js";
 import type { Automation, AutomationRun } from "../contracts.js";
 
 export function createAutomationRepository(sqlite: Database.Database) {
@@ -10,6 +10,18 @@ export function createAutomationRepository(sqlite: Database.Database) {
   initializeSqliteSchema(db, sqlite);
   migrateAutomationPermissions(db);
   const running = eq(automationRuns.status, "running");
+  function nextId(kind: "automation" | "run") {
+    const table = kind === "automation" ? automations : automationRuns;
+    for (;;) {
+      const { lastId } = db.insert(automationSequences).values({ kind, lastId: 1 })
+        .onConflictDoUpdate({
+          target: automationSequences.kind,
+          set: { lastId: sql`${automationSequences.lastId} + 1` }
+        }).returning().get();
+      const id = String(lastId);
+      if (!db.select({ id: table.id }).from(table).where(eq(table.id, id)).get()) return id;
+    }
+  }
   return {
     list(projectId: string) {
       return db.select().from(automations).where(eq(automations.projectId, projectId)).all();
@@ -17,8 +29,12 @@ export function createAutomationRepository(sqlite: Database.Database) {
     due(now: string) {
       return db.select().from(automations).where(and(eq(automations.enabled, true), lte(automations.nextAt, now))).all();
     },
-    save(item: Automation) {
-      db.insert(automations).values(item).onConflictDoUpdate({ target: automations.id, set: item }).run();
+    save(item: Omit<Automation, "id"> & { id?: string }) {
+      return sqlite.transaction(() => {
+        const saved = { ...item, id: item.id ?? nextId("automation") };
+        db.insert(automations).values(saved).onConflictDoUpdate({ target: automations.id, set: saved }).run();
+        return saved;
+      }).immediate();
     },
     remove(id: string) {
       db.delete(automations).where(eq(automations.id, id)).run();
@@ -35,13 +51,14 @@ export function createAutomationRepository(sqlite: Database.Database) {
       return db.select().from(automationRuns).where(eq(automationRuns.automationId, id))
         .orderBy(desc(automationRuns.startedAt)).all();
     },
-    start(run: AutomationRun, nextAt?: string) {
+    start(run: Omit<AutomationRun, "id"> & { id?: string }, nextAt?: string) {
       return sqlite.transaction(() => {
         if (nextAt && !db.update(automations).set({ nextAt }).where(and(
           eq(automations.id, run.automationId), eq(automations.enabled, true),
           lte(automations.nextAt, run.startedAt)
-        )).run().changes) return false;
-        return db.insert(automationRuns).values(run).onConflictDoNothing().run().changes === 1;
+        )).run().changes) return null;
+        const started = { ...run, id: run.id ?? nextId("run") };
+        return db.insert(automationRuns).values(started).onConflictDoNothing().run().changes ? started : null;
       }).immediate();
     },
     update(run: AutomationRun) {

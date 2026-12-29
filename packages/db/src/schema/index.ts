@@ -1,6 +1,11 @@
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { AutomationConfig, AutomationRun, Project } from "../contracts.js";
 
+export const automationSequences = sqliteTable("automation_sequences", {
+  kind: text("kind").primaryKey(),
+  lastId: integer("last_id").notNull()
+});
+
 export const automations = sqliteTable("automations", {
   id: text("id").primaryKey(),
   projectId: text("project_id").notNull(),

@@ -292,6 +292,8 @@ Reports use a JSON `status` of `succeeded`, `partial`, `blocked` or `failed` alo
 
 Selecting a run in automation history marks its report as read and keeps it open, including when the Unread filter is active. Copy the address to reopen that report directly, or use the browser's Back and Forward buttons to revisit reports.
 
+New automations and runs use separate numeric ID sequences in each workspace database, for example `/tasks?project=letsplay&automation=2&run=14`. Existing links keep their original IDs. The run ID spans all automations, so it can differ from the history number shown within one automation.
+
 ## Development & Contributing
 
 ```bash

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { computeNextAutomationRunAt, getLocalCliPreset, normalizeAutomationSchedule } from "@forge/core";
 import { generateText } from "ai";
 import { z } from "zod";
@@ -465,19 +464,18 @@ export function createAutomations(services: Services & ExecutorResolver) {
   }
 
   function start(item: Automation, scheduledAt?: Date) {
-    const run: AutomationRun = {
-      id: randomUUID(), automationId: item.id, startedAt: (scheduledAt ?? new Date()).toISOString(),
-      finishedAt: null, status: "running", unread: false,
-      result: { summary: "", findings: [], mode: item.config.mode }
-    };
     const key = "automation:" + item.id;
     if (services.coordinator && !services.coordinator.claim(key)) return false;
-    let started = false;
+    let run: AutomationRun | null = null;
     try {
-      started = automations.start(run, scheduledAt && nextAt(item.config, scheduledAt.getTime()));
-      if (!started) return false;
+      run = automations.start({
+        automationId: item.id, startedAt: (scheduledAt ?? new Date()).toISOString(),
+        finishedAt: null, status: "running", unread: false,
+        result: { summary: "", findings: [], mode: item.config.mode }
+      }, scheduledAt && nextAt(item.config, scheduledAt.getTime()));
+      if (!run) return false;
     } finally {
-      if (!started) services.coordinator?.release(key);
+      if (!run) services.coordinator?.release(key);
     }
     const controller = new AbortController();
     activeControllers.set(item.id, controller);
