@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -105,7 +105,10 @@ async function stageWorkingTree(repoPath: string, index: string): Promise<string
   const sourceIndex = await resolveGitIndexPath(repoPath);
   if (sourceIndex) {
     try {
+      const { mtime } = await stat(sourceIndex);
       await copyFile(sourceIndex, index);
+      // A newer index timestamp can hide same-size edits from Git's racy-clean check.
+      await utimes(index, mtime, mtime);
       await git(repoPath, ["add", "-A", "--", "."], index);
       return (await git(repoPath, ["write-tree"], index)).trim();
     } catch {

@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../../../src/app.js";
 import { createInMemoryTaskRepository, createInMemoryWorkflowRunRepository } from "@forge/db";
 import { recoverInterruptedTasks } from "../../../src/orchestration/recovery.js";
-import { checkedDirectory, checkWorkspace, createTaskWorkspace, taskPatch } from "../../../src/workspace/task-workspace.js";
+import { checkedDirectory, checkWorkspace, createTaskWorkspace, taskPatch, workspaceTree } from "../../../src/workspace/task-workspace.js";
 
 async function setup(app: ReturnType<typeof createApp>, options = {}, workspacePath: string | null = process.cwd()) {
   const project = await (await app.request("/api/projects", {
@@ -732,6 +732,27 @@ describe("Direct task execution", () => {
       await rm(root, { recursive: true, force: true });
     }
   }, 60000);
+
+  it("detects same-size edits sharing the Git index timestamp without staging them", async ({ onTestFinished }) => {
+    const root = await mkdtemp(join(tmpdir(), "forge-index-time-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    git("init", "-q");
+    git("config", "core.trustctime", "false");
+    const file = join(root, "a");
+    const index = join(root, ".git", "index");
+    const time = 1700000000;
+    await writeFile(file, "base");
+    await utimes(file, time, time);
+    git("add", "a");
+    const staged = git("write-tree");
+    await utimes(index, time, time);
+    await writeFile(file, "task");
+    await utimes(file, time, time);
+    const snapshot = await workspaceTree(root);
+    expect(git("show", snapshot + ":a")).toBe("task");
+    expect(git("write-tree")).toBe(staged);
+  });
 
   it("merges same-file edits without changing the project index or verified task", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "forge-merge-")));
