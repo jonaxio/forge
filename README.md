@@ -290,7 +290,7 @@ Before each run Forge verifies the authorized directory, executor and conflictin
 
 Reports use a JSON `status` of `succeeded`, `partial`, `blocked` or `failed` alongside `summary` and optional `findings`. Use `partial` for completed work with gaps and `blocked` when the environment prevents execution. Both trigger change notifications even without new findings. Continuing either as a direct Task preserves the report as a failed run so the Task stays unfinished. For runs with network or full access, the Task gets the report and trace in a fresh session to prevent inheriting the automation's permissions.
 
-Selecting a run in automation history marks its report as read and keeps it open, including when the Unread filter is active.
+Selecting a run in automation history marks its report as read and keeps it open, including when the Unread filter is active. Copy the address to reopen that report directly, or use the browser's Back and Forward buttons to revisit reports.
 
 ## Development & Contributing
 

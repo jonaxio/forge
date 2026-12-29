@@ -64,6 +64,13 @@ export function resolveQuickSelectStrategy({
   return defaultCompatible ? defaultStrategy : "quick";
 }
 
+function linkedAutomation(project: Project | null) {
+  if (!project || typeof window === "undefined") return "";
+  const query = new URLSearchParams(window.location?.search);
+  const id = query.get("project");
+  return id && (id === project.id || id === project.shortId) ? query.get("automation") ?? "" : "";
+}
+
 type TaskModeWorkspaceProps = {
   automationVersion?: number;
   templates?: { id: string; name: string }[];
@@ -157,7 +164,7 @@ export function TaskModeWorkspace({
   const [notice, setNotice] = useState<TaskNotice>(null);
   const [review, setReview] = useState<(AcceptanceReview & { id: string; refreshed: boolean }) | null>(null);
   const [automationEntries, setAutomationEntries] = useState<AutomationEntry[]>([]);
-  const [selectedAutomationId, setSelectedAutomationId] = useState("");
+  const [selectedAutomationId, setSelectedAutomationId] = useState(() => linkedAutomation(project));
   const [editAutomation, setEditAutomation] = useState<{ entry: AutomationEntry; nonce: number } | null>(null);
   const [duplicateAutomation, setDuplicateAutomation] = useState<{ entry: AutomationEntry; nonce: number } | null>(null);
   const [automationListNonce, setAutomationListNonce] = useState(0);
@@ -165,8 +172,12 @@ export function TaskModeWorkspace({
 
   useEffect(() => {
     setAutomationEntries([]);
-    setSelectedAutomationId("");
-  }, [project?.id]);
+    function restoreAutomation() {
+      setSelectedAutomationId(linkedAutomation(project));
+    }
+    window.addEventListener("popstate", restoreAutomation);
+    return () => window.removeEventListener("popstate", restoreAutomation);
+  }, [project?.id, project?.shortId]);
 
   const runningAutomations = useMemo(
     () =>
@@ -178,7 +189,6 @@ export function TaskModeWorkspace({
 
   const handleSelectRunningAutomation = useCallback((id: string) => {
     setSelectedAutomationId(id);
-    setIsComposingNew(false);
     setNotice(null);
   }, []);
 
@@ -299,14 +309,16 @@ export function TaskModeWorkspace({
   }, [selectedTask?.id, reconnectVersion]);
 
   useEffect(() => {
-    if (!project || (!isComposingNew && !selectedTask) || typeof window === "undefined") return;
+    if (!project || selectedAutomationId || (!isComposingNew && !selectedTask) || typeof window === "undefined") return;
     const thread = isComposingNew ? "new" : selectedTaskId;
     saveLocal(scope + ":thread", thread);
     const url = new URL(window.location.href);
+    url.searchParams.delete("automation");
+    url.searchParams.delete("run");
     url.searchParams.set("project", project.shortId ?? project.id);
     url.searchParams.set("task", selectedTask?.taskNumber?.toString() ?? thread);
     window.history.replaceState(window.history.state, "", url);
-  }, [scope, project?.id, project?.shortId, selectedTask?.id, selectedTask?.taskNumber, isComposingNew, selectedTaskId]);
+  }, [scope, project?.id, project?.shortId, selectedTask?.id, selectedTask?.taskNumber, isComposingNew, selectedTaskId, selectedAutomationId]);
 
   const selectedRuns = useMemo(() => {
     if (!selectedTask) {
@@ -855,7 +867,7 @@ export function TaskModeWorkspace({
       <section
         className={`codex-stage${activeRightPanel ? " has-git-panel" : ""}`}
         aria-label={
-          isComposingNew
+          isComposingNew && !selectedAutomationId
             ? isZh
               ? "新建任务画布"
               : "New Task Composer"
@@ -883,6 +895,7 @@ export function TaskModeWorkspace({
           <div className="codex-stage-primary" ref={taskViewRef}>
             {selectedAutomationId ? (
               <AutomationStageView
+                key={selectedAutomationId}
                 project={project}
                 automationId={selectedAutomationId}
                 locale={locale}

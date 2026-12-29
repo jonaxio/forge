@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { formatAutomationSchedule, normalizeAutomationSchedule } from "@forge/core";
 import {
   changeAutomation,
@@ -37,6 +37,12 @@ import { SavedAutomationPermissions } from "./AutomationPermissions";
 import { filterVisibleTrace, TraceTimelineList } from "./TaskExecutionTrace";
 
 type RunFilter = "all" | "findings" | "incomplete" | "unread";
+
+function linkedRun(automationId: string) {
+  if (typeof window === "undefined") return "";
+  const query = new URLSearchParams(window.location.search);
+  return query.get("automation") === automationId ? query.get("run") ?? "" : "";
+}
 
 export const automationStatusTone: Record<AutomationRun["status"], StatusBadgeTone> = {
   running: "info", succeeded: "success", failed: "danger", cancelled: "neutral",
@@ -196,7 +202,8 @@ export function AutomationStageView({
   const [removing, setRemoving] = useState(false);
   const [followUp, setFollowUp] = useState("");
   const [runFilter, setRunFilter] = useState<RunFilter>("all");
-  const [selectedRunId, setSelectedRunId] = useState("");
+  const [selectedRunId, setSelectedRunId] = useState(() => linkedRun(automationId));
+  const timeline = useRef<HTMLDivElement>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [outdatedPeers, setOutdatedPeers] = useState<OutdatedPeerInstance[]>([]);
 
@@ -217,10 +224,12 @@ export function AutomationStageView({
   }, [version, revision]);
 
   useEffect(() => {
-    setSelectedRunId("");
-    setRunFilter("all");
-    setRemoving(false);
-    setError("");
+    function restoreRun() {
+      setSelectedRunId(linkedRun(automationId));
+      setRunFilter("all");
+    }
+    window.addEventListener("popstate", restoreRun);
+    return () => window.removeEventListener("popstate", restoreRun);
   }, [automationId]);
 
   useEffect(() => {
@@ -269,6 +278,29 @@ export function AutomationStageView({
     return source[0] ?? null;
   }, [filteredRuns, item?.runs, selectedRunId]);
 
+  const syncRunUrl = useCallback((runId: string, push = false) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("project", project.shortId ?? project.id);
+    url.searchParams.delete("task");
+    url.searchParams.set("automation", automationId);
+    if (runId) url.searchParams.set("run", runId);
+    else url.searchParams.delete("run");
+    if (url.href === window.location.href) return;
+    if (push) window.history.pushState(null, "", url);
+    else window.history.replaceState(window.history.state, "", url);
+  }, [automationId, project.id, project.shortId]);
+
+  const visibleRunId = !item ? selectedRunId : filteredRuns.length ? activeRun?.id ?? "" : "";
+  useEffect(() => {
+    syncRunUrl(visibleRunId);
+  }, [visibleRunId, syncRunUrl]);
+
+  useEffect(() => {
+    timeline.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
+      block: "nearest", inline: "nearest"
+    });
+  }, [activeRun?.id, runFilter]);
+
   const followUpTargetRun = useMemo(() => {
     if (activeRun && activeRun.status !== "running") return activeRun;
     return item?.runs.find((r) => r.status !== "running") ?? null;
@@ -299,6 +331,7 @@ export function AutomationStageView({
   const statusText = (status: AutomationRun["status"]) => copy.automationStatus[status];
 
   function handleSelectRun(run: AutomationRun) {
+    syncRunUrl(run.id, true);
     setSelectedRunId(run.id);
     if (run.unread && item?.id === automationId) {
       void submit({ op: "read", id: automationId, runId: run.id });
@@ -622,6 +655,7 @@ export function AutomationStageView({
                 <div
                   aria-label={zh ? "切换历史执行轮次" : "Select run"}
                   className="automation-run-timeline"
+                  ref={timeline}
                   role="tablist"
                 >
                   {filteredRuns.map((run) => {
