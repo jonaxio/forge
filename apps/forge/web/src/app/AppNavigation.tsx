@@ -201,11 +201,11 @@ export function AppNavigation({
           options={[
             {
               icon: <WorkspaceIcon name="tasks" />,
-              label: <span className="task-mode-label">{locale === "zh" ? "任务模式" : "Task Mode"}</span>,
+              label: locale === "zh" ? "任务模式" : "Task Mode",
               value: "tasks" as const
             },
             {
-              icon: <WorkspaceIcon name="workflow" />,
+              icon: <span className="workflow-mode-icon"><WorkspaceIcon name="workflow" /></span>,
               label: locale === "zh" ? "工作流模式" : "Workflow Mode",
               value: "control-room" as const
             }
