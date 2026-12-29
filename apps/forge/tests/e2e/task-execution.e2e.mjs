@@ -571,12 +571,21 @@ test("execution trace keeps thinking visible while collapsing command batches un
 
   const page = await open("/tasks", 1400);
   const prompt = page.getByLabel("Task prompt");
-  await prompt.fill("Run online patrol");
+  await prompt.fill("Run online patrol. " + longThought.repeat(3));
   await prompt.press("Control+Enter");
 
   const traceBox = page.getByTestId("node-execution-trace");
   await traceBox.getByText("Inspecting workspace state first.").waitFor();
   await traceBox.getByText(longThought).waitFor();
+
+  const threadWidths = () => page.evaluate(() =>
+    [".codex-chat-stream", ".codex-chat-bubble.is-user", ".codex-chat-bubble.is-assistant", ".codex-chat-composer-box"]
+      .map(selector => document.querySelector(selector).offsetWidth)
+  );
+  const desktop = await threadWidths();
+  await page.setViewportSize({ width: 2000, height: 850 });
+  const wide = await threadWidths();
+  assert.ok(wide.every((width, index) => width > desktop[index]), `Expected ${desktop} to grow, got ${wide}`);
 
   const opsGroup = traceBox.getByTestId("trace-ops-group");
   await opsGroup.getByText(/Ran 3 operations/).waitFor();

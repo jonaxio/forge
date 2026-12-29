@@ -1454,6 +1454,8 @@ select.automation-clock-select,
 }
 
 .automation-followup-box {
+  max-width: 920px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;

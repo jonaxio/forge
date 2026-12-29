@@ -632,8 +632,6 @@
 
 .codex-chat-stream {
   width: 100%;
-  max-width: min(920px, 100%);
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -728,7 +726,7 @@
 }
 
 .codex-chat-bubble.is-user {
-  max-width: min(76%, 660px);
+  max-width: 76%;
   background: linear-gradient(
     135deg,
     rgba(255, 107, 26, 0.18) 0%,
@@ -741,7 +739,7 @@
 }
 
 .codex-chat-bubble.is-assistant {
-  max-width: min(86%, 780px);
+  max-width: 86%;
   background: rgba(27, 28, 36, 0.92);
   border: 1px solid var(--forge-border-subtle);
   border-bottom-left-radius: var(--forge-radius-control);
@@ -1419,8 +1417,6 @@
 
 .codex-chat-composer-box {
   width: 100%;
-  max-width: min(920px, 100%);
-  margin: 0 auto;
   border-radius: 16px;
   border: 1px solid var(--forge-border-default);
   background: var(--forge-surface-inset);
