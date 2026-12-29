@@ -4,6 +4,8 @@ import type {
   CreateDirectTaskRequest,
   UpdateDirectTaskRequest,
   RunDirectTaskRequest,
+  PlanParallelScopesRequest,
+  ParallelScopePlan,
   WorkflowRunWithNodes,
   StartedWorkflowRunWithTask,
   RetriedWorkflowRunWithTask,
@@ -36,6 +38,36 @@ export async function listTasks(baseUrl = ""): Promise<Task[]> {
   const body = (await response.json()) as { tasks: Task[] };
 
   return body.tasks;
+}
+
+export async function getTask(taskId: string, baseUrl = ""): Promise<Task> {
+  const response = await fetch(apiUrl(baseUrl, `/tasks/${encodeURIComponent(taskId)}`));
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `Task lookup failed with status ${response.status}`);
+  }
+
+  const body = (await response.json()) as { task: Task };
+  return body.task;
+}
+
+export async function planParallelScopes(
+  input: PlanParallelScopesRequest,
+  baseUrl = ""
+): Promise<ParallelScopePlan> {
+  const response = await fetch(apiUrl(baseUrl, "/tasks/plan-scopes"), {
+    body: JSON.stringify(input),
+    headers: { "content-type": "application/json" },
+    method: "POST"
+  });
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? "Parallel scope planning failed");
+  }
+
+  return response.json() as Promise<ParallelScopePlan>;
 }
 
 export async function createDirectTask(

@@ -128,3 +128,21 @@ export type RunDirectTaskRequest = {
   maxRetries?: number;
   verifyCommands?: string[];
 };
+
+export type ParallelScopeAssignment = {
+  memberIndex: number;
+  scope: string[];
+  subtask: string;
+};
+
+export type ParallelScopePlan = {
+  parallelizable: boolean;
+  reason: string;
+  assignments: ParallelScopeAssignment[];
+};
+
+export type PlanParallelScopesRequest = {
+  goal: string;
+  members: CollaboratorInput[];
+  projectId?: string | null;
+};

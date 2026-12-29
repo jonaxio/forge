@@ -122,7 +122,7 @@ describe("Direct task execution", () => {
       presetId: "dsh", sessionId: "s", streamJson: true, prompt: "Continue"
     }));
   });
-  it("streams and resumes agy only within a writable session and does not use plan mode as a sandbox", async ({ onTestFinished }) => {
+  it("streams and resumes agy within a writable session and restricts read-only inspection via settings deny rules", async ({ onTestFinished }) => {
     const root = await mkdtemp(join(tmpdir(), "forge-agy-"));
     onTestFinished(() => rm(root, { recursive: true, force: true }));
     const invoke = vi.fn(async () => ({
@@ -137,8 +137,14 @@ describe("Direct task execution", () => {
       presetId: "agy", sessionId: "conversation-1", streamJson: true, prompt: "More"
     }));
     const runId = (await task.runs()).at(-1).workflowRun.id;
-    expect((await task.run({ feedback: "Inspect", phase: { action: "inspect", runId } })).status).toBe(400);
-    expect(invoke).toHaveBeenCalledTimes(2);
+    expect((await task.run({ feedback: "Inspect", phase: { action: "inspect", runId } })).status).toBe(201);
+    await vi.waitFor(async () => expect(invoke).toHaveBeenCalledTimes(3));
+    expect(invoke).toHaveBeenLastCalledWith(expect.objectContaining({
+      presetId: "agy",
+      permissionMode: "default",
+      sessionId: null,
+      extraArgs: `--settings '{"permissions":{"deny":["command(*)","write_file(*)"]}}'`
+    }));
   });
   it("takes selected findings from inspection to implementation and recheck without accepting them", async ({ onTestFinished }) => {
     const root = await mkdtemp(join(tmpdir(), "forge-inspect-"));

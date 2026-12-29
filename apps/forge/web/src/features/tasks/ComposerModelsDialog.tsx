@@ -2,7 +2,7 @@ import { classifyRequest, getLocalCliPreset, goalStrategy } from "@forge/core";
 import { assignHandoff, handoffOf, handoffSummary, supportsEffort, type Handoff } from "./handoff";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { inferParallelScopes, scopesOverlap, validScope, type TaskCollaborationMode, type TaskCollaborator, type TaskStrategy } from "@forge/sdk";
+import { inferParallelScopes, planParallelScopes, scopesOverlap, validScope, type TaskCollaborationMode, type TaskCollaborator, type TaskStrategy } from "@forge/sdk";
 import { ForgeAlert, ForgeButton, ForgeDetails, ForgeDialog, ForgeInput, ForgeSelect, ForgeSummary, SegmentedControl } from "@forge/ui";
 import { getMessages } from "../../i18n";
 import { AgentTeam } from "./AgentTeam";
@@ -41,7 +41,7 @@ function personalPreset() {
 
 export function ComposerModelsDialog({
   initial, locale, modelChoices, onApply, onClose, onOpenSettings, editing, busy, goal, checks = "",
-  allowDevelopment = true, allowUnrestrictedReadOnly = false, requireWritableCli = false, dialogTitle
+  projectId, allowDevelopment = true, allowUnrestrictedReadOnly = false, requireWritableCli = false, dialogTitle
 }: {
   checks?: string;
   goal: string;
@@ -53,6 +53,7 @@ export function ComposerModelsDialog({
   onOpenSettings: () => void;
   editing?: boolean;
   busy?: boolean;
+  projectId?: string | null;
   allowDevelopment?: boolean;
   allowUnrestrictedReadOnly?: boolean;
   requireWritableCli?: boolean;
@@ -71,6 +72,8 @@ export function ComposerModelsDialog({
   const [upgrades, setUpgrades] = useState(initial.members[0]?.maxUpgrades ?? 1);
   const [preset, setPreset] = useState(personalPreset);
   const [message, setMessage] = useState("");
+  const [planningScopes, setPlanningScopes] = useState(false);
+  const [scopeNote, setScopeNote] = useState("");
   const smart = mode === "smart";
   const routing = smart && members.length > 1;
   const dev = mode === "development";
@@ -126,6 +129,37 @@ export function ComposerModelsDialog({
   }));
   const selection = { strategy, collaborationMode: mode, members: normalized };
   const paths = normalized.flatMap(item => item.scope ?? []);
+  const hasAnyScope = paths.length > 0;
+  async function handleAutoPlanScopes() {
+    if (planningScopes || !goal.trim() || normalized.length < 2) return;
+    setPlanningScopes(true);
+    setScopeNote("");
+    try {
+      const plan = await planParallelScopes({
+        goal: goal.trim(),
+        members: normalized,
+        projectId: projectId ?? null
+      });
+      if (!plan.parallelizable) {
+        setScopeNote(t(`不建议并行：${plan.reason}`, `Not parallelizable: ${plan.reason}`));
+        return;
+      }
+      setMembers(current => current.map((member, index) => {
+        const assigned = plan.assignments.find(item => item.memberIndex === index);
+        if (!assigned) return member;
+        return {
+          ...member,
+          scope: assigned.scope,
+          role: assigned.subtask || member.role
+        };
+      }));
+      setScopeNote(plan.reason);
+    } catch (planError) {
+      setScopeNote(planError instanceof Error ? planError.message : String(planError));
+    } finally {
+      setPlanningScopes(false);
+    }
+  }
   const hasWritableCliMember = (list: TaskCollaborator[]) => {
     const isWritableCli = (item: TaskCollaborator, index: number) =>
       item.executorType === "local-cli" &&
@@ -179,11 +213,11 @@ export function ComposerModelsDialog({
     : smart && !normalized.some(item => (!item.duty || item.duty === "execute") && !item.condition &&
         (readOnly || item.access !== "read"))
       ? t("在「分工与权限」中，将一位成员的职责和执行条件设为自动，并允许执行。", "Under Role and access, allow one agent to execute with automatic duty and condition.")
-    : dev && (normalized.some(item => !item.scope?.length || item.scope.length > 64) ||
+    : dev && hasAnyScope && (normalized.some(item => !item.scope?.length || item.scope.length > 64) ||
       paths.some((path, i) => !validScope(path) || paths.slice(0, i).some(other => scopesOverlap(path, other))))
       ? t("为每位成员指定互不重叠的相对路径，不支持通配符", "Assign distinct relative paths without overlap or wildcards")
     : null;
-  const disabled = !!error || !members.length || busy;
+  const disabled = !!error || !members.length || busy || planningScopes;
   const hint = smart ? !routing ? views.smartSingleHint
     : members.every(member => (member.tier ?? "standard") === (members[0]?.tier ?? "standard"))
       ? t("成员档位相同。设置不同的能力档位，方便按任务难度选择模型。", "All agents share a tier. Choose different tiers to route by difficulty.")
@@ -269,11 +303,24 @@ export function ComposerModelsDialog({
           </ForgeSelect>
         </label>}
         {allowDevelopment && (mode === "parallel" || dev) && strategy === "quick" &&
-          <ForgeSelect aria-label={t("并行方式", "Parallel method")} value={mode}
-            onChange={event => switchMode(event.target.value === "development" ? "development" : "parallel")}>
-            <option value="parallel">{t("并行探索 · 独立提案，首位汇总", "Explore · first agent synthesizes")}</option>
-            <option value="development">{views.development} · {t("分目录修改，合并验证", "Git Worktree")}</option>
-          </ForgeSelect>}
+          <div className="codex-model-section-header">
+            <ForgeSelect aria-label={t("并行方式", "Parallel method")} value={mode}
+              onChange={event => {
+                setScopeNote("");
+                switchMode(event.target.value === "development" ? "development" : "parallel");
+              }}>
+              <option value="parallel">{t("并行探索 · 独立提案，首位汇总", "Explore · first agent synthesizes")}</option>
+              <option value="development">{views.development} · {t("分目录修改，合并验证", "Git Worktree")}</option>
+            </ForgeSelect>
+            {dev && <ForgeButton size="xs" disabled={planningScopes || !goal.trim() || members.length < 2}
+              onClick={() => void handleAutoPlanScopes()}>
+              {planningScopes ? t("划分中…", "Planning…") : t("自动划分目录", "Auto-split paths")}
+            </ForgeButton>}
+          </div>}
+        {dev && !hasAnyScope && !scopeNote && <div className="agent-summary">
+          {t("目录可留空，启动时将自动划分不重叠路径；也可先点「自动划分目录」预览并微调。", "Leave paths blank to auto-partition on launch, or click Auto-split paths to preview and adjust.")}
+        </div>}
+        {dev && scopeNote && <div className="agent-summary" role="status">{scopeNote}</div>}
         <div className="agent-summary" aria-live="polite">{members.length > 0 && hint}</div>
         {handoff && normalized.some(item => !supportsEffort(item, choices)) &&
           <div className="agent-summary">{t("部分成员无法指定推理强度，将使用工具默认设置。", "Some agents use their tool’s default effort.")}</div>}

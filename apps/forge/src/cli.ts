@@ -74,6 +74,18 @@ export async function runForgeCommand(
       const { runDeliveryCommand } = await import("./integrations/delivery-command.js");
       return await runDeliveryCommand(argv[0], argv.slice(1), io);
     }
+    if (argv[0] === "mcp") {
+      const { runMcpSubcommand } = await import("./integrations/task-command.js");
+      return await runMcpSubcommand(argv.slice(1), io, readPackageVersion(dir));
+    }
+    if (argv[0] === "run") {
+      const { runTaskRunSubcommand } = await import("./integrations/task-command.js");
+      return await runTaskRunSubcommand(argv.slice(1), io);
+    }
+    if (argv[0] === "task") {
+      const { runTaskSubcommand } = await import("./integrations/task-command.js");
+      return await runTaskSubcommand(argv.slice(1), io);
+    }
     const parsed = parseArgs({
       allowPositionals: true,
       args: argv,
@@ -579,6 +591,9 @@ function printUsage(io: Pick<ForgeCommandIo, "stdout">) {
   io.stdout("  forge stop [--port <port>] [--force]");
   io.stdout("  forge logs [--port <port>] [--lines <count>]");
   io.stdout("  forge doctor [--sqlite <path>]");
+  io.stdout('  forge run "<goal>" [--project <name>] [--mode smart|sequential|parallel|development] [--agents codex,agy] [--wait]');
+  io.stdout("  forge task <status|diff|followup|cancel> <taskId> [--json]");
+  io.stdout("  forge mcp [--url <url>]");
   io.stdout("  forge replay <config.json>");
   io.stdout("  forge pr-watch <config.json> [--publish <reviewed-commit>]");
   io.stdout("  forge --version");

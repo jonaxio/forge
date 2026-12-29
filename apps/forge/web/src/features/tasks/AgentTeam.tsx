@@ -150,7 +150,7 @@ export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChan
                 </>}
               </div>
             </ForgeDetails>}
-            {dev && <label className="agent-focus">{t("文件或目录（逗号分隔）", "Files or directories (comma separated)")}
+            {dev && <label className="agent-focus">{t("文件或目录（可选，留空自动划分）", "Files or directories (optional, auto-split if blank)")}
               <ForgeInput value={member.scope?.join(",") ?? ""} placeholder="src/web,tests/web"
                 onChange={event => patch({ scope: event.target.value.split(/[,，]/) })} />
             </label>}

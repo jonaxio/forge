@@ -45,6 +45,7 @@ import {
 import { type VerifyCommandRunner } from "../execution/verify-runner.js";
 import { testModelApiWithProvider, type LocalCliPromptExecutor } from "../execution/providers.js";
 import { planRequirementWithExecutor, type RequirementPlanner } from "../execution/planning.js";
+import { planParallelScopesWithExecutor, type ParallelScopePlanner } from "../execution/scope-planning.js";
 import { executeTaskWorkflowNodeWithExecutor, evaluateTaskWorkflowNodeExit } from "../execution/workflow-executor.js";
 
 type LocalCliDetector = ReturnType<typeof createLocalCliDetector>;
@@ -67,6 +68,7 @@ export type AppDependencies = {
   publisherRepository?: PublisherRepository;
   requirementPlanner?: RequirementPlanner;
   requirementRepository?: RequirementRepository;
+  scopePlanner?: ParallelScopePlanner;
   skillRepository?: SkillRepository;
   skillStorageRoot?: string;
   taskWorkflowNodeExecutor?: TaskWorkflowNodeExecutor;
@@ -100,6 +102,7 @@ export function createServices({
   publisherRepository,
   requirementPlanner,
   requirementRepository,
+  scopePlanner,
   skillRepository,
   skillStorageRoot,
   taskRepository,
@@ -252,6 +255,9 @@ export function createServices({
     verifyCommandRunner,
     workflowRuns
   });
+  const resolvedScopePlanner: ParallelScopePlanner =
+    scopePlanner ??
+    (async (input) => planParallelScopesWithExecutor(input, runLocalCliPrompt));
   const testModelApi = modelApiTester ?? testModelApiWithProvider;
   const skillSourceFetcher = fetchSkillSource ?? fetch;
   return {
@@ -277,6 +283,7 @@ export function createServices({
     readLocalCliQuotas,
     runLocalCliPrompt,
     planner,
+    scopePlanner: resolvedScopePlanner,
     taskWorkflowRunner,
     testModelApi,
     skillSourceFetcher,

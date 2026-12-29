@@ -170,7 +170,7 @@ export async function planRequirementWithExecutor(
   return normalizePlannedRequirementOutput(output, skills);
 }
 
-function extractFirstJsonObject(text: string): string | null {
+export function extractFirstJsonObject(text: string): string | null {
   const trimmed = text.trim();
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     return trimmed;

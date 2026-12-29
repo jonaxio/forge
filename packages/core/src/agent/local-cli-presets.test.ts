@@ -26,12 +26,21 @@ describe("local CLI presets", () => {
     expect(buildLocalCliInvocation({ ...input, presetId: "trae" }).args).toContain("workspace-write");
   });
 
-  it("resumes only the named Antigravity conversation without treating plan as read-only", () => {
-    expect(getLocalCliPreset("agy")?.readOnlyArgs).toBeUndefined();
+  it("resumes only the named Antigravity conversation and restricts read-only runs via settings deny rules", () => {
+    const readOnly = getLocalCliPreset("agy")?.readOnlyArgs;
+    expect(readOnly).toContain("write_file(*)");
+    expect(readOnly).toContain("command(*)");
     expect(buildLocalCliInvocation({ presetId: "agy", streamJson: true, sessionId: "specific",
       permissionMode: "default", prompt: "next" }).args).toEqual([
       "--output-format", "stream-json", "--conversation", "specific", "-p=next"
     ]);
+    const readOnlyInvocation = buildLocalCliInvocation({
+      presetId: "agy", streamJson: true, permissionMode: "default", extraArgs: readOnly, prompt: "review"
+    });
+    expect(readOnlyInvocation.args).toEqual([
+      "--output-format", "stream-json", "--settings", '{"permissions":{"deny":["command(*)","write_file(*)"]}}', "-p=review"
+    ]);
+    expect(readOnlyInvocation.args).not.toContain("--dangerously-skip-permissions");
   });
   it("keeps the registry and public preset IDs in sync", () => {
     expect(localCliPresets.map(preset => preset.id).sort()).toEqual([...localCliPresetIds].sort());
@@ -60,6 +69,7 @@ describe("local CLI presets", () => {
 
   it.each([
     ["codex", "--sandbox", "read-only"],
+    ["agy", "--settings", '{"permissions":{"deny":["command(*)","write_file(*)"]}}'],
     ["pi", "--tools", "read,grep,find,ls"],
     ["dsh", "--permission-mode", "read-only"],
     ["trae", "--sandbox", "read-only"],

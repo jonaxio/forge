@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   deleteProject,
   deleteSkill,
+  getTask,
+  planParallelScopes,
   acceptRequirement,
   getServerHealth,
   getInstanceStatus,
@@ -317,6 +319,35 @@ describe("Forge SDK API paths", () => {
       { id: "tsk_first", status: "completed" },
       { id: "tsk_final", status: "completed" }
     ]);
+  });
+
+  it("reads a Task and plans parallel scopes through the API namespace", async () => {
+    const taskMock = stubJsonResponse({ task: { id: "tsk_1", status: "running" } });
+    const task = await getTask("tsk_1", "http://localhost:8666");
+    expect(taskMock).toHaveBeenCalledWith("http://localhost:8666/api/tasks/tsk_1");
+    expect(task.id).toBe("tsk_1");
+
+    const planMock = stubJsonResponse({
+      parallelizable: true,
+      reason: "Independent dirs",
+      assignments: [{ memberIndex: 0, scope: ["server"], subtask: "API" }]
+    });
+    const plan = await planParallelScopes(
+      {
+        goal: "Update server and web",
+        members: [
+          { executorType: "local-cli", localCliPreset: "codex" },
+          { executorType: "local-cli", localCliPreset: "agy" }
+        ],
+        projectId: "proj_1"
+      },
+      "http://localhost:8666"
+    );
+    expect(planMock).toHaveBeenCalledWith(
+      "http://localhost:8666/api/tasks/plan-scopes",
+      expect.objectContaining({ method: "POST" })
+    );
+    expect(plan.parallelizable).toBe(true);
   });
 
   it("lists, reads, and saves project workspace files through the API namespace", async () => {

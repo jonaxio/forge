@@ -40,7 +40,9 @@ export function registerDirectTaskRoutes(api: Hono, {
     verifyCommandRunner,
     resolvedExitEvaluator,
     resolveTaskCollaborators,
-    getProjectDefaults
+    getExecutorAssignment,
+    getProjectDefaults,
+    scopePlanner
   }: Services & ExecutorResolver) {
   const startingDirectories = new Set<string>();
   const startingTasks = new Map<string, { done: Promise<void>; release: () => void }>();
@@ -412,10 +414,47 @@ export function registerDirectTaskRoutes(api: Hono, {
       }
 
       const collaborationMode: TaskCollaborationMode = resolveTeamMode(
-        payload.data.collaborationMode ?? task.collaborationMode, resolvedCollaborators, execution.strategy);
+        payload.data.collaborationMode ?? task.collaborationMode,
+        resolvedCollaborators,
+        execution.strategy,
+        { allowAutoScope: true }
+      );
+      let updatedCollaborators: typeof task.collaborators | undefined;
       if (collaborationMode === "development") {
         if (execution.strategy !== "quick") throw new Error("Parallel development requires quick execution.");
         execution.isolated = true;
+        const missingScopes = resolvedCollaborators.every(
+          ({ collaborator }) => !(collaborator.scope?.some((path) => path.trim().length > 0))
+        );
+        if (missingScopes) {
+          const fallbackExecutor = await getExecutorAssignment(settings, undefined, projectDefaults).catch(() => undefined);
+          const scopePlan = await scopePlanner({
+            goal: [task.body, payload.data.feedback].filter(Boolean).join("\n"),
+            members: resolvedCollaborators,
+            plannerExecutor: fallbackExecutor,
+            settings,
+            workspacePath: projectDefaults?.workspacePath ?? null
+          });
+          if (!scopePlan.parallelizable) {
+            throw new Error(`Parallel development unavailable: ${scopePlan.reason}`);
+          }
+          for (const assignment of scopePlan.assignments) {
+            const target = resolvedCollaborators[assignment.memberIndex];
+            if (!target) continue;
+            target.collaborator = {
+              ...target.collaborator,
+              scope: assignment.scope,
+              role: target.collaborator.role?.trim() || assignment.subtask || null
+            };
+            target.executor = {
+              ...target.executor,
+              scope: assignment.scope,
+              role: target.executor.role?.trim() || assignment.subtask || null
+            };
+          }
+          resolveTeamMode("development", resolvedCollaborators, execution.strategy);
+          updatedCollaborators = resolvedCollaborators.map((entry) => entry.collaborator);
+        }
       }
       const readOnly = execution.strategy === "analysis" || execution.strategy === "plan";
       const verifyCommands = readOnly ? [] : payload.data.verifyCommands ??
@@ -646,7 +685,11 @@ export function registerDirectTaskRoutes(api: Hono, {
       }
 
       execution.autoApplyAfterRun = payload.data.autoApplyAfterRun;
-      task = await tasks.updateTask({ id: task.id, ...(phase && !readOnly ? { verifyCommands } : {}), execution: {
+      task = await tasks.updateTask({
+        id: task.id,
+        ...(updatedCollaborators ? { collaborators: updatedCollaborators } : {}),
+        ...(phase && !readOnly ? { verifyCommands } : {}),
+        execution: {
         ...execution, pending: execution.pending.slice(consumed),
         ...(!readOnly ? { checks: undefined, verifiedTree: undefined } : {})
       } });

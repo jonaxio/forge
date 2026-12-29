@@ -30,7 +30,20 @@ const agyCli: DetectedLocalCli = {
   version: "1.0"
 };
 
-function makeProject(preset: "codex" | "agy", strategy: "quick" | "analysis"): Project {
+const geminiCli: DetectedLocalCli = {
+  binary: "gemini",
+  description: "Google Gemini CLI",
+  docsHint: "gemini -p",
+  id: "gemini",
+  installed: true,
+  name: "Gemini CLI",
+  resolvedPath: "/mock/gemini",
+  supportsAutoApprove: true,
+  supportsModelFlag: true,
+  version: "1.0"
+};
+
+function makeProject(preset: "codex" | "agy" | "gemini", strategy: "quick" | "analysis"): Project {
   return {
     artifactStorageMode: "local-only",
     autonomyMode: "auto",
@@ -84,6 +97,16 @@ const configuredSettings: ExecutionSettings = {
       localCliPreset: "agy",
       name: "Antigravity CLI",
       updatedAt: "2026-12-26T00:00:00.000Z"
+    },
+    {
+      apiKeyConfigured: false,
+      configured: true,
+      createdAt: "2026-12-26T00:00:00.000Z",
+      id: "mc_gemini",
+      kind: "local-cli",
+      localCliPreset: "gemini",
+      name: "Gemini CLI",
+      updatedAt: "2026-12-26T00:00:00.000Z"
     }
   ],
   modelConfigured: false,
@@ -100,7 +123,7 @@ function Harness({
   project: Project;
   gitStatus: ProjectGitStatus | null;
 }) {
-  const localClis = [codexCli, agyCli];
+  const localClis = [codexCli, agyCli, geminiCli];
   const models = useTaskModels(configuredSettings, localClis, true);
   const draft = useTaskComposerDraft(project, `test:${project.id}`, models.modelChoices, configuredSettings, localClis.length);
   return (
@@ -163,11 +186,17 @@ describe("TaskComposer", () => {
     expect(validHtml).not.toContain("请选择支持只读的本地工具或模型 API");
     expect(validHtml).not.toContain("agent-warning");
 
-    const blockedHtml = renderToStaticMarkup(
+    const agyValidHtml = renderToStaticMarkup(
       <Harness project={makeProject("agy", "analysis")} gitStatus={null} />
     );
+    expect(agyValidHtml).toContain("只读模式不运行验证命令。");
+    expect(agyValidHtml).not.toContain("agent-warning");
+
+    const blockedHtml = renderToStaticMarkup(
+      <Harness project={makeProject("gemini", "analysis")} gitStatus={null} />
+    );
     expect(blockedHtml).toContain("agent-warning");
-    expect(blockedHtml).toContain("请选择支持只读的执行器（当前可用：Codex CLI）。实施前可切换模型。");
+    expect(blockedHtml).toContain("请选择支持只读的执行器（当前可用：Codex CLI、Antigravity CLI）。实施前可切换模型。");
     expect(blockedHtml).not.toContain("只读模式不运行验证命令");
   });
 

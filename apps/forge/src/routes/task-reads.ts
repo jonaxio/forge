@@ -32,6 +32,12 @@ export function registerTaskReadRoutes(
     return c.json({ tasks: await tasks.listTasks(c.req.query("projectId")) });
   });
 
+  api.get("/tasks/:id", async (c) => {
+    const task = await tasks.getTask(c.req.param("id"));
+    if (!task) return c.json({ error: "Task not found" }, 404);
+    return c.json({ task });
+  });
+
   api.get("/workflow-runs/latest", async (c) => {
     const ids = await tasks.listTaskIds(c.req.query("projectId"));
     const summaries = await workflowRuns.listLatestWorkflowRuns(ids);

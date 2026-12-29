@@ -621,7 +621,7 @@ export function TaskComposer({
           {teamError && <div className="agent-warning">{teamError}</div>}
         </ForgeForm>
         {(panel === "models" || panel === "pair") && (
-          <ComposerModelsDialog locale={locale} modelChoices={modelChoices} goal={prompt || customTitle} checks={verifyCommandInput}
+          <ComposerModelsDialog locale={locale} modelChoices={modelChoices} projectId={project?.id ?? null} goal={prompt || customTitle} checks={verifyCommandInput}
             initial={{ members: collaborators, strategy: panel === "pair" ? "pair" : strategy,
               collaborationMode: panel === "pair" ? "sequential" : collaborationMode }}
             onClose={() => setPanel(null)}

@@ -24,6 +24,16 @@ const agyChoice: ModelChoice = {
   ready: true
 };
 
+const geminiChoice: ModelChoice = {
+  id: "model-config:mc_gemini",
+  modelConfigId: "mc_gemini",
+  label: "Gemini CLI",
+  sublabel: "Local CLI",
+  executorType: "local-cli",
+  localCliPreset: "gemini",
+  ready: true
+};
+
 describe("TaskQuotaDock", () => {
   it("renders nothing when fewer than two configured CLIs exist and no quota data is present", () => {
     const html = renderToStaticMarkup(
@@ -198,13 +208,22 @@ describe("TaskQuotaDock", () => {
         choice: agyChoice,
         promptText: ""
       })
+    ).toBe("analysis");
+
+    expect(
+      resolveQuickSelectStrategy({
+        currentStrategy: "analysis",
+        defaultStrategy: "quick",
+        choice: geminiChoice,
+        promptText: ""
+      })
     ).toBe("quick");
 
     expect(
       resolveQuickSelectStrategy({
         currentStrategy: "plan",
         defaultStrategy: "analysis",
-        choice: agyChoice,
+        choice: geminiChoice,
         promptText: ""
       })
     ).toBe("quick");
@@ -213,7 +232,7 @@ describe("TaskQuotaDock", () => {
       resolveQuickSelectStrategy({
         currentStrategy: "analysis",
         defaultStrategy: "loop",
-        choice: agyChoice,
+        choice: geminiChoice,
         promptText: "修复登录按钮点击无响应"
       })
     ).toBe("loop");
@@ -222,7 +241,7 @@ describe("TaskQuotaDock", () => {
       resolveQuickSelectStrategy({
         currentStrategy: "analysis",
         defaultStrategy: "quick",
-        choice: agyChoice,
+        choice: geminiChoice,
         promptText: "只读审查当前 Git 工作区未提交的改动"
       })
     ).toBe("analysis");

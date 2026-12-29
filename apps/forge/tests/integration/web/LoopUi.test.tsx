@@ -481,16 +481,16 @@ describe("P0 & P2 Web UI components", () => {
 
     const readOnlyWithInstalledHtml = renderToStaticMarkup(
       <TaskModeWorkspace
-        executionSettings={makeCliSettings([["agy", "Antigravity CLI"], ["claude", "Claude Code"], ["trae", "TRAE CLI"]])}
+        executionSettings={makeCliSettings([["gemini", "Gemini CLI"], ["claude", "Claude Code"], ["trae", "TRAE CLI"]])}
         localClis={[
           {
-            binary: "agy",
-            description: "Antigravity CLI",
-            docsHint: "agy -p",
-            id: "agy",
+            binary: "gemini",
+            description: "Gemini CLI",
+            docsHint: "gemini -p",
+            id: "gemini",
             installed: true,
-            name: "Antigravity CLI",
-            resolvedPath: "/mock/agy",
+            name: "Gemini CLI",
+            resolvedPath: "/mock/gemini",
             supportsAutoApprove: true,
             supportsModelFlag: true,
             version: "1.0"
@@ -533,12 +533,12 @@ describe("P0 & P2 Web UI components", () => {
           createdAt: "2026-12-16T00:00:00.000Z",
           dbStrategy: "sqlite",
           defaultExecutorType: "local-cli",
-          defaultLocalCliPreset: "agy",
+          defaultLocalCliPreset: "gemini",
           id: "proj_ro_1",
           name: "Demo",
           taskDefaults: {
             strategy: "analysis", isolated: true, commands: "",
-            models: ["local-cli:agy"], mode: "single"
+            models: ["local-cli:gemini"], mode: "single"
           },
           updatedAt: "2026-12-16T00:00:00.000Z",
           workspacePath: "/tmp/demo"
@@ -553,16 +553,16 @@ describe("P0 & P2 Web UI components", () => {
 
     const readOnlyWithoutInstalledHtml = renderToStaticMarkup(
       <TaskModeWorkspace
-        executionSettings={makeCliSettings([["agy", "Antigravity CLI"]])}
+        executionSettings={makeCliSettings([["gemini", "Gemini CLI"]])}
         localClis={[
           {
-            binary: "agy",
-            description: "Antigravity CLI",
-            docsHint: "agy -p",
-            id: "agy",
+            binary: "gemini",
+            description: "Gemini CLI",
+            docsHint: "gemini -p",
+            id: "gemini",
             installed: true,
-            name: "Antigravity CLI",
-            resolvedPath: "/mock/agy",
+            name: "Gemini CLI",
+            resolvedPath: "/mock/gemini",
             supportsAutoApprove: true,
             supportsModelFlag: true,
             version: "1.0"
@@ -581,12 +581,12 @@ describe("P0 & P2 Web UI components", () => {
           createdAt: "2026-12-16T00:00:00.000Z",
           dbStrategy: "sqlite",
           defaultExecutorType: "local-cli",
-          defaultLocalCliPreset: "agy",
+          defaultLocalCliPreset: "gemini",
           id: "proj_ro_2",
           name: "Demo",
           taskDefaults: {
             strategy: "analysis", isolated: true, commands: "",
-            models: ["local-cli:agy"], mode: "single"
+            models: ["local-cli:gemini"], mode: "single"
           },
           updatedAt: "2026-12-16T00:00:00.000Z",
           workspacePath: "/tmp/demo"

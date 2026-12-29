@@ -5,12 +5,12 @@ import { type Hono } from "hono";
 import { getErrorMessage } from "../shared/errors.js";
 import { z } from "zod";
 import { acceptanceChanges, canRecheckTask, checkedDirectory, checkWorkspace, removeWorkspace, workspaceTree } from "../workspace/task-workspace.js";
-import { createDirectTaskSchema, updateDirectTaskSchema } from "./task-inputs.js";
+import { createDirectTaskSchema, planParallelScopesSchema, updateDirectTaskSchema } from "./task-inputs.js";
 import { type ExecutorResolver } from "../orchestration/executors.js";
 import { type Services } from "../server/services.js";
 import { resolveTeamMode } from "../orchestration/collaboration.js";
 
-export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projects, dispatchProjectPublishers, resolveTaskCollaborators, getProjectDefaults }: Services & ExecutorResolver) {
+export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projects, dispatchProjectPublishers, resolveTaskCollaborators, getProjectDefaults, getExecutorAssignment, scopePlanner }: Services & ExecutorResolver) {
   api.post("/projects/:projectId/task-images", bodyLimit({ maxSize: taskImageBytes }), async c => {
     const projectId = c.req.param("projectId");
     if (!(await projects.listProjects()).some(project => project.id === projectId)) {
@@ -93,7 +93,12 @@ export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projec
         (!payload.data.strategy && !projectDefaults?.taskDefaults?.strategy));
       const reviewAfterRepair = automatic && strategy === "quick" &&
         isCheckedAdjustment(payload.data.body, verifyCommands.join("\n"));
-      const collaborationMode = resolveTeamMode(payload.data.collaborationMode, resolvedCollaborators, strategy);
+      const collaborationMode = resolveTeamMode(
+        payload.data.collaborationMode,
+        resolvedCollaborators,
+        strategy,
+        { allowAutoScope: true }
+      );
       const baseline = payload.data.baselineTaskId ? await tasks.getTask(payload.data.baselineTaskId) : undefined;
       if (payload.data.baselineTaskId && (strategy !== "analysis" || !payload.data.projectId ||
           !baseline || baseline.projectId !== payload.data.projectId || baseline.mode !== "direct" ||
@@ -133,6 +138,39 @@ export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projec
       });
 
       return c.json({ task }, 201);
+    } catch (error) {
+      return c.json({ error: getErrorMessage(error) }, 400);
+    }
+  });
+
+  api.post("/tasks/plan-scopes", async (c) => {
+    const payload = planParallelScopesSchema.safeParse(
+      await c.req.json().catch(() => null)
+    );
+    if (!payload.success) {
+      return c.json({ error: "Invalid parallel scope planning payload" }, 400);
+    }
+    try {
+      const settings = await executionSettings.getExecutionSettings();
+      const projectDefaults = await getProjectDefaults({
+        projectId: payload.data.projectId ?? null
+      });
+      const resolvedMembers = await resolveTaskCollaborators(
+        settings,
+        payload.data.members,
+        {},
+        projectDefaults
+      );
+      resolveTeamMode("development", resolvedMembers, "quick", { allowAutoScope: true });
+      const fallbackExecutor = await getExecutorAssignment(settings, undefined, projectDefaults).catch(() => undefined);
+      const plan = await scopePlanner({
+        goal: payload.data.goal,
+        members: resolvedMembers,
+        plannerExecutor: fallbackExecutor,
+        settings,
+        workspacePath: projectDefaults?.workspacePath ?? null
+      });
+      return c.json(plan);
     } catch (error) {
       return c.json({ error: getErrorMessage(error) }, 400);
     }
@@ -190,8 +228,12 @@ export function registerTaskRoutes(api: Hono, { executionSettings, tasks, projec
           projectDefaults
         );
         const primary = resolvedCollaborators[0]!;
-        const collaborationMode = resolveTeamMode(payload.data.collaborationMode ?? existing.collaborationMode,
-          resolvedCollaborators, existing.execution?.strategy);
+        const collaborationMode = resolveTeamMode(
+          payload.data.collaborationMode ?? existing.collaborationMode,
+          resolvedCollaborators,
+          existing.execution?.strategy,
+          { allowAutoScope: true }
+        );
         executorPatch = {
           collaborationMode,
           collaborators: resolvedCollaborators.map((entry) => entry.collaborator),

@@ -294,7 +294,7 @@ describe("project automations", () => {
     })).json();
     const path = "/api/projects/" + project.id + "/automations";
 
-    // Presets without readOnlyArgs (e.g. agy) are allowed instead of hard-blocked.
+    // Presets with readOnlyArgs (including agy via --settings deny rules) enforce read-only args in report mode.
     const agyRes = await post(path, {
       op: "save",
       config: { ...config, executorType: "local-cli", localCliPreset: "agy" }
@@ -303,7 +303,12 @@ describe("project automations", () => {
     const { id: agyId } = await agyRes.json();
     await post(path, { op: "run", id: agyId });
     await vi.waitFor(() => expect(repo.history(agyId)[0]?.status).toBe("succeeded"));
-    expect(calls[0]).toEqual({ presetId: "agy", permissionMode: "default", extraArgs: undefined, timeoutMs: 1_800_000 });
+    expect(calls[0]).toEqual({
+      presetId: "agy",
+      permissionMode: "default",
+      extraArgs: `--settings '{"permissions":{"deny":["command(*)","write_file(*)"]}}'`,
+      timeoutMs: 1_800_000
+    });
 
     const created = await post(path, {
       op: "save",

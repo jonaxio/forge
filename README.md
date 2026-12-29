@@ -101,7 +101,13 @@ forge --daemon                 # start Forge in background on http://127.0.0.1:8
 forge status                   # check health and PID
 forge logs                     # view recent logs
 forge stop                     # safely stop when no tasks/workflows are running
+forge run "Add metrics API and UI" --agents codex,agy --mode development --wait
+forge task status <taskId>     # inspect progress, scopes, checks and review link
+forge task diff <taskId>       # inspect isolated worktree diff
+forge mcp                      # start stdio MCP server (connect from agy, Codex, Claude Code)
 ```
+
+In **Parallel development**, worker paths can be left blank to auto-partition non-overlapping scopes at launch, or previewed and edited first via **Auto-split paths**. `forge mcp` exposes read/delegate/status/diff/followup/cancel tools while keeping final acceptance and main-worktree merge behind human review.
 
 </details>
 

@@ -60,6 +60,12 @@ export const updateDirectTaskSchema = z.object({
   verifyCommands: z.array(z.string().trim().min(1)).optional()
 });
 
+export const planParallelScopesSchema = z.object({
+  goal: z.string().trim().min(1),
+  members: z.array(taskCollaboratorSchema).min(2).max(8),
+  projectId: z.string().trim().min(1).nullable().optional()
+});
+
 export const runDirectTaskSchema = z.object({
   phase: z.object({
     action: z.enum(["implement", "inspect"]), runId: z.string().min(1),

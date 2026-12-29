@@ -6,7 +6,12 @@ import { chooseFromHistory, type RoutingHistory } from "./routing-history.js";
 
 type Member = { collaborator: TaskCollaborator; executor: ExecutorAssignment };
 
-export function resolveTeamMode(mode: TaskCollaborationMode | undefined, members: Member[], strategy?: TaskStrategy): TaskCollaborationMode {
+export function resolveTeamMode(
+  mode: TaskCollaborationMode | undefined,
+  members: Member[],
+  strategy?: TaskStrategy,
+  options?: { allowAutoScope?: boolean }
+): TaskCollaborationMode {
   if (mode !== "smart" && members.some(m => m.collaborator.duty)) {
     const order = members.map(m => m.collaborator.duty).join(",");
     if (mode !== "sequential" || !["plan,execute", "execute,review", "plan,execute,review"].includes(order) ||
@@ -21,9 +26,13 @@ export function resolveTeamMode(mode: TaskCollaborationMode | undefined, members
       executor.executorType !== "local-cli" || executor.access === "read")) {
       throw new Error("Parallel development needs at least two writable Local CLI agents.");
     }
-    validateParallelScopes(members.map(({ collaborator }, i) => ({
-      nodeId: "worker-" + (i + 1), paths: collaborator.scope ?? []
-    })));
+    const hasAnyScope = members.some(({ collaborator }) =>
+      Boolean(collaborator.scope?.some(path => path.trim().length > 0)));
+    if (hasAnyScope || !options?.allowAutoScope) {
+      validateParallelScopes(members.map(({ collaborator }, i) => ({
+        nodeId: "worker-" + (i + 1), paths: collaborator.scope ?? []
+      })));
+    }
     return mode;
   }
   if (mode === "smart") return mode;

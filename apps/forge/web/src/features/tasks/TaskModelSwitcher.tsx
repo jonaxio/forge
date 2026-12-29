@@ -71,7 +71,7 @@ export function TaskModelSwitcher({ editor, selectedTask, busy, onOpenSettings }
 
   if (!editor.isEditingTaskModels) return null;
   const strategy = selectedTask.execution?.strategy ?? "quick";
-  return <ComposerModelsDialog editing busy={busy} locale={editor.locale} modelChoices={editor.modelChoices} goal={selectedTask.body}
+  return <ComposerModelsDialog editing busy={busy} locale={editor.locale} modelChoices={editor.modelChoices} projectId={selectedTask.projectId} goal={selectedTask.body}
     checks={selectedTask.verifyCommands?.join("\n")} initial={{
       strategy,
       members: selectedTask.collaborators?.length ? selectedTask.collaborators :

@@ -142,6 +142,7 @@ export const localCliPresets: readonly LocalCliPreset[] = [
     streamProtocol: "agy",
     supportsSessionResume: true,
     effortArgPrefix: "--effort ",
+    readOnlyArgs: `--settings '{"permissions":{"deny":["command(*)","write_file(*)"]}}'`,
     imageTransport: "prompt-path",
     name: "Antigravity CLI",
     description: "Google Antigravity CLI (agy -p)",
