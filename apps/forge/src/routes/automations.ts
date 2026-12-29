@@ -13,6 +13,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { Services } from "../server/services.js";
 import type { ExecutorResolver } from "../orchestration/executors.js";
+import { resolveExecutorUsageModel } from "../execution/providers.js";
 import { effectiveCodexSandbox, nextAt, type createAutomations } from "../orchestration/automations.js";
 
 const id = z.string().trim().min(1);
@@ -248,6 +249,16 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               nodes: [{ nodeId: "execute", dependsOn: [], sortOrder: 0, status: "running" }]
             });
             const nodeStatus = succeeded ? "succeeded" : "failed";
+            const executorModel = resolveExecutorUsageModel(primary!.executor);
+            const trace = (run.result.trace ?? []).map(entry => entry.usage
+              ? {
+                  ...entry,
+                  id: /^attempt:\d+:/.test(entry.id) ? entry.id : "attempt:1:" + entry.id,
+                  usage: entry.usage.model?.trim()
+                    ? entry.usage
+                    : { ...entry.usage, ...(executorModel ? { model: executorModel } : {}) }
+                }
+              : entry);
             // Codex resume can inherit the original sandbox when the new task uses CLI defaults.
             const elevated = run.result.codexSandbox && run.result.codexSandbox !== "workspace-write";
             await workflowRuns.updateNodeRunStatus({
@@ -255,7 +266,7 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               status: nodeStatus,
               attemptCount: 1,
               output: reportMarkdown,
-              trace: run.result.trace ?? [],
+              trace,
               sessionId: elevated ? null : run.result.sessionId ?? null,
               startedAt: run.startedAt,
               finishedAt: run.finishedAt ?? new Date().toISOString(),

@@ -53,6 +53,7 @@ describe("i18n configuration", () => {
       expect(messages.taskDecisions.progress(1, 3)).toContain("1/3");
       expect(messages.taskDecisions.readyHint(3, 3)).toContain("3");
       expect(messages.taskDecisions.submit).toBeTruthy();
+      expect(messages.analytics.reportedCoverage(1, 5)).toContain("1/5");
     }
   });
 

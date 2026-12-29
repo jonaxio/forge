@@ -29,7 +29,10 @@ export function AnalyticsPanel({ projects, locale }: { projects: Project[]; loca
 
   const summary = summarize(data, Number(days), project);
   const { totals, daily, models, statuses, delivery } = summary;
-  const { accepted, settled, timed, costUsd } = delivery;
+  const { accepted, settled, timed, costUsd, tokenReported, tokenAccepted, costReported, costAccepted } = delivery;
+  const tokensPerAccepted = tokenAccepted && delivery.tokens !== null
+    ? Math.round(delivery.tokens / tokenAccepted) : null;
+  const costPerAccepted = costAccepted && costUsd !== null ? costUsd / costAccepted : null;
   const tokens = (metric ?? (totals.tokens === null ? "work" : "tokens")) === "tokens";
   const peak = Math.max(1, ...daily.map(day => tokens ? day.tokens ?? 0 : Math.max(day.requirements, day.tasks)));
   const number = (n: number | null) => n === null ? t.missing : n.toLocaleString(locale);
@@ -70,10 +73,20 @@ export function AnalyticsPanel({ projects, locale }: { projects: Project[]; loca
       {settled > 0 && <section aria-label={t.delivery}>
         <h4>{t.delivery} · {accepted} / {settled}</h4>
         <SurfacePanel className="analytics-metrics">
-          <div><span>{t.perAccepted}</span><strong>{number(accepted && delivery.tokens !== null
-            ? Math.round(delivery.tokens / accepted) : null)}</strong></div>
-          <div><span>{t.perCost}</span><strong>{accepted && costUsd !== null
-            ? "$" + (costUsd / accepted).toFixed(4) : t.missing}</strong></div>
+          <div>
+            <span>{t.perAccepted}</span>
+            <strong>{number(tokensPerAccepted)}</strong>
+            {tokensPerAccepted !== null && tokenReported < settled && (
+              <small>{t.reportedCoverage(tokenReported, settled)}</small>
+            )}
+          </div>
+          <div>
+            <span>{t.perCost}</span>
+            <strong>{costPerAccepted !== null ? "$" + costPerAccepted.toFixed(4) : t.missing}</strong>
+            {costPerAccepted !== null && costReported < settled && (
+              <small>{t.reportedCoverage(costReported, settled)}</small>
+            )}
+          </div>
           <div><span>{t.meanTime}</span><strong>{timed
             ? number(Math.round(delivery.elapsed / timed / 100) / 10) + " s" : t.missing}</strong></div>
           <div><span>{t.firstPass}</span><strong>{percent(delivery.first, settled)}</strong></div>

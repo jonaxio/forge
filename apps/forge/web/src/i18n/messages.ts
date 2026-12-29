@@ -192,6 +192,7 @@ export type Messages = {
     perCost: string;
     meanTime: string;
     firstPass: string;
+    reportedCoverage: (reported: number, total: number) => string;
     deliveryNote: string;
     title: string;
     project: string;

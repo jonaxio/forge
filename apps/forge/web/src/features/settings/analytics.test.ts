@@ -14,7 +14,27 @@ describe("analytics", () => {
       { ...task, status: "pending_acceptance" as const }
     ] };
     expect(summarize(data, 7, "a", today).delivery).toEqual({
-      settled: 3, accepted: 2, first: 1, elapsed: 6000, timed: 2, tokens: 60, costUsd: null
+      settled: 3, accepted: 2, first: 1, elapsed: 6000, timed: 2,
+      tokens: 60, tokenReported: 3, tokenAccepted: 2,
+      costUsd: 0.2, costReported: 2, costAccepted: 2
+    });
+  });
+
+  it("tracks partial reporting coverage separately when some tasks omit usage", () => {
+    const today = new Date("2026-12-21T10:00:00Z");
+    const base = { projectId: "a", createdAt: today.toISOString(), delivery: {
+      runs: 1, retries: 0, attempts: 1, tokens: null as number | null, costUsd: null as number | null,
+      lastFinishedAt: "2026-12-21T10:00:02Z"
+    } };
+    const data = { requirements: [], usage: [], tasks: [
+      { ...base, status: "completed" as const, delivery: { ...base.delivery, tokens: 120 } },
+      { ...base, status: "completed" as const },
+      { ...base, status: "failed" as const, delivery: { ...base.delivery, costUsd: 0.05 } }
+    ] };
+    expect(summarize(data, 7, "a", today).delivery).toEqual({
+      settled: 3, accepted: 2, first: 2, elapsed: 4000, timed: 2,
+      tokens: 120, tokenReported: 1, tokenAccepted: 1,
+      costUsd: 0.05, costReported: 1, costAccepted: 0
     });
   });
 

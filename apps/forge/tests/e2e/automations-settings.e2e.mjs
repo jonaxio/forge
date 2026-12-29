@@ -608,8 +608,16 @@ test("analytics shows project completion and usage shares at both widths", async
   const projectId = project.id;
   await context.route("**/api/analytics", route => route.fulfill({ json: {
     requirements: [{ projectId: null, createdAt: at }],
-    tasks: ["completed", "running"].map(status => ({ projectId, createdAt: at, status,
-      delivery: { runs: 1, attempts: 1, retries: 0, tokens: 400, costUsd: 0.12, lastFinishedAt: at } })),
+    tasks: [
+      { projectId, createdAt: at, status: "completed",
+        delivery: { runs: 1, attempts: 1, retries: 0, tokens: 400, costUsd: 0.12, lastFinishedAt: at } },
+      { projectId, createdAt: at, status: "completed",
+        delivery: { runs: 1, attempts: 1, retries: 0, tokens: null, costUsd: null, lastFinishedAt: at } },
+      { projectId, createdAt: at, status: "running",
+        delivery: { runs: 1, attempts: 1, retries: 0, tokens: 400, costUsd: 0.12, lastFinishedAt: at } },
+      { projectId, createdAt: at, status: "running",
+        delivery: { runs: 1, attempts: 1, retries: 0, tokens: 400, costUsd: 0.12, lastFinishedAt: at } }
+    ],
     usage: [{ projectId, at, model: "Alpha", total: 300 }, { projectId, at, model: "Beta", total: 100 }]
   } }));
   const page = await open("/settings", 1400);
@@ -618,6 +626,9 @@ test("analytics shows project completion and usage shares at both widths", async
   await panel.locator(".analytics-completion").first().waitFor();
   assert.deepEqual(await panel.locator("section .analytics-metrics strong").allTextContents()
     .then(values => values.slice(-4)), ["400", "$0.1200", "0 s", "100%"]);
+  assert.deepEqual(await panel.locator("section .analytics-metrics small").allTextContents(), [
+    "Reported for 1/2 tasks", "Reported for 1/2 tasks"
+  ]);
   assert.deepEqual(await panel.locator(".analytics-completion").allTextContents(), ["50%", "—"]);
   assert.equal(await panel.locator(".analytics-completion i").evaluate(el => el.style.width), "50%");
   assert.equal(await panel.locator(".analytics-row").filter({ hasText: "Alpha" }).locator("small").innerText(), "75%");

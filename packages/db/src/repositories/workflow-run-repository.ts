@@ -223,10 +223,11 @@ export function createWorkflowRunRepository(
         try {
           const trace = JSON.parse(row.trace ?? "[]") as NodeRun["trace"];
           for (const item of trace ?? []) {
-            if (item.kind !== "status" || seen.has(item.id)) continue;
-            seen.add(item.id);
-            const attempt = /^attempt:(\d+):/.exec(item.id);
-            if (!attempt && !item.id.startsWith("review:")) continue;
+            const normalizedId = item.id === "usage" ? "attempt:1:usage" : item.id;
+            if (item.kind !== "status" || seen.has(normalizedId)) continue;
+            seen.add(normalizedId);
+            const attempt = /^attempt:(\d+):/.exec(normalizedId);
+            if (!attempt && !normalizedId.startsWith("review:")) continue;
             if (attempt) attempts.add(Number(attempt[1]));
             const { total, costUsd } = item.usage ?? {};
             metrics.tokens = metrics.tokens !== null && total !== undefined && Number.isSafeInteger(total) && total >= 0

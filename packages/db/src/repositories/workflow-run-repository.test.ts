@@ -131,6 +131,20 @@ describe("WorkflowRunRepository", () => {
     expect(await read()).toMatchObject({ tokens: null, costUsd: null });
   });
 
+  it("recognizes legacy unprefixed usage items for single-attempt runs without double-counting", async () => {
+    const repo = createInMemoryWorkflowRunRepository();
+    const first = await repo.createWorkflowRunWithNodes({ ...input, taskId: "tsk_legacy" });
+    const usage = { id: "usage", title: "Tokens · ↑ 20 · ↓ 5", kind: "status" as const,
+      status: "succeeded" as const, usage: { total: 25 } };
+    await repo.updateNodeRunStatus({ id: first.nodeRuns[0]!.id, status: "succeeded", attemptCount: 1,
+      trace: [usage, { ...usage, id: "attempt:1:usage" }] });
+    const read = async () => (await repo.listDeliveryMetrics(["tsk_legacy"])).get("tsk_legacy");
+    expect(await read()).toMatchObject({ runs: 1, retries: 0, tokens: 25, costUsd: null });
+    await repo.updateNodeRunStatus({ id: first.nodeRuns[0]!.id, status: "succeeded", attemptCount: 2,
+      trace: [usage] });
+    expect(await read()).toMatchObject({ tokens: null, costUsd: null });
+  });
+
   it("creates the Workflow Run and all Node Runs together", async () => {
     const repository = createInMemoryWorkflowRunRepository();
     const result = await repository.createWorkflowRunWithNodes(input);

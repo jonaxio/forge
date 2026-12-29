@@ -13,8 +13,11 @@ export function summarize(data: AnalyticsData, days: number, project: string, to
   const models = new Map<string | undefined, number>();
   const statuses = new Map<TaskStatus, number>();
   const totals = counts();
-  const delivery = { settled: 0, accepted: 0, first: 0, elapsed: 0, timed: 0,
-    tokens: 0 as number | null, costUsd: 0 as number | null };
+  const delivery = {
+    settled: 0, accepted: 0, first: 0, elapsed: 0, timed: 0,
+    tokens: null as number | null, tokenReported: 0, tokenAccepted: 0,
+    costUsd: null as number | null, costReported: 0, costAccepted: 0
+  };
 
   function groups(id: string | null, at: string) {
     if (project && id !== project) return [];
@@ -34,12 +37,19 @@ export function summarize(data: AnalyticsData, days: number, project: string, to
     statuses.set(task.status, (statuses.get(task.status) ?? 0) + 1);
     const record = task.delivery;
     if (record && record.attempts && ["completed", "failed", "cancelled"].includes(task.status)) {
+      const completed = task.status === "completed";
       delivery.settled++;
-      for (const key of ["tokens", "costUsd"] as const) {
-        const value = record[key];
-        delivery[key] = delivery[key] === null || value === null ? null : delivery[key] + value;
+      if (record.tokens !== null) {
+        delivery.tokens = (delivery.tokens ?? 0) + record.tokens;
+        delivery.tokenReported++;
+        if (completed) delivery.tokenAccepted++;
       }
-      if (task.status === "completed") {
+      if (record.costUsd !== null) {
+        delivery.costUsd = (delivery.costUsd ?? 0) + record.costUsd;
+        delivery.costReported++;
+        if (completed) delivery.costAccepted++;
+      }
+      if (completed) {
         delivery.accepted++;
         if (record.runs === 1 && record.retries === 0 && record.lastFinishedAt) delivery.first++;
         const elapsed = Date.parse(record.lastFinishedAt ?? "") - Date.parse(task.createdAt);

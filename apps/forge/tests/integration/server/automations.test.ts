@@ -550,7 +550,8 @@ describe("project automations", () => {
           args: [],
           trace: [
             { id: "t1", kind: "command", title: "git status", status: "succeeded", detail: "clean" },
-            { id: "t2", kind: "tool_call", title: "Read logs", status: "succeeded", detail: "24 slow ops" }
+            { id: "t2", kind: "tool_call", title: "Read logs", status: "succeeded", detail: "24 slow ops" },
+            { id: "usage", kind: "status", title: "Tokens · ↑ 120 · ↓ 30", status: "succeeded", usage: { total: 150 } }
           ],
           sessionId: "sess-123"
         };
@@ -570,21 +571,31 @@ describe("project automations", () => {
     await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
     const run = repo.history(id)[0]!;
     expect(run.result.sessionId).toBe("sess-123");
-    expect(run.result.trace).toHaveLength(2);
+    expect(run.result.trace).toHaveLength(3);
 
     const first = await (await post(path, { op: "continue", id, runId: run.id })).json();
     expect(first.taskId).toBeTruthy();
     expect(first.task.mode).toBe("direct");
     expect(first.task.status).toBe("completed");
 
-    // Seeded workflow run carries the full report, trace, and CLI sessionId for seamless follow-up
+    // Seeded workflow run carries the full report, normalized usage trace, and CLI sessionId for seamless follow-up
     const { workflowRuns } = await (await app.request(`/api/tasks/${first.taskId}/workflow-runs`)).json();
     expect(workflowRuns).toHaveLength(1);
     expect(workflowRuns[0].workflowRun.status).toBe("succeeded");
     expect(workflowRuns[0].nodeRuns[0].sessionId).toBe("sess-123");
-    expect(workflowRuns[0].nodeRuns[0].trace).toHaveLength(2);
+    expect(workflowRuns[0].nodeRuns[0].trace).toHaveLength(3);
+    expect(workflowRuns[0].nodeRuns[0].trace[2]).toMatchObject({
+      id: "attempt:1:usage",
+      usage: { total: 150, model: "Codex CLI" }
+    });
     expect(workflowRuns[0].nodeRuns[0].output).toContain("Found 1 latency spike in save flow.");
     expect(workflowRuns[0].nodeRuns[0].output).toContain("Save latency spike");
+
+    const analytics = await (await app.request("/api/analytics")).json();
+    expect(analytics.tasks).toContainEqual(expect.objectContaining({
+      status: "completed",
+      delivery: expect.objectContaining({ runs: 1, attempts: 1, retries: 0, tokens: 150, costUsd: null })
+    }));
 
     // Repeating continue reuses the exact same task instead of creating a duplicate
     const second = await (await post(path, { op: "continue", id, runId: run.id })).json();
