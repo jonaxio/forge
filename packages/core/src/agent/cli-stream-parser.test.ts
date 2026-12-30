@@ -241,6 +241,27 @@ describe("CLI stream parser", () => {
     }
   });
 
+  it("records cached input token breakdown for Codex, Claude, and Agy usage events", () => {
+    const codex = createCliStreamAccumulator("codex", true);
+    codex.pushChunk(JSON.stringify({
+      type: "turn.completed",
+      usage: { input_tokens: 12000, cached_input_tokens: 10000, output_tokens: 500 }
+    }) + "\n");
+    const codexTrace = codex.flush().trace[0];
+    expect(codexTrace?.usage).toEqual({ total: 12500, cachedInputTokens: 10000 });
+    expect(codexTrace?.title).toBe("Tokens · ↑ 12000 (cached 10000) · ↓ 500");
+
+    const claude = createCliStreamAccumulator("claude", true);
+    claude.pushChunk(JSON.stringify({
+      type: "result",
+      usage: { input_tokens: 500, cache_read_input_tokens: 4000, output_tokens: 100 },
+      total_cost_usd: 0.012
+    }) + "\n");
+    const claudeTrace = claude.flush().trace[0];
+    expect(claudeTrace?.usage).toEqual({ total: 4600, cachedInputTokens: 4000, costUsd: 0.012 });
+    expect(claudeTrace?.title).toBe("Tokens · ↑ 500 (cached 4000) · ↓ 100 · $0.0120");
+  });
+
   it("parses Claude stream-json and Codex --json events into output, trace, and sessionId", () => {
     const claudeAcc = createCliStreamAccumulator("claude", true);
     claudeAcc.pushChunk(

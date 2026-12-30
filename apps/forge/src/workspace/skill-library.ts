@@ -8,6 +8,48 @@ const WORKSPACE_SKILL_ROOTS = [".forge/skills", ".agents/skills", ".claude/skill
 const IGNORED_DIRECTORY_NAMES = new Set([".git", "node_modules", ".DS_Store"]);
 const MAX_SKILL_FILE_BYTES = 256 * 1024;
 const MAX_FILES_PER_SKILL = 64;
+const WORKSPACE_SKILL_CACHE_TTL_MS = 60_000;
+const WORKSPACE_SKILL_CACHE_MAX = 64;
+
+type WorkspaceSkillCacheEntry = {
+  signature: string;
+  expires: number;
+  skills: Skill[];
+};
+
+const workspaceSkillCache = new Map<string, WorkspaceSkillCacheEntry>();
+
+export function clearWorkspaceSkillCache(): void {
+  workspaceSkillCache.clear();
+}
+
+async function computeSkillRootsSignature(workspaceRoot: string): Promise<string> {
+  const parts: string[] = [];
+  for (const relativeRoot of WORKSPACE_SKILL_ROOTS) {
+    const candidatePath = join(workspaceRoot, relativeRoot);
+    const rootStat = await lstat(candidatePath).catch(() => null);
+    if (!rootStat?.isDirectory()) {
+      parts.push(`${relativeRoot}:0`);
+      continue;
+    }
+    const entries = await readdir(candidatePath, { withFileTypes: true }).catch(() => []);
+    entries.sort((left, right) => left.name.localeCompare(right.name));
+    const childParts: string[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || IGNORED_DIRECTORY_NAMES.has(entry.name)) continue;
+      const skillDir = join(candidatePath, entry.name);
+      const [dirStat, mdStat] = await Promise.all([
+        lstat(skillDir).catch(() => null),
+        lstat(join(skillDir, "SKILL.md")).catch(() => null)
+      ]);
+      childParts.push(
+        `${entry.name}:${dirStat?.mtimeMs ?? 0}:${mdStat?.mtimeMs ?? 0}:${mdStat?.size ?? 0}`
+      );
+    }
+    parts.push(`${relativeRoot}:${rootStat.mtimeMs}:[${childParts.join(",")}]`);
+  }
+  return parts.join("|");
+}
 
 export function isWorkspaceSkillId(id: string): boolean {
   return id.startsWith(WORKSPACE_SKILL_ID_PREFIX);
@@ -129,6 +171,13 @@ export async function discoverWorkspaceSkills(
     return [];
   }
 
+  const cacheKey = `${workspaceRoot}\0${projectId ?? ""}`;
+  const signature = await computeSkillRootsSignature(workspaceRoot);
+  const cached = workspaceSkillCache.get(cacheKey);
+  if (cached && cached.signature === signature && cached.expires > Date.now()) {
+    return cached.skills;
+  }
+
   const discoveredByRef = new Map<string, Skill>();
 
   for (const relativeRoot of WORKSPACE_SKILL_ROOTS) {
@@ -200,7 +249,16 @@ export async function discoverWorkspaceSkills(
     }
   }
 
-  return [...discoveredByRef.values()];
+  const skills = [...discoveredByRef.values()];
+  if (workspaceSkillCache.size >= WORKSPACE_SKILL_CACHE_MAX) {
+    workspaceSkillCache.clear();
+  }
+  workspaceSkillCache.set(cacheKey, {
+    signature,
+    expires: Date.now() + WORKSPACE_SKILL_CACHE_TTL_MS,
+    skills
+  });
+  return skills;
 }
 
 function skillPrecedenceRank(skill: Pick<Skill, "origin" | "projectId">, projectId: string | null): number {

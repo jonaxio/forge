@@ -2,7 +2,7 @@ import { StatusBadge, ForgeButton, ForgeDialog, ForgeForm, ForgeInput, ForgeSele
 import { userError } from "../../shared/user-error";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Project, Requirement, Task, WorkflowRunWithNodes } from "@forge/sdk";
+import { detectProjectDefaults, type Project, type Requirement, type Task, type WorkflowRunWithNodes } from "@forge/sdk";
 import { suggestNotes } from "./memory-suggestions";
 import { getMessages, type Locale } from "../../i18n";
 import { PathLabel } from "../../shared/components/PathLabel";
@@ -144,6 +144,8 @@ export function ProjectManagerModal({
   const [showRenameWorkspacePicker, setShowRenameWorkspacePicker] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
+  const [isDetectingDefaults, setIsDetectingDefaults] = useState(false);
+  const [detectHint, setDetectHint] = useState<string | null>(null);
 
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -271,6 +273,33 @@ export function ProjectManagerModal({
     setUseDefaultWorkspace(false);
     setShowRenameWorkspacePicker(false);
     setRenameError(null);
+    setDetectHint(null);
+  }
+
+  async function handleDetectDefaults(project: Project) {
+    if (!project.workspacePath || isDetectingDefaults) return;
+    setIsDetectingDefaults(true);
+    setRenameError(null);
+    setDetectHint(null);
+    try {
+      const result = await detectProjectDefaults(project.id, { apply: true });
+      if (result.project.memories) {
+        setNotes(result.project.memories);
+      }
+      const cmdCount = result.detected.verifyCommands.length;
+      const memCount = result.detected.memories.length;
+      setDetectHint(
+        isZh
+          ? `已识别 ${cmdCount} 条默认验证命令与 ${memCount} 条仓库规范记忆。`
+          : `Detected ${cmdCount} verify command(s) and ${memCount} convention note(s).`
+      );
+    } catch (error) {
+      setRenameError(
+        error instanceof Error ? error.message : (isZh ? "仓库规范识别失败" : "Convention detection failed")
+      );
+    } finally {
+      setIsDetectingDefaults(false);
+    }
   }
 
   async function handleRenameSubmit(event: FormEvent<HTMLFormElement>, project: Project) {
@@ -652,10 +681,26 @@ export function ProjectManagerModal({
                               </div>
                             </fieldset>;
                           })}
-                          <ForgeButton size="xs" type="button" disabled={isRenaming || notes.length >= 32}
-                            onClick={() => setNotes([...notes, { text: "", keywords: "", enabled: true }])}>
-                            {messages.memory.add}
-                          </ForgeButton>
+                          <div className="project-manager-rename-actions">
+                            <ForgeButton size="xs" type="button" disabled={isRenaming || notes.length >= 32}
+                              onClick={() => setNotes([...notes, { text: "", keywords: "", enabled: true }])}>
+                              {messages.memory.add}
+                            </ForgeButton>
+                            {project.workspacePath ? (
+                              <ForgeButton
+                                size="xs"
+                                type="button"
+                                variant="secondary"
+                                disabled={isRenaming || isDetectingDefaults}
+                                onClick={() => void handleDetectDefaults(project)}
+                              >
+                                {isDetectingDefaults
+                                  ? (isZh ? "识别中…" : "Detecting…")
+                                  : (isZh ? "自动识别仓库规范" : "Detect repo conventions")}
+                              </ForgeButton>
+                            ) : null}
+                          </div>
+                          {detectHint ? <p className="form-helper">{detectHint}</p> : null}
                         </ForgeDetails>
                         <div className="project-manager-rename-actions">
                           <ForgeButton variant="ember"

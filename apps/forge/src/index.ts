@@ -105,9 +105,28 @@ const app = createApp({
 });
 
 await app.recoverWorkflows();
-serve({ fetch: app.fetch, hostname: serverSecurity.host, port }, () => {
+const server = serve({ fetch: app.fetch, hostname: serverSecurity.host, port }, () => {
   diagnostic("server.ready", { authentication: serverSecurity.requireApiToken, web: !!webAssetsRoot });
 });
+
+let shuttingDown = false;
+const shutdown = (signal: NodeJS.Signals) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  diagnostic("server.shutdown", { signal });
+  app.closeInstances();
+  server.close(() => {
+    logs.close();
+    process.exit(0);
+  });
+  const forceExit = setTimeout(() => {
+    logs.close();
+    process.exit(0);
+  }, 4000);
+  forceExit.unref();
+};
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));
 
 const browserHost =
   serverSecurity.host.includes(":")

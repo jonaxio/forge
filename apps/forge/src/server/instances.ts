@@ -4,6 +4,8 @@ import type { Services } from "./services.js";
 import { recoverInterruptedTasks } from "../orchestration/recovery.js";
 import type { TriggerScheduler } from "../integrations/triggers.js";
 import type { createAutomations } from "../orchestration/automations.js";
+import { terminateActiveLocalCliProcesses } from "../execution/local-cli-runner.js";
+import { cleanupOrphanWorktrees } from "../workspace/task-workspace.js";
 
 export function registerInstanceRoutes(api: Hono, { coordinator, tasks }: Services) {
   if (coordinator) {
@@ -62,6 +64,9 @@ export function instanceLifecycle(
   const timers: NodeJS.Timeout[] = [];
   async function recover() {
     diagnostic("recovery.start");
+    if (!process.env.VITEST) {
+      void cleanupOrphanWorktrees().catch(() => undefined);
+    }
     if (coordinator) await recoverInterruptedTasks(tasks, workflowRuns, coordinator);
     await recoverWorkflows();
     if (scheduled) {
@@ -112,6 +117,11 @@ export function instanceLifecycle(
       }, 1000).unref());
     }
     if (scheduled) {
+      if (!process.env.VITEST) {
+        // Warm slow local CLI version and quota caches asynchronously after boot.
+        void services.detectLocalClis().catch(() => undefined);
+        void services.readLocalCliQuotas().catch(() => undefined);
+      }
       timers.push(setInterval(() => {
         if (coordinator) {
           leader = coordinator.claimScheduler();
@@ -127,6 +137,7 @@ export function instanceLifecycle(
     recoverWorkflows: () => recovery ??= initialize(),
     closeInstances() {
       for (const timer of timers) clearInterval(timer);
+      terminateActiveLocalCliProcesses();
       coordinator?.close();
     }
   };

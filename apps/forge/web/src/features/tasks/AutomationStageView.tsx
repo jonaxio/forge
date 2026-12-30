@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { formatAutomationSchedule, normalizeAutomationSchedule } from "@forge/core";
 import {
   changeAutomation,
+  getAutomationRun,
   getInstanceStatus,
   listAutomations,
   type AutomationCommand,
   type AutomationEntry,
+  type AutomationFindingState,
+  type AutomationFindingStatus,
   type AutomationRun,
   type AutomationRunStep,
   type NodeRunTraceItem,
@@ -350,6 +353,7 @@ export function AutomationStageView({
   const [followUp, setFollowUp] = useState("");
   const [runFilter, setRunFilter] = useState<RunFilter>("all");
   const [selectedRunId, setSelectedRunId] = useState(() => linkedRun(automationId));
+  const [runDetailsById, setRunDetailsById] = useState<Record<string, AutomationRun>>({});
   const timeline = useRef<HTMLDivElement>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [outdatedPeers, setOutdatedPeers] = useState<OutdatedPeerInstance[]>([]);
@@ -416,7 +420,7 @@ export function AutomationStageView({
     return all;
   }, [item?.runs, runFilter, selectedRunId]);
 
-  const activeRun = useMemo(() => {
+  const activeRunSummary = useMemo(() => {
     const source = filteredRuns.length > 0 ? filteredRuns : (item?.runs ?? []);
     if (selectedRunId) {
       const exact = source.find((r) => r.id === selectedRunId);
@@ -424,6 +428,64 @@ export function AutomationStageView({
     }
     return source[0] ?? null;
   }, [filteredRuns, item?.runs, selectedRunId]);
+
+  const activeRun = useMemo(() => {
+    if (!activeRunSummary) return null;
+    const detailed = runDetailsById[activeRunSummary.id];
+    if (!detailed) return activeRunSummary;
+    // Prefer fresher summary fields while preserving loaded trace detail.
+    return {
+      ...activeRunSummary,
+      result: {
+        ...activeRunSummary.result,
+        trace: activeRunSummary.result.trace ?? detailed.result.trace,
+        steps: activeRunSummary.result.steps
+          ? activeRunSummary.result.steps.map((step, index) => ({
+              ...step,
+              trace: step.trace ?? detailed.result.steps?.[index]?.trace
+            }))
+          : detailed.result.steps
+      }
+    };
+  }, [activeRunSummary, runDetailsById]);
+
+  const activeSummaryId = activeRunSummary?.id ?? "";
+  const activeSummaryStatus = activeRunSummary?.status ?? "";
+  const activeNeedsTrace = Boolean(
+    activeRunSummary &&
+      !activeRunSummary.result.trace &&
+      (activeSummaryStatus === "running" ||
+        (activeRunSummary.result.traceCount ?? 0) > 0 ||
+        Boolean(activeRunSummary.result.steps?.some((step) => !step.trace && (step.traceCount ?? 0) > 0)))
+  );
+  const cachedActiveDetail = activeSummaryId ? runDetailsById[activeSummaryId] : undefined;
+
+  useEffect(() => {
+    if (!activeSummaryId || !activeNeedsTrace) return;
+    if (activeSummaryStatus !== "running" && cachedActiveDetail && cachedActiveDetail.status !== "running") {
+      return;
+    }
+    let active = true;
+    getAutomationRun(project.id, automationId, activeSummaryId)
+      .then((detail) => {
+        if (!active) return;
+        setRunDetailsById((prev) => ({ ...prev, [detail.id]: detail }));
+      })
+      .catch(() => {
+        // Keep summary visible if detail fetch fails transiently.
+      });
+    return () => {
+      active = false;
+    };
+  }, [project.id, automationId, activeSummaryId, activeSummaryStatus, activeNeedsTrace, cachedActiveDetail, version, revision]);
+
+  const findingStateByKey = useMemo(() => {
+    const map = new Map<string, AutomationFindingState>();
+    for (const entry of item?.findingStates ?? []) {
+      map.set(entry.key, entry);
+    }
+    return map;
+  }, [item?.findingStates]);
 
   const syncRunUrl = useCallback((runId: string, push = false) => {
     const url = new URL(window.location.href);
@@ -906,6 +968,18 @@ export function AutomationStageView({
                           </span>
                         ) : null}
                         {activeRun.result.codexSandbox && <span>{copy.sandboxNames[activeRun.result.codexSandbox]}</span>}
+                        {activeRun.result.workspaceMode === "worktree" ? (
+                          <span>{zh ? "独立 Worktree" : "Isolated worktree"}</span>
+                        ) : null}
+                        {activeRun.result.usage?.total ? (
+                          <span>
+                            {activeRun.result.usage.cachedInputTokens
+                              ? zh
+                                ? `Tokens ${activeRun.result.usage.total.toLocaleString()}（缓存 ${activeRun.result.usage.cachedInputTokens.toLocaleString()}）`
+                                : `Tokens ${activeRun.result.usage.total.toLocaleString()} (cached ${activeRun.result.usage.cachedInputTokens.toLocaleString()})`
+                              : `Tokens ${activeRun.result.usage.total.toLocaleString()}`}
+                          </span>
+                        ) : null}
                         {activeDuration ? (
                           <span className="automation-run-duration">
                             {activeDuration}
@@ -935,7 +1009,21 @@ export function AutomationStageView({
                         </ForgeButton>
                       ) : (
                         <>
-                          {activeRun.result.summary ? (
+                          {activeRun.result.worktreePath ? (
+                    <ForgeAlert tone="info">
+                      {zh
+                        ? `本轮改动保存在独立 worktree：${activeRun.result.worktreePath}`
+                        : `Unapplied changes remain in isolated worktree: ${activeRun.result.worktreePath}`}
+                    </ForgeAlert>
+                  ) : null}
+                  {activeRun.result.protectedViolationFiles?.length ? (
+                    <ForgeAlert tone="warning">
+                      {zh
+                        ? `检测到并发脏工作区受保护文件被改动：${activeRun.result.protectedViolationFiles.join(", ")}`
+                        : `Protected pre-existing dirty files were modified: ${activeRun.result.protectedViolationFiles.join(", ")}`}
+                    </ForgeAlert>
+                  ) : null}
+                  {activeRun.result.summary ? (
                             <ForgeButton
                               leadingIcon={<WorkspaceIcon name="file" />}
                               size="sm"
@@ -996,6 +1084,20 @@ export function AutomationStageView({
                     )
                   ) : null}
 
+                  {activeRun.result.worktreePath ? (
+                    <ForgeAlert tone="info">
+                      {zh
+                        ? `本轮改动保存在独立 worktree：${activeRun.result.worktreePath}`
+                        : `Unapplied changes remain in isolated worktree: ${activeRun.result.worktreePath}`}
+                    </ForgeAlert>
+                  ) : null}
+                  {activeRun.result.protectedViolationFiles?.length ? (
+                    <ForgeAlert tone="warning">
+                      {zh
+                        ? `检测到并发脏工作区受保护文件被改动：${activeRun.result.protectedViolationFiles.join(", ")}`
+                        : `Protected pre-existing dirty files were modified: ${activeRun.result.protectedViolationFiles.join(", ")}`}
+                    </ForgeAlert>
+                  ) : null}
                   {activeRun.result.summary ? (
                     <section className="automation-run-section">
                       <div className="automation-run-section-head">
@@ -1061,6 +1163,15 @@ export function AutomationStageView({
                             });
                           const findingContinuing =
                             continuingRunId === `${activeRun.id}:${finding.key}`;
+                          const persistedState = findingStateByKey.get(finding.key);
+                          const updateFindingState = (status: AutomationFindingStatus, snoozedHours?: number) =>
+                            void submit({
+                              op: "finding_state",
+                              id: item.id,
+                              key: finding.key,
+                              status,
+                              ...(snoozedHours ? { snoozedHours } : {})
+                            });
                           return (
                             <div className="automation-finding-card" key={finding.key}>
                               <div className="automation-finding-card-head">
@@ -1070,6 +1181,25 @@ export function AutomationStageView({
                                 <strong className="automation-finding-title">
                                   {finding.title}
                                 </strong>
+                                {persistedState && persistedState.seenCount > 1 ? (
+                                  <StatusBadge showBeacon={false} tone="neutral">
+                                    {zh ? `累计 ${persistedState.seenCount} 次` : `Seen ${persistedState.seenCount}x`}
+                                  </StatusBadge>
+                                ) : null}
+                                {persistedState && persistedState.status !== "open" ? (
+                                  <StatusBadge
+                                    showBeacon={false}
+                                    tone={persistedState.status === "acknowledged" ? "info" : "neutral"}
+                                  >
+                                    {persistedState.status === "acknowledged"
+                                      ? zh ? "已确认" : "Acknowledged"
+                                      : persistedState.status === "snoozed"
+                                        ? zh ? "已暂缓" : "Snoozed"
+                                        : persistedState.status === "ignored"
+                                          ? zh ? "已忽略" : "Ignored"
+                                          : zh ? "已解决" : "Resolved"}
+                                  </StatusBadge>
+                                ) : null}
                                 {activeRun.result.mode === "review" && finding.decision ? (
                                   <StatusBadge
                                     showBeacon={false}
@@ -1113,6 +1243,45 @@ export function AutomationStageView({
                                           : "Discuss this"}
                                   </ForgeButton>
 
+                                  {activeRun.result.mode !== "review" ? (
+                                    <>
+                                      {persistedState?.status !== "acknowledged" ? (
+                                        <ForgeButton
+                                          size="sm"
+                                          disabled={busy}
+                                          onClick={() => updateFindingState("acknowledged")}
+                                        >
+                                          {zh ? "已知晓" : "Ack"}
+                                        </ForgeButton>
+                                      ) : null}
+                                      {persistedState?.status !== "snoozed" ? (
+                                        <ForgeButton
+                                          size="sm"
+                                          disabled={busy}
+                                          onClick={() => updateFindingState("snoozed", 24)}
+                                        >
+                                          {zh ? "暂缓 24h" : "Snooze 24h"}
+                                        </ForgeButton>
+                                      ) : null}
+                                      {persistedState?.status !== "ignored" ? (
+                                        <ForgeButton
+                                          size="sm"
+                                          disabled={busy}
+                                          onClick={() => updateFindingState("ignored")}
+                                        >
+                                          {zh ? "永久忽略" : "Ignore"}
+                                        </ForgeButton>
+                                      ) : (
+                                        <ForgeButton
+                                          size="sm"
+                                          disabled={busy}
+                                          onClick={() => updateFindingState("open")}
+                                        >
+                                          {zh ? "重新跟踪" : "Reopen"}
+                                        </ForgeButton>
+                                      )}
+                                    </>
+                                  ) : null}
                                   {activeRun.result.mode === "review" && !finding.decision ? (
                                     <>
                                       <ForgeButton

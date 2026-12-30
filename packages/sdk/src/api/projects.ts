@@ -78,6 +78,30 @@ export async function updateProject(
   return response.json() as Promise<Project>;
 }
 
+export async function detectProjectDefaults(
+  projectId: string,
+  options?: { apply?: boolean },
+  baseUrl = ""
+): Promise<{
+  project: Project;
+  detected: {
+    detectedStack: string[];
+    verifyCommands: string[];
+    memories: Array<{ text: string; keywords: string; enabled: boolean }>;
+  };
+}> {
+  const response = await fetch(apiUrl(baseUrl, `/projects/${encodeURIComponent(projectId)}/detect-defaults`), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ apply: Boolean(options?.apply) })
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `Convention detection failed with status ${response.status}`);
+  }
+  return response.json();
+}
+
 export async function deleteProject(
   projectId: string,
   baseUrl = ""

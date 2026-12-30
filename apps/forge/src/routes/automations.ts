@@ -36,6 +36,8 @@ const command = z.discriminatedUnion("op", [
       model: z.string().trim().min(1).max(256).optional(),
       collaborationMode: z.enum(taskCollaborationModes).optional(),
       collaborators: z.array(taskCollaboratorSchema).max(12).optional(),
+      workspaceMode: z.enum(["direct", "worktree"]).optional(),
+      tokenBudget: z.number().int().min(1000).max(100_000_000).optional(),
       name: id.max(120), goal: id.max(12000),
       intervalMinutes: z.number().int().min(1).max(525600).optional(),
       schedule: automationScheduleSchema.optional(),
@@ -55,6 +57,13 @@ const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("decide"), id, runId: id, key: id,
     decision: z.enum(["task", "requirement", "dismiss"]), workflowFileId: id.optional()
+  }),
+  z.object({
+    op: z.literal("finding_state"),
+    id,
+    key: id,
+    status: z.enum(["open", "acknowledged", "snoozed", "ignored", "resolved"]),
+    snoozedHours: z.number().positive().max(24 * 30).optional()
   })
 ]);
 
@@ -105,6 +114,10 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
   api.get(path, async c => {
     const projectId = c.req.param("projectId");
     const items = automations.list(projectId);
+    const includeHistory = c.req.query("history") === "1";
+    const includeTrace = c.req.query("full") === "1";
+    const rawLimit = Number(c.req.query("limit"));
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : (includeHistory && !includeTrace ? 30 : undefined);
     const [settings, projectList] = items.some(item => item.config.mode === "execute")
       ? await Promise.all([executionSettings.getExecutionSettings(), projects.listProjects()])
       : [];
@@ -119,10 +132,21 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
         ...item, unread: automations.unread(item.id),
         effectiveCodexSandbox: team ? effectiveCodexSandboxForTeam(config, team) : undefined,
         running: automations.isRunning(item.id),
-        runs: c.req.query("history") === "1" ? automations.history(item.id) : []
+        findingStates: automations.listFindingStates(item.id),
+        runs: includeHistory ? automations.history(item.id, { includeTrace, limit }) : []
       };
     }));
     return c.json(results);
+  });
+  api.get(`${path}/:automationId/runs/:runId`, c => {
+    const projectId = c.req.param("projectId");
+    const automationId = c.req.param("automationId");
+    const runId = c.req.param("runId");
+    const item = automations.list(projectId).find(a => a.id === automationId);
+    if (!item) return c.json({ error: "Unknown automation" }, 404);
+    const run = automations.getRun(runId);
+    if (!run || run.automationId !== item.id) return c.json({ error: "Unknown run" }, 404);
+    return c.json(run);
   });
   api.post(path, async c => {
     const projectId = c.req.param("projectId");
@@ -356,13 +380,35 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
             });
             if (finding) {
               finding.targetId = finalizedTask.id;
+              automations.setFindingStatus({
+                automationId: item.id,
+                key: finding.key,
+                status: "acknowledged",
+                linkedTaskId: finalizedTask.id,
+                title: finding.title,
+                action: finding.action
+              });
             } else {
               run.result.taskId = finalizedTask.id;
               run.unread = false;
             }
             automations.update(run);
-            scheduler.changed(projectId);
+            scheduler.changed(projectId, item.id, run.id);
             return c.json({ id: item.id, taskId: finalizedTask.id, task: finalizedTask });
+          }
+          case "finding_state": {
+            const snoozedUntil =
+              input.status === "snoozed"
+                ? new Date(Date.now() + (input.snoozedHours ?? 24) * 3600_000).toISOString()
+                : null;
+            const findingState = automations.setFindingStatus({
+              automationId: item.id,
+              key: input.key,
+              status: input.status,
+              snoozedUntil
+            });
+            scheduler.changed(projectId, item.id);
+            return c.json({ id: item.id, findingState });
           }
           case "decide": {
             const run = history.find(r => r.id === input.runId);
@@ -395,13 +441,21 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
               finding.targetId = task.id;
             }
             finding.decision = input.decision;
+            automations.setFindingStatus({
+              automationId: item.id,
+              key: finding.key,
+              status: input.decision === "dismiss" ? "ignored" : "acknowledged",
+              linkedTaskId: input.decision === "task" ? finding.targetId ?? null : undefined,
+              title: finding.title,
+              action: finding.action
+            });
             run.unread = run.unread && run.result.findings.some(f => !f.decision);
             automations.update(run);
             break;
           }
         }
       }
-      scheduler.changed(projectId);
+      scheduler.changed(projectId, automationId);
       return c.json({ id: automationId });
     } catch {
       return c.json({ error: "Unable to save. Check the model, title and template." }, 400);

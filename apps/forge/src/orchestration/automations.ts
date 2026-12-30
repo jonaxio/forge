@@ -1,9 +1,15 @@
 import { computeNextAutomationRunAt, getLocalCliPreset, normalizeAutomationSchedule } from "@forge/core";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { generateText } from "ai";
 import { z } from "zod";
 import type {
   Automation,
   AutomationConfig,
+  AutomationFindingState,
   AutomationRun,
   AutomationRunStep,
   ExecutionSettings,
@@ -32,6 +38,12 @@ import {
 import type { LocalCliErrorContext } from "../execution/local-cli-runner.js";
 import { AutomationBlocked, checkCodexPermissions } from "../execution/automation-permissions.js";
 import { readOnlyArgs } from "../execution/workflow-executor.js";
+import { createTaskWorkspace, removeWorkspace } from "../workspace/task-workspace.js";
+
+const execFileAsync = promisify(execFile);
+const PROGRESS_FLUSH_INTERVAL_MS = 2000;
+const MAX_PROTECTED_FILES = 100;
+const MAX_PROTECTED_FILE_BYTES = 2 * 1024 * 1024;
 
 const DEFAULT_LOCAL_CLI_TIMEOUT_MS = 30 * 60_000;
 const DEFAULT_MODEL_API_TIMEOUT_MS = 5 * 60_000;
@@ -273,16 +285,130 @@ export function effectiveCodexSandbox(config: AutomationConfig, executor: Execut
   return config.codexSandbox ?? "workspace-write";
 }
 
-function sumStepTokens(steps: AutomationRunStep[]): number {
+function sumTraceTokens(trace?: NodeRunTraceItem[]): number {
   let total = 0;
-  for (const step of steps) {
-    for (const item of step.trace ?? []) {
-      if (item.usage?.total && item.usage.total > 0) {
-        total += item.usage.total;
-      }
+  for (const item of trace ?? []) {
+    if (item.usage?.total && item.usage.total > 0) {
+      total += item.usage.total;
     }
   }
   return total;
+}
+
+function summarizeTraceUsage(trace?: NodeRunTraceItem[], steps?: AutomationRunStep[]): NodeRunTraceItem["usage"] | undefined {
+  const sources = steps?.length
+    ? steps.flatMap(step => step.trace ?? [])
+    : (trace ?? []);
+  let total = 0;
+  let cachedInputTokens = 0;
+  let hasCached = false;
+  let costUsd = 0;
+  let hasCost = false;
+  let model: string | undefined;
+  let hasUsage = false;
+  for (const item of sources) {
+    if (!item.usage) continue;
+    hasUsage = true;
+    total += item.usage.total ?? 0;
+    if (typeof item.usage.cachedInputTokens === "number") {
+      cachedInputTokens += item.usage.cachedInputTokens;
+      hasCached = true;
+    }
+    if (typeof item.usage.costUsd === "number") {
+      costUsd += item.usage.costUsd;
+      hasCost = true;
+    }
+    if (item.usage.model?.trim()) {
+      model = item.usage.model.trim();
+    }
+  }
+  if (!hasUsage) return undefined;
+  return {
+    total,
+    ...(hasCached ? { cachedInputTokens } : {}),
+    ...(model ? { model } : {}),
+    ...(hasCost ? { costUsd } : {})
+  };
+}
+
+function sumStepTokens(steps: AutomationRunStep[]): number {
+  let total = 0;
+  for (const step of steps) {
+    total += sumTraceTokens(step.trace);
+  }
+  return total;
+}
+
+async function fingerprintWorkspaceFile(root: string, relPath: string): Promise<string> {
+  const fullPath = join(root, relPath);
+  const info = await stat(fullPath).catch(() => null);
+  if (!info) return "missing";
+  if (!info.isFile()) return `nonfile:${info.size}:${info.mtimeMs}`;
+  if (info.size > MAX_PROTECTED_FILE_BYTES) return `large:${info.size}:${info.mtimeMs}`;
+  const buf = await readFile(fullPath).catch(() => null);
+  if (!buf) return "unreadable";
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+async function snapshotDirtyFiles(workspacePath: string): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+      { cwd: workspacePath, timeout: 10000, maxBuffer: 4 * 1024 * 1024 }
+    );
+    if (!stdout) return result;
+    const tokens = stdout.split("\0");
+    const paths: string[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const entry = tokens[i];
+      if (!entry || entry.length < 4) continue;
+      const x = entry[0]!;
+      const y = entry[1]!;
+      const relPath = entry.slice(3);
+      if (relPath && !relPath.endsWith("/")) {
+        paths.push(relPath);
+      }
+      if (x === "R" || x === "C" || y === "R" || y === "C") {
+        i += 1;
+      }
+      if (paths.length >= MAX_PROTECTED_FILES) break;
+    }
+    for (const relPath of [...new Set(paths)]) {
+      result.set(relPath, await fingerprintWorkspaceFile(workspacePath, relPath));
+    }
+  } catch {
+    // Non-git workspace or git unavailable; skip guardrail snapshot.
+  }
+  return result;
+}
+
+async function detectProtectedFileViolations(
+  workspacePath: string,
+  before: Map<string, string>
+): Promise<string[]> {
+  if (!before.size) return [];
+  const violations: string[] = [];
+  for (const [relPath, prevDigest] of before.entries()) {
+    const afterDigest = await fingerprintWorkspaceFile(workspacePath, relPath);
+    if (afterDigest !== prevDigest) {
+      violations.push(relPath);
+    }
+  }
+  return violations;
+}
+
+async function worktreeHasPendingWork(wsPath: string, baseCommit: string): Promise<boolean> {
+  try {
+    const [{ stdout: statusOut }, { stdout: headOut }] = await Promise.all([
+      execFileAsync("git", ["status", "--porcelain=v1"], { cwd: wsPath, timeout: 10000 }),
+      execFileAsync("git", ["rev-parse", "HEAD"], { cwd: wsPath, timeout: 10000 })
+    ]);
+    return Boolean(statusOut.trim()) || headOut.trim() !== baseCommit.trim();
+  } catch {
+    return true;
+  }
 }
 
 function buildReportPrompt(input: {
@@ -290,6 +416,7 @@ function buildReportPrompt(input: {
   run: AutomationRun;
   config: AutomationConfig;
   previous: unknown[];
+  knownFindings?: unknown[];
   writable: boolean;
   extraSections?: string[];
 }): string {
@@ -306,11 +433,12 @@ function buildReportPrompt(input: {
     "Use status succeeded only if the entire goal was verified. Use partial for incomplete work, blocked for missing permissions, access or tools preventing execution, and failed for other failures. Explain gaps and next steps in summary.",
     'Return JSON: {"status":"succeeded|partial|blocked|failed","summary":"result with evidence","findings":[{"key":"stable identifier","title":"short title","action":"details with evidence and next step"}]}.',
     "Start the summary with the outcome. Use short paragraphs and put blockers or remaining work in their own paragraph.",
-    "Include new, regressed, or materially updated findings. Use [] when there are no notable updates. Reuse stable keys across runs.",
+    "Include new, regressed, or materially updated findings. Skip findings already marked ignored or snoozed in knownFindings unless explicitly asked to re-check. Use [] when there are no notable updates. Reuse stable keys across runs.",
     JSON.stringify({
       project: input.project.name,
       time: input.run.startedAt,
       previous: input.previous,
+      ...(input.knownFindings?.length ? { knownFindings: input.knownFindings } : {}),
       goal: input.config.goal,
       codexSandbox: input.writable ? input.run.result.codexSandbox : undefined
     })
@@ -375,8 +503,13 @@ export function createAutomations(services: Services & ExecutorResolver) {
   const { automations, projects, executionSettings, realtimeEvents, runLocalCliPrompt } = services;
   const activeControllers = new Map<string, AbortController>();
 
-  function changed(projectId: string) {
-    realtimeEvents.publish({ type: "automation.updated", projectId });
+  function changed(projectId: string, automationId?: string, runId?: string) {
+    realtimeEvents.publish({
+      type: "automation.updated",
+      projectId,
+      ...(automationId ? { automationId } : {}),
+      ...(runId ? { runId } : {})
+    });
   }
 
   async function invokeMember(input: {
@@ -385,6 +518,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
     writable: boolean;
     settings: ExecutionSettings;
     project: Project;
+    workspacePath?: string | null;
     codexSandbox?: AutomationConfig["codexSandbox"];
     timeoutMs: number;
     controller: AbortController;
@@ -396,11 +530,12 @@ export function createAutomations(services: Services & ExecutorResolver) {
     sessionId: string | null;
   }> {
     const { member, prompt, writable, settings, project, codexSandbox, timeoutMs, controller, onProgress } = input;
+    const effectiveWorkspacePath = input.workspacePath ?? project.workspacePath;
     const effective = resolveSettingsForExecutor(settings, member.executor);
     const effectiveEffort = resolveEffectiveEffort(settings, member.executor);
     if (member.executor.executorType === "local-cli") {
       const preset = getLocalCliPreset(member.executor.localCliPreset);
-      if (!project.workspacePath || !preset) {
+      if (!effectiveWorkspacePath || !preset) {
         throw new StepExecutionError({
           cause: new Error("Select a workspace and an available Local CLI."),
           stage: "setup",
@@ -428,7 +563,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
       try {
         const cliResult = await runLocalCliPrompt({
           presetId: preset.id,
-          cwd: project.workspacePath,
+          cwd: effectiveWorkspacePath,
           prompt,
           streamJson: true,
           model: effective.localCliModel || undefined,
@@ -491,6 +626,13 @@ export function createAutomations(services: Services & ExecutorResolver) {
     let stage: FailureStage = "setup";
     let activeTimeoutMs = DEFAULT_LOCAL_CLI_TIMEOUT_MS;
     let stderrExcerpt = "";
+    let isolatedWorkspace: { root: string; path: string; base: string } | null = null;
+    let protectedDirtyFiles = new Map<string, string>();
+    let budgetExceededReason: string | null = null;
+    let hasNewOrEscalatedFinding = false;
+    let previousRunStatus: AutomationRun["status"] | undefined;
+    let totalReportedFindings = 0;
+    let handledFindingCount = 0;
     try {
       const project = (await projects.listProjects()).find(p => p.id === projectId);
       if (!project) throw new Error("Missing project");
@@ -513,6 +655,17 @@ export function createAutomations(services: Services & ExecutorResolver) {
       if (write && !hasWritableLocalCli(config, team)) {
         throw new Error("Select a workspace and an available Local CLI.");
       }
+      let effectiveWorkspacePath = project.workspacePath;
+      if (write && project.workspacePath) {
+        if (config.workspaceMode === "worktree") {
+          isolatedWorkspace = await createTaskWorkspace(project.workspacePath, undefined, "task-");
+          effectiveWorkspacePath = isolatedWorkspace.path;
+          run.result.workspaceMode = "worktree";
+        } else {
+          run.result.workspaceMode = "direct";
+          protectedDirtyFiles = await snapshotDirtyFiles(project.workspacePath);
+        }
+      }
       if (sandbox) {
         run.result.codexSandbox = sandbox;
         const codexMember = team.members.find(
@@ -523,14 +676,40 @@ export function createAutomations(services: Services & ExecutorResolver) {
         const codexEffective = codexMember
           ? resolveSettingsForExecutor(settings, codexMember.executor)
           : settings;
-        await checkCodexPermissions(project.workspacePath!, codexEffective.localCliExtraArgs);
+        await checkCodexPermissions(effectiveWorkspacePath!, codexEffective.localCliExtraArgs);
         controller.signal.throwIfAborted();
       }
       const history = automations.history(item.id).filter(r => r.status === "succeeded" || r.status === "partial");
+      previousRunStatus = history[0]?.status;
       const previous = history.slice(0, 8).map(r => ({
         time: r.startedAt, status: r.status, summary: r.result.summary.slice(0, 2500),
         findings: r.result.findings.map(f => [f.key, f.title, f.decision ?? "pending"])
       }));
+      const nowIso = new Date().toISOString();
+      const nowMs = Date.parse(nowIso);
+      const findingStates = automations.listFindingStates(item.id);
+      const stateByKey = new Map<string, AutomationFindingState>(findingStates.map(s => [s.key, s]));
+      const knownFindings = findingStates
+        .filter(s => s.status !== "open" || Boolean(s.linkedTaskId))
+        .slice(0, 40)
+        .map(s => ({
+          key: s.key,
+          status: s.status === "snoozed" && s.snoozedUntil && Date.parse(s.snoozedUntil) <= nowMs ? "open" : s.status,
+          title: s.title,
+          seenCount: s.seenCount,
+          ...(s.snoozedUntil ? { snoozedUntil: s.snoozedUntil } : {}),
+          ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {})
+        }));
+      const guardrailSections: string[] = [];
+      if (protectedDirtyFiles.size > 0) {
+        const listed = [...protectedDirtyFiles.keys()].slice(0, 40).map(file => `- ${file}`).join("\n");
+        const more = protectedDirtyFiles.size > 40 ? `\n- ...and ${protectedDirtyFiles.size - 40} more` : "";
+        guardrailSections.push(
+          "[Concurrent Workspace Protection]",
+          "The following pre-existing uncommitted files belong to concurrent user sessions. Treat them as read-only and do not modify, revert, or stage them:",
+          listed + more
+        );
+      }
       const timeoutMs = config.timeoutMinutes
         ? config.timeoutMinutes * 60_000
         : teamUsesLocalCli(team)
@@ -546,8 +725,11 @@ export function createAutomations(services: Services & ExecutorResolver) {
           run,
           config,
           previous,
-          writable: write
+          knownFindings,
+          writable: write,
+          extraSections: guardrailSections
         });
+        const singleTokenBudget = config.tokenBudget;
         let lastProgressFlush = 0;
         const res = await invokeMember({
           member: primary,
@@ -555,12 +737,22 @@ export function createAutomations(services: Services & ExecutorResolver) {
           writable: write,
           settings,
           project,
+          workspacePath: effectiveWorkspacePath,
           codexSandbox: run.result.codexSandbox,
           timeoutMs,
           controller,
           onProgress: (snapshot) => {
             if (snapshot.trace?.length) {
               run.result.trace = snapshot.trace.slice(-160);
+              run.result.traceCount = run.result.trace.length;
+              run.result.usage = summarizeTraceUsage(run.result.trace);
+              if (singleTokenBudget && !budgetExceededReason) {
+                const used = sumTraceTokens(snapshot.trace);
+                if (used >= singleTokenBudget) {
+                  budgetExceededReason = `Token budget reached (${used}/${singleTokenBudget}).`;
+                  controller.abort(new Error(budgetExceededReason));
+                }
+              }
             }
             if (snapshot.output?.trim()) {
               run.result.liveOutput = snapshot.output.trim().slice(-2000);
@@ -569,10 +761,10 @@ export function createAutomations(services: Services & ExecutorResolver) {
               run.result.sessionId = snapshot.sessionId;
             }
             const now = Date.now();
-            if (now - lastProgressFlush >= 1000) {
+            if (now - lastProgressFlush >= PROGRESS_FLUSH_INTERVAL_MS) {
               lastProgressFlush = now;
               automations.update(run);
-              changed(projectId);
+              changed(projectId, item.id, run.id);
             }
           }
         });
@@ -582,16 +774,17 @@ export function createAutomations(services: Services & ExecutorResolver) {
         if (res.sessionId) run.result.sessionId = res.sessionId;
       } else {
         const deadlineMs = Date.now() + timeoutMs;
-        const tokenBudget = team.members[0]?.collaborator.tokenBudget;
+        const tokenBudget = config.tokenBudget ?? team.members[0]?.collaborator.tokenBudget;
         const steps: AutomationRunStep[] = [];
         run.result.steps = steps;
         let lastFlush = 0;
         const flush = (force = false) => {
           const now = Date.now();
-          if (force || now - lastFlush >= 1000) {
+          if (force || now - lastFlush >= PROGRESS_FLUSH_INTERVAL_MS) {
             lastFlush = now;
+            run.result.usage = summarizeTraceUsage(run.result.trace, steps);
             automations.update(run);
-            changed(projectId);
+            changed(projectId, item.id, run.id);
           }
         };
         const budgetReached = () =>
@@ -641,12 +834,15 @@ export function createAutomations(services: Services & ExecutorResolver) {
               writable,
               settings,
               project,
+              workspacePath: effectiveWorkspacePath,
               codexSandbox: run.result.codexSandbox,
               timeoutMs: remainingTimeoutMs(),
               controller,
               onProgress: (snapshot) => {
                 if (snapshot.trace?.length) {
                   step.trace = snapshot.trace.slice(-120);
+                  step.traceCount = step.trace.length;
+                  step.usage = summarizeTraceUsage(step.trace);
                 }
                 if (snapshot.output?.trim()) {
                   step.liveOutput = snapshot.output.trim().slice(-1500);
@@ -1030,7 +1226,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
           lastStep.output = clipText(data.summary, 24000);
         }
       }
-      // Only suppress findings whose latest content is unchanged; allow regressions or updates to resurface.
+      // Only suppress findings whose latest content is unchanged or explicitly ignored/snoozed.
       const latestByKey = new Map<string, { title: string; action: string }>();
       for (const prevRun of history) {
         for (const f of prevRun.result.findings) {
@@ -1039,17 +1235,77 @@ export function createAutomations(services: Services & ExecutorResolver) {
           }
         }
       }
+      if (protectedDirtyFiles.size > 0 && project.workspacePath) {
+        const violations = await detectProtectedFileViolations(project.workspacePath, protectedDirtyFiles);
+        if (violations.length > 0) {
+          run.result.protectedViolationFiles = violations;
+          data.findings.push({
+            key: "forge.workspace.protected_violation",
+            title: `Concurrent dirty files modified (${violations.length})`,
+            action: `Pre-existing uncommitted files were changed during this run: ${violations.slice(0, 10).join(", ")}. Review git diff before committing.`
+          });
+        }
+      }
       const seenInRun = new Set<string>();
+      const finishedNow = new Date().toISOString();
+      const finishedNowMs = Date.parse(finishedNow);
       run.result.summary = data.summary;
+      totalReportedFindings = data.findings.length;
       run.result.findings = data.findings.filter(f => {
         if (seenInRun.has(f.key)) return false;
         seenInRun.add(f.key);
-        const latest = latestByKey.get(f.key);
-        if (latest && latest.title === f.title.trim() && latest.action === f.action.trim()) {
+        const existingState = stateByKey.get(f.key);
+        const isSnoozed =
+          existingState?.status === "snoozed" &&
+          Boolean(existingState.snoozedUntil) &&
+          Date.parse(existingState.snoozedUntil!) > finishedNowMs;
+        if (existingState?.status === "ignored" || isSnoozed) {
+          handledFindingCount += 1;
+          automations.upsertFindingState({
+            ...existingState,
+            title: f.title.trim(),
+            action: f.action.trim(),
+            lastSeenAt: finishedNow,
+            seenCount: existingState.seenCount + 1,
+            updatedAt: finishedNow
+          });
           return false;
+        }
+        const latest = latestByKey.get(f.key);
+        const unchanged = Boolean(latest && latest.title === f.title.trim() && latest.action === f.action.trim());
+        const nextStatus =
+          existingState?.status === "acknowledged" ? "acknowledged" : "open";
+        if (nextStatus === "acknowledged") {
+          handledFindingCount += 1;
+        }
+        const isNewOrRegressed =
+          !existingState ||
+          existingState.status === "resolved" ||
+          existingState.status === "snoozed" ||
+          (!unchanged && nextStatus === "open");
+        automations.upsertFindingState({
+          automationId: item.id,
+          key: f.key,
+          status: nextStatus,
+          title: f.title.trim(),
+          action: f.action.trim(),
+          firstSeenAt: existingState?.firstSeenAt ?? finishedNow,
+          lastSeenAt: finishedNow,
+          seenCount: (existingState?.seenCount ?? 0) + 1,
+          snoozedUntil: null,
+          linkedTaskId: existingState?.linkedTaskId ?? null,
+          updatedAt: finishedNow
+        });
+        if (unchanged) {
+          return false;
+        }
+        if (isNewOrRegressed) {
+          hasNewOrEscalatedFinding = true;
         }
         return true;
       });
+      run.result.traceCount = run.result.trace?.length ?? 0;
+      run.result.usage = summarizeTraceUsage(run.result.trace, run.result.steps);
       run.result.liveOutput = undefined;
       run.result.errorDetail = undefined;
       run.status = data.status;
@@ -1075,8 +1331,17 @@ export function createAutomations(services: Services & ExecutorResolver) {
           stderrExcerpt = cliCtx.stderr.trim().slice(-1500);
         }
       }
+      run.result.traceCount = run.result.trace?.length ?? 0;
+      run.result.usage = summarizeTraceUsage(run.result.trace, run.result.steps);
+      const partialLive = run.result.liveOutput;
       run.result.liveOutput = undefined;
-      if (controller.signal.aborted) {
+      if (budgetExceededReason) {
+        run.status = "partial";
+        run.result.summary = partialLive
+          ? `${budgetExceededReason}\n\n${partialLive}`
+          : budgetExceededReason;
+        run.result.errorDetail = undefined;
+      } else if (controller.signal.aborted) {
         run.status = "cancelled";
         run.result.summary = "Run stopped by user.";
         run.result.errorDetail = undefined;
@@ -1089,14 +1354,34 @@ export function createAutomations(services: Services & ExecutorResolver) {
           classifyAutomationFailure(stage, effectiveCause, stderrExcerpt, activeTimeoutMs);
         run.result.errorDetail = detail !== run.result.summary ? detail : undefined;
       }
+    } finally {
+      if (isolatedWorkspace) {
+        const hasPending = await worktreeHasPendingWork(isolatedWorkspace.path, isolatedWorkspace.base);
+        if (hasPending) {
+          run.result.worktreePath = isolatedWorkspace.path;
+        } else {
+          await removeWorkspace(isolatedWorkspace).catch(() => undefined);
+        }
+      }
     }
     run.finishedAt = new Date().toISOString();
+    const allFindingsExplicitlyHandled =
+      totalReportedFindings > 0 && handledFindingCount === totalReportedFindings;
+    const partialHasOnlyKnownItems =
+      run.status === "partial" &&
+      previousRunStatus === "partial" &&
+      !hasNewOrEscalatedFinding &&
+      allFindingsExplicitlyHandled;
+    const shouldNotifyChanges =
+      run.status === "failed" ||
+      run.status === "blocked" ||
+      (run.status === "succeeded" && run.result.findings.length > 0 && hasNewOrEscalatedFinding) ||
+      (run.status === "partial" && !partialHasOnlyKnownItems);
     run.unread = run.status !== "cancelled" && (
-      config.notify === "always" || (config.notify === "changes" &&
-        (run.status !== "succeeded" || run.result.findings.length > 0))
+      config.notify === "always" || (config.notify === "changes" && shouldNotifyChanges)
     );
     automations.update(run);
-    changed(projectId);
+    changed(projectId, item.id, run.id);
     if (run.unread) {
       await services.dispatchProjectPublishers({
         event: "automation.notification", projectId, title: config.name,
@@ -1123,7 +1408,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
     }
     const controller = new AbortController();
     activeControllers.set(item.id, controller);
-    changed(item.projectId);
+    changed(item.projectId, item.id, run.id);
     void execute(item, run, controller)
       .catch(() => console.error("Automation persistence or notification failed"))
       .finally(() => {
@@ -1149,7 +1434,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
     running.result.liveOutput = undefined;
     running.result.summary = "Run stopped by user.";
     automations.update(running);
-    changed(item.projectId);
+    changed(item.projectId, item.id, running.id);
     return true;
   }
 

@@ -171,6 +171,7 @@ export function Automations({
   const [selected, select] = useState("");
   const [draft, edit] = useState<AutomationConfig | null>(null);
   const [rawTimeout, setRawTimeout] = useState("");
+  const [rawTokenBudget, setRawTokenBudget] = useState("");
   const [scheduleValid, setScheduleValid] = useState(true);
   const [template, setTemplate] = useState("");
   const [removing, remove] = useState(false);
@@ -285,6 +286,11 @@ export function Automations({
     setRawTimeout(
       externalDuplicate.entry.config.timeoutMinutes
         ? String(externalDuplicate.entry.config.timeoutMinutes)
+        : ""
+    );
+    setRawTokenBudget(
+      externalDuplicate.entry.config.tokenBudget
+        ? String(externalDuplicate.entry.config.tokenBudget)
         : ""
     );
     setOpen(true);
@@ -487,6 +493,7 @@ export function Automations({
     setTeamDialogOpen(false);
     edit(null);
     setRawTimeout("");
+    setRawTokenBudget("");
     setScheduleValid(true);
     setError("");
   }
@@ -505,6 +512,7 @@ export function Automations({
       schedule: normalizeAutomationSchedule(item.config)
     });
     setRawTimeout(item.config.timeoutMinutes ? String(item.config.timeoutMinutes) : "");
+    setRawTokenBudget(item.config.tokenBudget ? String(item.config.tokenBudget) : "");
   }
 
   async function submit(command: AutomationCommand) {
@@ -1198,6 +1206,28 @@ export function Automations({
                               <strong>{copy.automationWorkspace}</strong>
                               <code>{project.workspacePath}</code>
                             </div>
+                            <div className="automation-control-group">
+                              <span className="automation-control-label">
+                                {zh ? "工作区隔离策略" : "Workspace isolation"}
+                              </span>
+                              <SegmentedControl
+                                aria-label={zh ? "工作区隔离策略" : "Workspace isolation"}
+                                onChange={(workspaceMode) => edit({ ...draft, workspaceMode })}
+                                options={[
+                                  {
+                                    value: "direct",
+                                    label: zh ? "主目录（自动保护脏文件）" : "Main dir (guard dirty files)"
+                                  },
+                                  {
+                                    value: "worktree",
+                                    label: zh ? "独立干净 Worktree" : "Isolated worktree"
+                                  }
+                                ]}
+                                size="sm"
+                                tone="neutral"
+                                value={draft.workspaceMode ?? "direct"}
+                              />
+                            </div>
                             {!codexExecution && <small>{copy.automaticEditsHint}</small>}
                           </>
                         )}
@@ -1228,6 +1258,45 @@ export function Automations({
                           ? "会在左侧任务栏提示；如需飞书推送，可在「设置 → 项目自动化」开启。"
                           : "Alerts appear in the sidebar. Subscribe in Settings → Project automation for Feishu."}
                       </small>
+                    </div>
+
+                    <div className="automation-control-group">
+                      <span className="automation-control-label">
+                        {zh ? "单次 Token 预算上限（可选）" : "Token budget cap (optional)"}
+                      </span>
+                      <div className="automation-interval-custom">
+                        <ForgeInput
+                          aria-label={zh ? "单次 Token 预算上限" : "Token budget cap"}
+                          className="automation-interval-number"
+                          inputMode="numeric"
+                          max={100_000_000}
+                          min={1000}
+                          placeholder={zh ? "留空不限" : "Unlimited"}
+                          step={10000}
+                          type="number"
+                          value={rawTokenBudget}
+                          onChange={(e) => {
+                            const nextRaw = e.target.value;
+                            setRawTokenBudget(nextRaw);
+                            const trimmed = nextRaw.trim();
+                            if (!trimmed) {
+                              const next = { ...draft };
+                              delete next.tokenBudget;
+                              edit(next);
+                              return;
+                            }
+                            const parsed = Number(trimmed);
+                            if (Number.isInteger(parsed) && parsed >= 1000 && parsed <= 100_000_000) {
+                              edit({ ...draft, tokenBudget: parsed });
+                            }
+                          }}
+                        />
+                        <span className="automation-inline-hint">
+                          {zh
+                            ? "达到上限后自动收敛为部分完成并保留当前证据（1,000–100,000,000）"
+                            : "Stops cleanly as partial once reached (1,000–100,000,000)"}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="automation-control-group">

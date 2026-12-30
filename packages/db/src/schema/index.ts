@@ -1,5 +1,5 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { AutomationConfig, AutomationRun, Project } from "../contracts.js";
+import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { AutomationConfig, AutomationFindingStatus, AutomationRun, Project } from "../contracts.js";
 
 export const automationSequences = sqliteTable("automation_sequences", {
   kind: text("kind").primaryKey(),
@@ -23,6 +23,20 @@ export const automationRuns = sqliteTable("automation_runs", {
   unread: integer("unread", { mode: "boolean" }).notNull(),
   result: text("result", { mode: "json" }).$type<AutomationRun["result"]>().notNull()
 });
+
+export const automationFindings = sqliteTable("automation_findings", {
+  automationId: text("automation_id").notNull(),
+  key: text("finding_key").notNull(),
+  status: text("status").$type<AutomationFindingStatus>().notNull(),
+  title: text("title").notNull(),
+  action: text("action").notNull(),
+  firstSeenAt: text("first_seen_at").notNull(),
+  lastSeenAt: text("last_seen_at").notNull(),
+  seenCount: integer("seen_count").notNull(),
+  snoozedUntil: text("snoozed_until"),
+  linkedTaskId: text("linked_task_id"),
+  updatedAt: text("updated_at").notNull()
+}, table => [primaryKey({ columns: [table.automationId, table.key] })]);
 
 export const projects = sqliteTable("projects", {
   shortId: text("short_id"),

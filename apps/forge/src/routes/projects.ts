@@ -6,7 +6,8 @@ import { type Hono } from "hono";
 import { z } from "zod";
 import { getErrorMessage } from "../shared/errors.js";
 import { normalizeWorkspacePathInput } from "../workspace/git-workspace.js";
-import { removeWorkspace } from "../workspace/task-workspace.js";
+import { detectProjectConventions } from "../workspace/project-conventions.js";
+import { checkedDirectory, removeWorkspace } from "../workspace/task-workspace.js";
 import { strategySchema, taskCollaboratorSchema, taskEnvironment } from "./task-inputs.js";
 import { type Services } from "../server/services.js";
 
@@ -168,6 +169,59 @@ export function registerProjectRoutes(api: Hono, { automations, decompositionRes
           : 400;
 
       return c.json({ error: message }, status);
+    }
+  });
+
+  api.post("/projects/:id/detect-defaults", async (c) => {
+    const projectId = c.req.param("id");
+    const body = (await c.req.json().catch(() => null)) as { apply?: boolean } | null;
+    const apply = Boolean(body?.apply);
+    const existing = (await projects.listProjects()).find(candidate => candidate.id === projectId);
+    if (!existing) {
+      return c.json({ error: `Project not found: ${projectId}` }, 404);
+    }
+    if (!existing.workspacePath) {
+      return c.json({ error: "Configure a project workspace directory first" }, 400);
+    }
+    try {
+      const resolvedPath = await checkedDirectory(existing.workspacePath);
+      const detected = await detectProjectConventions(resolvedPath);
+      if (!apply) {
+        return c.json({ project: existing, detected });
+      }
+      const existingMemories = existing.memories ?? [];
+      const seenTexts = new Set(existingMemories.map(entry => entry.text.trim()));
+      const mergedMemories = [
+        ...existingMemories,
+        ...detected.memories.filter(entry => !seenTexts.has(entry.text.trim()))
+      ].slice(0, 32);
+
+      const currentDefaults = existing.taskDefaults;
+      const mergedDefaults =
+        detected.verifyCommands.length > 0 && !currentDefaults?.commands?.trim()
+          ? {
+              strategy: currentDefaults?.strategy ?? "quick",
+              isolated: currentDefaults?.isolated ?? false,
+              commands: detected.verifyCommands.join("\n"),
+              models: currentDefaults?.models ?? [],
+              mode: currentDefaults?.mode ?? "single",
+              ...(currentDefaults?.collaborators ? { collaborators: currentDefaults.collaborators } : {}),
+              ...(currentDefaults?.snapshot !== undefined ? { snapshot: currentDefaults.snapshot } : {}),
+              ...(currentDefaults?.setupCommand ? { setupCommand: currentDefaults.setupCommand } : {}),
+              ...(currentDefaults?.previewUrl ? { previewUrl: currentDefaults.previewUrl } : {}),
+              ...(currentDefaults?.previewCommand ? { previewCommand: currentDefaults.previewCommand } : {}),
+              ...(currentDefaults?.previewSelector ? { previewSelector: currentDefaults.previewSelector } : {})
+            }
+          : currentDefaults;
+
+      const updated = await projects.updateProject({
+        id: existing.id,
+        memories: mergedMemories,
+        ...(mergedDefaults ? { taskDefaults: mergedDefaults } : {})
+      });
+      return c.json({ project: updated, detected });
+    } catch (error) {
+      return c.json({ error: getErrorMessage(error) }, 400);
     }
   });
 

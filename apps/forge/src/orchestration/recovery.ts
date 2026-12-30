@@ -6,6 +6,7 @@ import { type ExecutorResolver } from "./executors.js";
 import { type Services } from "../server/services.js";
 import type { RequirementLoop } from "./requirements.js";
 import { getErrorMessage } from "../shared/errors.js";
+import { reclaimOrphanedWorktreeLock } from "../workspace/task-workspace.js";
 
 export async function recoverInterruptedTasks(taskRepository: TaskRepository, workflowRunRepository: WorkflowRunRepository, coordinator?: InstanceCoordinator) {
   const runs = await workflowRunRepository.listWorkflowRuns();
@@ -15,6 +16,10 @@ export async function recoverInterruptedTasks(taskRepository: TaskRepository, wo
     if (coordinator && !coordinator.claim(key)) continue;
     try {
       if ((await workflowRunRepository.getWorkflowRun(run.id))?.status !== "running") continue;
+      const task = await taskRepository.getTask(run.taskId);
+      if (task?.execution?.workspace?.path) {
+        await reclaimOrphanedWorktreeLock(task.execution.workspace.path).catch(() => undefined);
+      }
       for (const node of await workflowRunRepository.listNodeRuns(run.id)) {
         if (node.status === "running" || node.status === "queued") {
           await workflowRunRepository.updateNodeRunStatus({
@@ -24,7 +29,7 @@ export async function recoverInterruptedTasks(taskRepository: TaskRepository, wo
         }
       }
       await workflowRunRepository.updateWorkflowRunStatus({ id: run.id, status: "failed" });
-      if ((await taskRepository.getTask(run.taskId))?.status === "running") {
+      if (task?.status === "running") {
         await taskRepository.updateTaskStatus({ id: run.taskId, status: "failed" });
       }
     } finally {

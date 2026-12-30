@@ -388,12 +388,46 @@ type QuotaCacheEntry = {
   path: string;
   expires: number;
   result: Promise<LocalCliQuota | null>;
+  hasResolved: boolean;
+  lastValue: LocalCliQuota | null;
+  refreshing?: Promise<LocalCliQuota | null>;
 };
 
 export type LocalCliQuotaReader = (options?: LocalCliQuotaReadOptions) => Promise<LocalCliQuotaMap>;
 
 export function createLocalCliQuotaReader(env: NodeJS.ProcessEnv = process.env): LocalCliQuotaReader {
   const cache = new Map<LocalCliPresetId, QuotaCacheEntry>();
+
+  const refreshEntry = (
+    presetId: LocalCliPresetId,
+    resolvedPath: string,
+    timeoutMs: number | undefined,
+    existing?: QuotaCacheEntry
+  ): QuotaCacheEntry => {
+    const result = probePresetQuota(presetId, resolvedPath, env, timeoutMs).then((resolved) => {
+      const current = cache.get(presetId);
+      if (current && current.path === resolvedPath) {
+        current.hasResolved = true;
+        current.lastValue = resolved;
+        current.refreshing = undefined;
+        current.expires = Date.now() + (resolved ? POSITIVE_CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS);
+      }
+      return resolved;
+    });
+    const entry: QuotaCacheEntry = existing && existing.path === resolvedPath
+      ? existing
+      : {
+          path: resolvedPath,
+          expires: Date.now() + POSITIVE_CACHE_TTL_MS,
+          result,
+          hasResolved: false,
+          lastValue: null
+        };
+    entry.result = result;
+    entry.refreshing = result;
+    cache.set(presetId, entry);
+    return entry;
+  };
 
   return async (options: LocalCliQuotaReadOptions = {}): Promise<LocalCliQuotaMap> => {
     const targets = options.presetId
@@ -422,23 +456,24 @@ export function createLocalCliQuotaReader(env: NodeJS.ProcessEnv = process.env):
           return [presetId, null];
         }
 
-        let entry = cache.get(presetId);
-        if (options.refresh || entry?.path !== resolvedPath || entry.expires <= Date.now()) {
-          const result = probePresetQuota(presetId, resolvedPath, env, options.timeoutMs);
-          entry = {
-            path: resolvedPath,
-            expires: Date.now() + POSITIVE_CACHE_TTL_MS,
-            result
-          };
-          cache.set(presetId, entry);
-          const resolved = await result;
-          if (!resolved && cache.get(presetId) === entry) {
-            entry.expires = Date.now() + NEGATIVE_CACHE_TTL_MS;
+        const existing = cache.get(presetId);
+        const now = Date.now();
+        if (options.refresh || !existing || existing.path !== resolvedPath) {
+          const entry = refreshEntry(presetId, resolvedPath, options.timeoutMs);
+          return [presetId, await entry.result];
+        }
+        if (existing.expires <= now) {
+          if (!existing.refreshing) {
+            refreshEntry(presetId, resolvedPath, options.timeoutMs, existing);
           }
-          return [presetId, resolved];
+          // Stale-while-revalidate: serve last known value immediately while refreshing in background.
+          if (existing.hasResolved) {
+            return [presetId, existing.lastValue];
+          }
+          return [presetId, await existing.result];
         }
 
-        return [presetId, await entry.result];
+        return [presetId, existing.hasResolved ? existing.lastValue : await existing.result];
       })
     );
 

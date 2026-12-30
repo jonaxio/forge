@@ -26,6 +26,20 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
   )`);
   db.run("CREATE UNIQUE INDEX IF NOT EXISTS automation_running ON automation_runs(automation_id) WHERE status = 'running'");
   db.run("CREATE INDEX IF NOT EXISTS automation_history ON automation_runs(automation_id, started_at)");
+  db.run(`CREATE TABLE IF NOT EXISTS automation_findings (
+    automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+    finding_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    title TEXT NOT NULL,
+    action TEXT NOT NULL,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    seen_count INTEGER NOT NULL DEFAULT 1,
+    snoozed_until TEXT,
+    linked_task_id TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (automation_id, finding_key)
+  )`);
   db.run(`
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY NOT NULL,

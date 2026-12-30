@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { Task, TaskExecution } from "@forge/db";
 import { diagnostic } from "../shared/diagnostics.js";
@@ -101,15 +101,68 @@ async function resolveGitIndexPath(repoPath: string): Promise<string | null> {
   return join(gitDir, "index");
 }
 
-async function stageWorkingTree(repoPath: string, index: string): Promise<string> {
+const FAST_STAGE_MAX_PATHS = 500;
+const FAST_STAGE_CHUNK_SIZE = 100;
+
+function parsePorcelainStatus(raw: string): { paths: string[]; needsFullStage: boolean } {
+  if (!raw) return { paths: [], needsFullStage: false };
+  const tokens = raw.split("\0");
+  const paths: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const entry = tokens[i];
+    if (!entry) continue;
+    if (entry.length < 4) return { paths: [], needsFullStage: true };
+    const x = entry[0]!;
+    const y = entry[1]!;
+    const filePath = entry.slice(3);
+    if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) {
+      return { paths: [], needsFullStage: true };
+    }
+    if (filePath === ".gitignore" || filePath.endsWith("/.gitignore")) {
+      return { paths: [], needsFullStage: true };
+    }
+    paths.push(filePath);
+    if (x === "R" || x === "C" || y === "R" || y === "C") {
+      const origPath = tokens[i + 1];
+      if (origPath) {
+        paths.push(origPath);
+        i += 1;
+      }
+    }
+    if (paths.length > FAST_STAGE_MAX_PATHS) {
+      return { paths: [], needsFullStage: true };
+    }
+  }
+  return { paths: [...new Set(paths)], needsFullStage: false };
+}
+
+async function stageWorkingTree(repoPath: string, index: string, populateIndex = true): Promise<string> {
   const sourceIndex = await resolveGitIndexPath(repoPath);
   if (sourceIndex) {
     try {
+      const statusRaw = await git(repoPath, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]);
+      if (!statusRaw) {
+        if (!populateIndex) {
+          return (await git(repoPath, ["rev-parse", "HEAD^{tree}"])).trim();
+        }
+        const { mtime } = await stat(sourceIndex);
+        await copyFile(sourceIndex, index);
+        await utimes(index, mtime, mtime);
+        return (await git(repoPath, ["write-tree"], index)).trim();
+      }
       const { mtime } = await stat(sourceIndex);
       await copyFile(sourceIndex, index);
       // A newer index timestamp can hide same-size edits from Git's racy-clean check.
       await utimes(index, mtime, mtime);
-      await git(repoPath, ["add", "-A", "--", "."], index);
+      const parsed = parsePorcelainStatus(statusRaw);
+      if (!parsed.needsFullStage && parsed.paths.length > 0) {
+        for (let offset = 0; offset < parsed.paths.length; offset += FAST_STAGE_CHUNK_SIZE) {
+          const chunk = parsed.paths.slice(offset, offset + FAST_STAGE_CHUNK_SIZE);
+          await git(repoPath, ["--literal-pathspecs", "add", "-A", "--", ...chunk], index);
+        }
+      } else {
+        await git(repoPath, ["add", "-A", "--", "."], index);
+      }
       return (await git(repoPath, ["write-tree"], index)).trim();
     } catch {
       // Fallback when source index is missing, locked, or contains unmerged entries.
@@ -125,7 +178,7 @@ export async function workspaceTree(path: string) {
   const temp = await mkdtemp(join(tmpdir(), "forge-tree-"));
   try {
     const index = join(temp, "index");
-    return await stageWorkingTree(path, index);
+    return await stageWorkingTree(path, index, false);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -192,7 +245,143 @@ export async function restoreCheckpoint(ws: Workspace, target: string, current: 
   }
 }
 
-const worktreesRoot = join(homedir(), ".forge", "worktrees");
+export function resolveWorktreesRoot(): string {
+  const configured = process.env.FORGE_WORKTREES_DIR?.trim();
+  if (configured) {
+    return resolve(configured);
+  }
+  if (process.env.VITEST) {
+    return join(tmpdir(), `forge-test-${process.pid}`, ".forge", "worktrees");
+  }
+  return join(homedir(), ".forge", "worktrees");
+}
+
+export function isManagedWorktreePath(pathValue: string | null | undefined): boolean {
+  if (!pathValue) return false;
+  const root = resolveWorktreesRoot();
+  return pathValue.startsWith(join(root, "task-")) || pathValue.startsWith(join(root, "req-"));
+}
+
+type WorktreeLockRecord = {
+  pid: number;
+  pgid?: number;
+  label?: string;
+  acquiredAt: string;
+};
+
+function worktreeLockPath(worktreePath: string): string {
+  return join(resolveWorktreesRoot(), ".locks", `${basename(worktreePath)}.json`);
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === "EPERM";
+  }
+}
+
+export async function acquireWorktreeLock(
+  worktreePath: string,
+  pid: number,
+  options?: { pgid?: number; label?: string }
+): Promise<void> {
+  if (!isManagedWorktreePath(worktreePath)) return;
+  const lockFile = worktreeLockPath(worktreePath);
+  await mkdir(join(resolveWorktreesRoot(), ".locks"), { recursive: true, mode: 0o700 });
+  const payload: WorktreeLockRecord = {
+    pid,
+    ...(options?.pgid ? { pgid: options.pgid } : {}),
+    ...(options?.label ? { label: options.label } : {}),
+    acquiredAt: new Date().toISOString()
+  };
+  await writeFile(lockFile, JSON.stringify(payload), { mode: 0o600 }).catch(() => undefined);
+}
+
+export async function releaseWorktreeLock(worktreePath: string, expectedPid?: number): Promise<void> {
+  if (!isManagedWorktreePath(worktreePath)) return;
+  const lockFile = worktreeLockPath(worktreePath);
+  if (expectedPid !== undefined) {
+    const raw = await readFile(lockFile, "utf8").catch(() => null);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as Partial<WorktreeLockRecord>;
+        if (parsed.pid !== undefined && parsed.pid !== expectedPid) return;
+      } catch {
+        // Ignore corrupted lockfile and remove it.
+      }
+    }
+  }
+  await rm(lockFile, { force: true }).catch(() => undefined);
+}
+
+export async function reclaimOrphanedWorktreeLock(worktreePath: string): Promise<{ terminatedPid: number | null }> {
+  if (!isManagedWorktreePath(worktreePath)) return { terminatedPid: null };
+  const lockFile = worktreeLockPath(worktreePath);
+  const raw = await readFile(lockFile, "utf8").catch(() => null);
+  if (!raw) return { terminatedPid: null };
+  let record: Partial<WorktreeLockRecord> | null = null;
+  try {
+    record = JSON.parse(raw) as Partial<WorktreeLockRecord>;
+  } catch {
+    await rm(lockFile, { force: true }).catch(() => undefined);
+    return { terminatedPid: null };
+  }
+  const pid = record?.pid;
+  if (!pid || pid === process.pid || !isPidAlive(pid)) {
+    await rm(lockFile, { force: true }).catch(() => undefined);
+    return { terminatedPid: null };
+  }
+  const target = process.platform !== "win32" && record?.pgid ? -record.pgid : pid;
+  try {
+    process.kill(target, "SIGTERM");
+  } catch {
+    try { process.kill(pid, "SIGTERM"); } catch { /* Already exited. */ }
+  }
+  const deadline = Date.now() + 800;
+  while (Date.now() < deadline && isPidAlive(pid)) {
+    await new Promise(resolveTimer => setTimeout(resolveTimer, 50));
+  }
+  if (isPidAlive(pid)) {
+    try {
+      process.kill(target, "SIGKILL");
+    } catch {
+      try { process.kill(pid, "SIGKILL"); } catch { /* Already exited. */ }
+    }
+  }
+  await rm(lockFile, { force: true }).catch(() => undefined);
+  diagnostic("worktree.lock.reclaimed", { pid, worktree: basename(worktreePath) });
+  return { terminatedPid: pid };
+}
+
+export async function cleanupOrphanWorktrees(root = resolveWorktreesRoot()): Promise<{ removed: number }> {
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  let removed = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (!entry.name.startsWith("task-") && !entry.name.startsWith("req-")) continue;
+    const entryPath = join(root, entry.name);
+    const dotGit = join(entryPath, ".git");
+    const info = await lstat(dotGit).catch(() => null);
+    if (!info?.isFile()) continue;
+    const content = await readFile(dotGit, "utf8").catch(() => "");
+    const match = /^gitdir:\s*(.+)$/m.exec(content);
+    if (!match?.[1]) continue;
+    const gitDir = resolve(entryPath, match[1].trim());
+    const targetExists = await stat(gitDir).then(() => true).catch(() => false);
+    if (!targetExists) {
+      await rm(entryPath, { recursive: true, force: true }).catch(() => undefined);
+      await rm(join(root, ".locks", `${entry.name}.json`), { force: true }).catch(() => undefined);
+      removed += 1;
+    }
+  }
+  if (removed > 0) {
+    diagnostic("worktrees.orphans.cleaned", { removed });
+  }
+  return { removed };
+}
 
 export async function createTaskWorkspace(root: string, source?: "snapshot" | string, prefix: "task-" | "req-" = "task-") {
   if ((await git(root, ["rev-parse", "--show-prefix"])).trim()) {
@@ -200,6 +389,7 @@ export async function createTaskWorkspace(root: string, source?: "snapshot" | st
   }
   const base = source === "snapshot" ? await snapshotCommit(root, await workspaceTree(root))
     : source ?? (await git(root, ["rev-parse", "--verify", "HEAD"])).trim();
+  const worktreesRoot = resolveWorktreesRoot();
   await mkdir(worktreesRoot, { recursive: true, mode: 0o700 });
   const path = await mkdtemp(join(worktreesRoot, prefix));
   try {
@@ -213,18 +403,20 @@ export async function createTaskWorkspace(root: string, source?: "snapshot" | st
 }
 
 export async function removeWorkspace(ws: Pick<Workspace, "root" | "path">) {
-  if (!ws.path.startsWith(join(worktreesRoot, "task-")) && !ws.path.startsWith(join(worktreesRoot, "req-"))) {
+  if (!isManagedWorktreePath(ws.path)) {
     return;
   }
+  await reclaimOrphanedWorktreeLock(ws.path).catch(() => undefined);
   await git(ws.root, ["worktree", "remove", "--force", ws.path]).catch(async () => {
     await rm(ws.path, { recursive: true, force: true });
     await git(ws.root, ["worktree", "prune"]).catch(() => undefined);
   });
+  await releaseWorktreeLock(ws.path).catch(() => undefined);
   diagnostic("worktree.discarded");
 }
 
 export async function checkWorkspace(ws: Workspace, directory?: string | null) {
-  if (!ws.path.startsWith(join(worktreesRoot, "task-")) && !ws.path.startsWith(join(worktreesRoot, "req-"))) {
+  if (!isManagedWorktreePath(ws.path)) {
     throw new Error("Task workspace no longer matches this project.");
   }
   const [resolvedDir, resolvedWsPath, toplevel, rootCommonDir, wsCommonDir] = await Promise.all([

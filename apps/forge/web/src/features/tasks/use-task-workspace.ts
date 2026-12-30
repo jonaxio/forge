@@ -34,6 +34,8 @@ export function useTaskWorkspace({
   const [reconnectVersion, reconnect] = useReducer((version: number) => version + 1, 0);
   const latestTasks = useRef({ tasks, deletedIds });
   useEffect(() => { latestTasks.current = { tasks, deletedIds }; }, [tasks, deletedIds]);
+  const selectedProjectIdRef = useRef(selectedProjectId);
+  useEffect(() => { selectedProjectIdRef.current = selectedProjectId; }, [selectedProjectId]);
 
   const request = useRef(0);
   const [loadingTasks, setLoadingTasks] = useState(initialTasks.length === 0 && typeof window !== "undefined");
@@ -78,11 +80,30 @@ export function useTaskWorkspace({
     }
 
     const eventSource = new EventSource("/api/events");
-    eventSource.addEventListener("automation.updated", refreshAutomations);
+    let automationRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleAutomationRefresh = (message?: Event) => {
+      if (message && "data" in message && typeof (message as MessageEvent<string>).data === "string") {
+        try {
+          const parsed = JSON.parse((message as MessageEvent<string>).data) as { projectId?: string };
+          const activeProject = selectedProjectIdRef.current;
+          if (parsed.projectId && activeProject && parsed.projectId !== activeProject) {
+            return;
+          }
+        } catch {
+          // Fall through and refresh on malformed payloads.
+        }
+      }
+      if (automationRefreshTimer !== null) return;
+      automationRefreshTimer = setTimeout(() => {
+        automationRefreshTimer = null;
+        refreshAutomations();
+      }, 250);
+    };
+    eventSource.addEventListener("automation.updated", scheduleAutomationRefresh);
     eventSource.addEventListener("workspace.updated", refreshWorkspace);
     eventSource.addEventListener("instance.changed", () => {
       reconnect();
-      refreshAutomations();
+      scheduleAutomationRefresh();
     });
     let interrupted = false;
     eventSource.addEventListener("error", () => { interrupted = true; });
@@ -135,6 +156,7 @@ export function useTaskWorkspace({
     }
 
     return () => {
+      if (automationRefreshTimer !== null) clearTimeout(automationRefreshTimer);
       eventSource.close();
     };
   }, [setRequirements]);

@@ -51,7 +51,7 @@ export type ExecutionTraceKind =
 export type ExecutionTraceStatus = "running" | "succeeded" | "failed";
 
 export type ExecutionTraceItem = {
-  usage?: { total: number; model?: string; costUsd?: number };
+  usage?: { total: number; cachedInputTokens?: number; model?: string; costUsd?: number };
   id: string;
   kind: ExecutionTraceKind;
   title: string;
@@ -508,6 +508,7 @@ export class CliStreamAccumulator {
       existing.status !== merged.status ||
       existing.finishedAt !== merged.finishedAt ||
       existing.usage?.total !== merged.usage?.total ||
+      existing.usage?.cachedInputTokens !== merged.usage?.cachedInputTokens ||
       existing.usage?.model !== merged.usage?.model ||
       existing.usage?.costUsd !== merged.usage?.costUsd;
     if (!changed) {
@@ -953,8 +954,22 @@ export class CliStreamAccumulator {
 
   private recordUsage(event: Record<string, unknown>) {
     const usage = event.usage as Record<string, unknown> | undefined;
+    const cachedInput =
+      typeof usage?.cached_input_tokens === "number" && usage.cached_input_tokens > 0
+        ? usage.cached_input_tokens
+        : typeof usage?.cache_read_input_tokens === "number" && usage.cache_read_input_tokens > 0
+          ? usage.cache_read_input_tokens
+          : typeof usage?.cache_read_tokens === "number" && usage.cache_read_tokens > 0
+            ? usage.cache_read_tokens
+            : undefined;
     const parts: string[] = [];
-    if (typeof usage?.input_tokens === "number") parts.push("↑ " + usage.input_tokens);
+    if (typeof usage?.input_tokens === "number") {
+      parts.push(
+        cachedInput !== undefined
+          ? `↑ ${usage.input_tokens} (cached ${cachedInput})`
+          : "↑ " + usage.input_tokens
+      );
+    }
     if (typeof usage?.output_tokens === "number") parts.push("↓ " + usage.output_tokens);
     if (typeof event.total_cost_usd === "number") parts.push("$" + event.total_cost_usd.toFixed(4));
     if (!parts.length) return false;
@@ -969,7 +984,8 @@ export class CliStreamAccumulator {
     return this.upsertTraceItem({
       id: "usage", kind: "status", title: "Tokens · " + parts.join(" · "), status: "succeeded",
       usage: typeof usage?.input_tokens === "number" || typeof usage?.output_tokens === "number"
-        ? { total, ...(model ? { model } : {}),
+        ? { total, ...(cachedInput !== undefined ? { cachedInputTokens: cachedInput } : {}),
+          ...(model ? { model } : {}),
           ...(typeof event.total_cost_usd === "number" && event.total_cost_usd >= 0 &&
             Number.isFinite(event.total_cost_usd) ? { costUsd: event.total_cost_usd } : {}) } : undefined
     });

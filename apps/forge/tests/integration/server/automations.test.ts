@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildLocalCliInvocation } from "@forge/core";
@@ -1022,5 +1023,174 @@ describe("project automations", () => {
       ["upgrade-1", "Powerful Codex", "succeeded"]
     ]);
     expect(calls).toEqual(["claude", "codex"]);
+  });
+
+  it("strips heavy traces from list history, serves full trace on run detail endpoint, and tracks finding lifecycle across runs", async () => {
+    const prompts: string[] = [];
+    let callNum = 0;
+    const { app, repo, project, path, send } = await setup(false, async (input) => {
+      prompts.push(input.prompt);
+      callNum += 1;
+      return {
+        stdout: JSON.stringify({
+          status: "partial",
+          summary: `Patrol round ${callNum}`,
+          findings: [
+            { key: "gateway.restart.502", title: `502 spike #${callNum}`, action: `Saw ${callNum} 502s` }
+          ]
+        }),
+        stderr: "",
+        exitCode: 0,
+        durationMs: 25,
+        command: "codex",
+        args: [],
+        sessionId: "sess-patrol",
+        trace: [
+          { id: "c1", kind: "command", title: "curl /livez", status: "succeeded" },
+          { id: "usage", kind: "status", title: "Tokens · ↑ 10000 (cached 8000) · ↓ 200", status: "succeeded", usage: { total: 10200, cachedInputTokens: 8000 } }
+        ]
+      };
+    });
+
+    const { id } = await (await send({
+      op: "save",
+      config: { ...config, mode: "report", notify: "changes" }
+    })).json();
+
+    // Run 1: opens finding and notifies unread.
+    expect((await send({ op: "run", id })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+    const list1 = await (await app.request(`${path}?history=1`)).json();
+    const targetEntry = list1.find((entry: { id: string }) => entry.id === id);
+    expect(targetEntry.runs[0].result.trace).toBeUndefined();
+    expect(targetEntry.runs[0].result.traceCount).toBe(2);
+    expect(targetEntry.runs[0].result.usage).toEqual({ total: 10200, cachedInputTokens: 8000 });
+    expect(targetEntry.findingStates).toContainEqual(expect.objectContaining({
+      key: "gateway.restart.502",
+      status: "open",
+      seenCount: 1
+    }));
+
+    // Run detail endpoint returns the full trace.
+    const detail = await (await app.request(`${path}/${id}/runs/${targetEntry.runs[0].id}`)).json();
+    expect(detail.result.trace).toHaveLength(2);
+
+    // Snooze the recurring finding for 24h.
+    const snoozed = await send({
+      op: "finding_state",
+      id,
+      key: "gateway.restart.502",
+      status: "snoozed",
+      snoozedHours: 24
+    });
+    expect(snoozed.status).toBe(200);
+
+    // Run 2: receives knownFindings in prompt, suppresses the snoozed finding, and does not re-spam unread.
+    expect((await send({ op: "run", id })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.history(id)).toHaveLength(2));
+    await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+    expect(prompts[1]).toContain("knownFindings");
+    expect(prompts[1]).toContain("gateway.restart.502");
+    const run2 = repo.history(id)[0]!;
+    expect(run2.result.findings).toEqual([]);
+    expect(run2.unread).toBe(false);
+    expect(repo.listFindingStates(id)[0]?.seenCount).toBe(2);
+
+    // Detect project defaults endpoint works on the project workspace.
+    const detectRes = await app.request(`/api/projects/${project.id}/detect-defaults`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apply: false })
+    });
+    expect(detectRes.status).toBe(200);
+    const detectedBody = await detectRes.json();
+    expect(Array.isArray(detectedBody.detected.verifyCommands)).toBe(true);
+  });
+
+  it("enforces single-agent tokenBudget and guards dirty files or isolates execute automations in a worktree", async () => {
+    const repoDir = await mkdtemp(join(tmpdir(), "forge-auto-ws-"));
+    onTestFinished(() => rm(repoDir, { recursive: true, force: true }));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repoDir, stdio: "pipe" }).toString().trim();
+    git("init", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    await writeFile(join(repoDir, "tracked.txt"), "base\n");
+    git("add", ".");
+    git("commit", "-m", "init");
+    // Create a pre-existing dirty file from a concurrent user session.
+    await writeFile(join(repoDir, "tracked.txt"), "user-wip\n");
+
+    let capturedCwd = "";
+    let capturedPrompt = "";
+    const { repo, send } = await setup(false, async (input) => {
+      capturedCwd = input.cwd ?? "";
+      capturedPrompt = input.prompt;
+      if (input.prompt.includes("trigger-budget")) {
+        input.onProgress?.({
+          output: "partial progress",
+          sessionId: "sess-b",
+          trace: [{ id: "usage", kind: "status", title: "Tokens", status: "succeeded", usage: { total: 5000 } }]
+        });
+        if (input.signal?.aborted) {
+          throw new Error("aborted");
+        }
+        await new Promise((_, reject) => {
+          input.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      }
+      if (input.prompt.includes("touch-dirty")) {
+        await writeFile(join(repoDir, "tracked.txt"), "clobbered\n");
+      }
+      return {
+        stdout: JSON.stringify({ status: "succeeded", summary: "Done", findings: [] }),
+        stderr: "",
+        exitCode: 0,
+        durationMs: 10,
+        command: "codex",
+        args: [],
+        trace: [],
+        sessionId: null
+      };
+    }, repoDir);
+
+    // 1) Direct mode injects dirty file protection and flags violations.
+    const { id: directId } = await (await send({
+      op: "save",
+      authorize: repoDir,
+      config: { ...config, mode: "execute", workspaceMode: "direct", goal: "touch-dirty" }
+    })).json();
+    expect((await send({ op: "run", id: directId })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.isRunning(directId)).toBe(false));
+    expect(capturedCwd).toBe(repoDir);
+    expect(capturedPrompt).toContain("Concurrent Workspace Protection");
+    expect(capturedPrompt).toContain("tracked.txt");
+    const directRun = repo.history(directId)[0]!;
+    expect(directRun.result.protectedViolationFiles).toEqual(["tracked.txt"]);
+    expect(directRun.result.findings).toContainEqual(expect.objectContaining({
+      key: "forge.workspace.protected_violation"
+    }));
+
+    // 2) Worktree mode executes in an isolated clean worktree and cleans it up when no diff remains.
+    const { id: wtId } = await (await send({
+      op: "save",
+      authorize: repoDir,
+      config: { ...config, mode: "execute", workspaceMode: "worktree", goal: "clean check" }
+    })).json();
+    expect((await send({ op: "run", id: wtId })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.isRunning(wtId)).toBe(false));
+    expect(capturedCwd).not.toBe(repoDir);
+    expect(capturedCwd).toContain("/.forge/worktrees/task-");
+    expect(repo.history(wtId)[0]?.result.worktreePath).toBeUndefined();
+
+    // 3) Single-agent tokenBudget stops cleanly as partial.
+    const { id: budgetId } = await (await send({
+      op: "save",
+      config: { ...config, mode: "report", tokenBudget: 2000, goal: "trigger-budget" }
+    })).json();
+    expect((await send({ op: "run", id: budgetId })).status).toBe(202);
+    await vi.waitFor(() => expect(repo.isRunning(budgetId)).toBe(false));
+    const budgetRun = repo.history(budgetId)[0]!;
+    expect(budgetRun.status).toBe("partial");
+    expect(budgetRun.result.summary).toContain("Token budget reached (5000/2000)");
   });
 });

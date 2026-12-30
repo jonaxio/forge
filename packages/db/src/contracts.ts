@@ -37,6 +37,24 @@ export type AutomationSchedule =
       timeZone?: string;
     };
 
+export type AutomationWorkspaceMode = "direct" | "worktree";
+
+export type AutomationFindingStatus = "open" | "acknowledged" | "snoozed" | "ignored" | "resolved";
+
+export type AutomationFindingState = {
+  automationId: string;
+  key: string;
+  status: AutomationFindingStatus;
+  title: string;
+  action: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  seenCount: number;
+  snoozedUntil?: string | null;
+  linkedTaskId?: string | null;
+  updatedAt: string;
+};
+
 export type AutomationConfig = {
   executorType?: "local-cli" | "model-api";
   localCliPreset?: string | null;
@@ -46,6 +64,8 @@ export type AutomationConfig = {
   collaborators?: TaskCollaborator[];
   authorizedWorkspace?: string;
   codexSandbox?: "workspace-write" | "workspace-write-network" | "danger-full-access";
+  workspaceMode?: AutomationWorkspaceMode;
+  tokenBudget?: number;
   name: string;
   goal: string;
   intervalMinutes: number;
@@ -84,6 +104,8 @@ export type AutomationRunStep = {
   output?: string;
   liveOutput?: string;
   trace?: NodeRunTraceItem[];
+  traceCount?: number;
+  usage?: NodeRunTraceItem["usage"];
   errorDetail?: string;
   sessionId?: string | null;
 };
@@ -100,11 +122,16 @@ export type AutomationRun = {
     findings: AutomationFinding[];
     mode: AutomationConfig["mode"];
     codexSandbox?: AutomationConfig["codexSandbox"];
+    workspaceMode?: AutomationWorkspaceMode;
+    worktreePath?: string;
+    protectedViolationFiles?: string[];
     collaborationMode?: TaskCollaborationMode;
     routingReason?: string;
     executor?: string;
     steps?: AutomationRunStep[];
     trace?: NodeRunTraceItem[];
+    traceCount?: number;
+    usage?: NodeRunTraceItem["usage"];
     liveOutput?: string;
     errorDetail?: string;
     sessionId?: string | null;
@@ -717,7 +744,7 @@ export type WorkflowRun = {
 };
 
 export type NodeRunTraceItem = {
-  usage?: { total: number; model?: string; costUsd?: number };
+  usage?: { total: number; cachedInputTokens?: number; model?: string; costUsd?: number };
   id: string;
   kind: "tool_call" | "command" | "file_change" | "reasoning" | "status";
   title: string;

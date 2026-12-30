@@ -21,7 +21,7 @@ export type InstanceStatus = {
 export type RealtimeEvent =
   | { type: "instance.changed" }
   | { type: "workspace.updated" }
-  | { type: "automation.updated"; projectId: string }
+  | { type: "automation.updated"; projectId: string; automationId?: string; runId?: string }
   | {
       task: Task;
       type: "task.created" | "task.updated" | "task.restored";

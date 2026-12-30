@@ -15,6 +15,32 @@ import { homedir, tmpdir } from "node:os";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  acquireWorktreeLock,
+  isManagedWorktreePath,
+  reclaimOrphanedWorktreeLock,
+  releaseWorktreeLock
+} from "../workspace/task-workspace.js";
+
+type ActiveCliProcess = {
+  pid: number;
+  kill: () => void;
+};
+
+const activeLocalCliProcesses = new Set<ActiveCliProcess>();
+
+export function terminateActiveLocalCliProcesses(): number {
+  let count = 0;
+  for (const proc of [...activeLocalCliProcesses]) {
+    try {
+      proc.kill();
+      count += 1;
+    } catch {
+      // ignore
+    }
+  }
+  return count;
+}
 
 export type DetectedLocalCli = {
   id: LocalCliPresetId;
@@ -172,7 +198,15 @@ export function resolveExecutablePath(
 
 type VersionResult = Pick<DetectedLocalCli, "version" | "versionIssue">;
 type ScanOptions = { includeVersion?: boolean; presetId?: LocalCliPresetId; refresh?: boolean };
-type VersionCache = Map<string, { path: string; expires: number; result: Promise<VersionResult> }>;
+type VersionCacheEntry = {
+  path: string;
+  expires: number;
+  result: Promise<VersionResult>;
+  hasResolved: boolean;
+  lastResult: VersionResult;
+  refreshing?: Promise<VersionResult>;
+};
+type VersionCache = Map<string, VersionCacheEntry>;
 
 const POSITIVE_VERSION_CACHE_TTL_MS = 10 * 60_000;
 const TIMEOUT_VERSION_CACHE_TTL_MS = 30_000;
@@ -217,19 +251,49 @@ export async function detectInstalledLocalClis(
       let version: VersionResult = { version: null };
       if (!resolvedPath) cache?.delete(preset.id);
       if (resolvedPath && includeVersion && preset.versionArgs.length) {
-        let entry = cache?.get(preset.id);
-        if (options.refresh || entry?.path !== resolvedPath || entry.expires <= Date.now()) {
-          const result = readBinaryVersion(resolvedPath, preset.versionArgs, env, preset.id === "pi" ? 5000 : 2000);
-          entry = { path: resolvedPath, expires: Date.now() + POSITIVE_VERSION_CACHE_TTL_MS, result };
+        const triggerRefresh = (existing?: VersionCacheEntry) => {
+          const promise = readBinaryVersion(resolvedPath, preset.versionArgs, env, preset.id === "pi" ? 5000 : 2000)
+            .then((resolved) => {
+              const current = cache?.get(preset.id);
+              if (current && current.path === resolvedPath) {
+                current.refreshing = undefined;
+                if (resolved.versionIssue && resolved.versionIssue !== "timeout") {
+                  cache?.delete(preset.id);
+                } else {
+                  current.hasResolved = true;
+                  current.lastResult = resolved;
+                  current.expires =
+                    Date.now() + (resolved.versionIssue === "timeout" ? TIMEOUT_VERSION_CACHE_TTL_MS : POSITIVE_VERSION_CACHE_TTL_MS);
+                }
+              }
+              return resolved;
+            });
+          const entry: VersionCacheEntry = existing && existing.path === resolvedPath
+            ? existing
+            : {
+                path: resolvedPath,
+                expires: Date.now() + POSITIVE_VERSION_CACHE_TTL_MS,
+                result: promise,
+                hasResolved: false,
+                lastResult: { version: null }
+              };
+          entry.result = promise;
+          entry.refreshing = promise;
           cache?.set(preset.id, entry);
-        }
-        version = await entry.result;
-        if (version.versionIssue && cache?.get(preset.id) === entry) {
-          if (version.versionIssue === "timeout") {
-            entry.expires = Date.now() + TIMEOUT_VERSION_CACHE_TTL_MS;
-          } else {
-            cache.delete(preset.id);
+          return entry;
+        };
+
+        const existing = cache?.get(preset.id);
+        if (options.refresh || !existing || existing.path !== resolvedPath) {
+          const entry = triggerRefresh();
+          version = await entry.result;
+        } else if (existing.expires <= Date.now()) {
+          if (!existing.refreshing) {
+            triggerRefresh(existing);
           }
+          version = existing.hasResolved ? existing.lastResult : await existing.result;
+        } else {
+          version = existing.hasResolved ? existing.lastResult : await existing.result;
         }
       }
 
@@ -334,11 +398,17 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
   const startedAt = Date.now();
   const timeoutMs = input.timeoutMs ?? 600_000;
   const accumulator = createCliStreamAccumulator(input.presetId, useStreamJson);
+  const managedWorktree = invocation.cwd && isManagedWorktreePath(invocation.cwd) ? invocation.cwd : null;
+  if (managedWorktree) {
+    await reclaimOrphanedWorktreeLock(managedWorktree).catch(() => undefined);
+  }
+  const useProcessGroup = process.platform !== "win32";
 
   return new Promise((resolve, reject) => {
     const child = spawn(invocation.command, invocation.args, {
       ...(invocation.cwd ? { cwd: invocation.cwd } : {}),
       env: childEnv,
+      detached: useProcessGroup,
       stdio: ["pipe", "pipe", "pipe"]
     });
     const stdoutChunks: string[] = [];
@@ -348,21 +418,42 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
     let timedOut = false;
     let aborted = false;
 
-    const killChild = () => {
+    const sendSignal = (sig: NodeJS.Signals) => {
+      if (useProcessGroup && child.pid) {
+        try {
+          process.kill(-child.pid, sig);
+          return;
+        } catch {
+          // Fall back to direct child kill if process group no longer exists.
+        }
+      }
       try {
-        child.kill("SIGTERM");
+        child.kill(sig);
       } catch {
         // ignore
       }
+    };
+
+    const killChild = () => {
+      sendSignal("SIGTERM");
       const hardKillTimer = setTimeout(() => {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          // ignore
-        }
+        sendSignal("SIGKILL");
       }, 3000);
       hardKillTimer.unref();
     };
+
+    const registeredProcess: ActiveCliProcess | null = child.pid
+      ? { pid: child.pid, kill: killChild }
+      : null;
+    if (registeredProcess) {
+      activeLocalCliProcesses.add(registeredProcess);
+      if (managedWorktree) {
+        void acquireWorktreeLock(managedWorktree, child.pid!, {
+          pgid: useProcessGroup ? child.pid : undefined,
+          label: input.presetId
+        });
+      }
+    }
 
     const timeoutHandle =
       timeoutMs > 0
@@ -386,6 +477,12 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
     }
 
     const cleanup = () => {
+      if (registeredProcess) {
+        activeLocalCliProcesses.delete(registeredProcess);
+      }
+      if (managedWorktree) {
+        void releaseWorktreeLock(managedWorktree, child.pid);
+      }
       if (timeoutHandle) {
         clearTimeout(timeoutHandle);
       }

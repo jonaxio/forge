@@ -1,9 +1,17 @@
 import type { CodexAutomationSandbox } from "@forge/core";
-import type { Automation, AutomationConfig, AutomationRun, Task } from "../types/index.js";
+import type {
+  Automation,
+  AutomationConfig,
+  AutomationFindingState,
+  AutomationFindingStatus,
+  AutomationRun,
+  Task
+} from "../types/index.js";
 import { apiUrl } from "./http.js";
 
 export type AutomationEntry = Automation & {
   runs: AutomationRun[];
+  findingStates?: AutomationFindingState[];
   effectiveCodexSandbox?: AutomationConfig["codexSandbox"];
   unread: number;
   running?: boolean;
@@ -16,21 +24,49 @@ export type AutomationCommand =
   | { op: "read"; id: string; runId?: string }
   | { op: "continue"; id: string; runId: string; key?: string }
   | { op: "decide"; id: string; runId: string; key: string;
-      decision: "task" | "requirement" | "dismiss"; workflowFileId?: string };
+      decision: "task" | "requirement" | "dismiss"; workflowFileId?: string }
+  | { op: "finding_state"; id: string; key: string; status: AutomationFindingStatus; snoozedHours?: number };
 
 export type AutomationChangeResult = {
   id: string;
   taskId?: string;
   task?: Task;
+  findingState?: AutomationFindingState;
 };
 
 function path(projectId: string) {
   return "/projects/" + encodeURIComponent(projectId) + "/automations";
 }
 
-export async function listAutomations(projectId: string, history = false, baseUrl = ""): Promise<AutomationEntry[]> {
-  const response = await fetch(apiUrl(baseUrl, path(projectId) + (history ? "?history=1" : "")));
+export async function listAutomations(
+  projectId: string,
+  history = false,
+  baseUrl = "",
+  options?: { full?: boolean; limit?: number }
+): Promise<AutomationEntry[]> {
+  const params = new URLSearchParams();
+  if (history) params.set("history", "1");
+  if (options?.full) params.set("full", "1");
+  if (options?.limit) params.set("limit", String(options.limit));
+  const query = params.toString();
+  const response = await fetch(apiUrl(baseUrl, path(projectId) + (query ? `?${query}` : "")));
   if (!response.ok) throw new Error("Unable to load automations");
+  return response.json();
+}
+
+export async function getAutomationRun(
+  projectId: string,
+  automationId: string,
+  runId: string,
+  baseUrl = ""
+): Promise<AutomationRun> {
+  const response = await fetch(
+    apiUrl(
+      baseUrl,
+      `${path(projectId)}/${encodeURIComponent(automationId)}/runs/${encodeURIComponent(runId)}`
+    )
+  );
+  if (!response.ok) throw new Error("Unable to load automation run");
   return response.json();
 }
 
