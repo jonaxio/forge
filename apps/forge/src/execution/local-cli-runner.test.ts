@@ -271,6 +271,21 @@ fi
       timeoutKind: "idle"
     });
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "extends idleTimeoutMs when the child process group is actively consuming CPU during a silent command",
+    async () => {
+      const result = await executeLocalCliPrompt({
+        presetId: "custom",
+        commandOverride: `${process.execPath} -e "const end=Date.now()+260; let x=0; while(Date.now()<end){x=(x+1)%1000003;} process.stdout.write('cpu-ok:'+x);"`,
+        prompt: "silent cpu work",
+        timeoutMs: 0,
+        idleTimeoutMs: 150
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toMatch(/^cpu-ok:\d+$/);
+    }
+  );
 });
 
 describe("verify-runner", () => {

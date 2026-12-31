@@ -62,8 +62,8 @@ export function ModelConfigSettingsPanel({
   const [dynamicDraft, setDynamicDraft] = useState<boolean>();
   const savedDynamic = executionSettings?.dynamicStrategy ?? false;
   const dynamicStrategy = dynamicDraft ?? savedDynamic;
-  const savedNode = executionSettings?.nodeTimeoutSeconds ?? 600;
-  const savedWorkflow = executionSettings?.maxWorkflowDurationSeconds ?? 3600;
+  const savedNode = executionSettings?.nodeTimeoutSeconds ?? 1800;
+  const savedWorkflow = executionSettings?.maxWorkflowDurationSeconds ?? 14400;
   const nodeTimeoutSeconds = nodeDraft ?? String(savedNode);
   const maxWorkflowDurationSeconds = workflowDraft ?? String(savedWorkflow);
   const [savingGuardrails, setSavingGuardrails] = useState(false);
@@ -597,11 +597,11 @@ export function ModelConfigSettingsPanel({
               </label>
               <label>
                 {isZh
-                  ? "工作流总时长上限（秒）"
-                  : "Workflow max duration (seconds)"}
+                  ? "工作流总时长上限（秒，0 为不限）"
+                  : "Workflow max duration (seconds, 0 = unlimited)"}
                 <ForgeNumberInput
                   max={86400}
-                  min={30}
+                  min={0}
                   required
                   disabled={savingGuardrails || !executionSettings}
                   onChange={(event) => {

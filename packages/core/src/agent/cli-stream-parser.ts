@@ -483,7 +483,8 @@ export class CliStreamAccumulator {
     if (!existing) {
       this.traceOrder.push(item.id);
       if (this.traceOrder.length > MAX_TRACE_ITEMS) {
-        const dropped = this.traceOrder.shift();
+        const dropIndex = this.traceOrder.findIndex((id) => !this.traceById.get(id)?.usage);
+        const [dropped] = this.traceOrder.splice(dropIndex >= 0 ? dropIndex : 0, 1);
         if (dropped) {
           this.traceById.delete(dropped);
           this.reasoningRawById.delete(dropped);

@@ -582,4 +582,29 @@ describe("CLI stream parser", () => {
     const final = acc.flush();
     expect(final.trace[0]?.output).toBe(chunkA + chunkB);
   });
+
+  it("retains usage trace entries even when long runs exceed the 160-item sliding window", () => {
+    const acc = createCliStreamAccumulator("codex", true);
+    acc.pushChunk(
+      JSON.stringify({
+        type: "turn.completed",
+        model: "gpt-5-codex",
+        usage: { input_tokens: 4000, output_tokens: 500 }
+      }) + "\n"
+    );
+    for (let i = 1; i <= 200; i += 1) {
+      acc.pushChunk(
+        JSON.stringify({
+          type: "item.completed",
+          item: { id: `cmd_${i}`, type: "command_execution", command: `echo ${i}`, exit_code: 0 }
+        }) + "\n"
+      );
+    }
+    const final = acc.flush();
+    expect(final.trace).toHaveLength(160);
+    expect(final.trace.find((item) => item.id === "usage")?.usage).toEqual({
+      total: 4500,
+      model: "gpt-5-codex"
+    });
+  });
 });

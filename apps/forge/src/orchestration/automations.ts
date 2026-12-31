@@ -38,7 +38,7 @@ import {
 import type { LocalCliErrorContext } from "../execution/local-cli-runner.js";
 import { AutomationBlocked, checkCodexPermissions } from "../execution/automation-permissions.js";
 import { readOnlyArgs } from "../execution/workflow-executor.js";
-import { createTaskWorkspace, removeWorkspace } from "../workspace/task-workspace.js";
+import { checkedDirectory, createTaskWorkspace, removeWorkspace } from "../workspace/task-workspace.js";
 
 const execFileAsync = promisify(execFile);
 const PROGRESS_FLUSH_INTERVAL_MS = 2000;
@@ -286,6 +286,23 @@ export function effectiveCodexSandbox(config: AutomationConfig, executor: Execut
   return config.codexSandbox ?? "workspace-write";
 }
 
+function capTracePreservingUsage(trace: NodeRunTraceItem[], maxItems: number): NodeRunTraceItem[] {
+  if (trace.length <= maxItems) return trace;
+  const keep = new Set<number>();
+  for (let i = 0; i < trace.length; i += 1) {
+    if (trace[i]?.usage) keep.add(i);
+  }
+  const remainingSlots = Math.max(0, maxItems - keep.size);
+  let added = 0;
+  for (let i = trace.length - 1; i >= 0 && added < remainingSlots; i -= 1) {
+    if (!keep.has(i)) {
+      keep.add(i);
+      added += 1;
+    }
+  }
+  return trace.filter((_, index) => keep.has(index));
+}
+
 function sumTraceTokens(trace?: NodeRunTraceItem[]): number {
   let total = 0;
   for (const item of trace ?? []) {
@@ -400,13 +417,46 @@ async function detectProtectedFileViolations(
   return violations;
 }
 
-async function worktreeHasPendingWork(wsPath: string, baseCommit: string): Promise<boolean> {
+async function readCurrentBranch(repoPath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["symbolic-ref", "--short", "HEAD"], {
+      cwd: repoPath,
+      timeout: 5000
+    });
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+async function worktreeHasPendingWork(
+  wsPath: string,
+  baseCommit: string,
+  baseBranch?: string | null
+): Promise<boolean> {
   try {
     const [{ stdout: statusOut }, { stdout: headOut }] = await Promise.all([
       execFileAsync("git", ["status", "--porcelain=v1"], { cwd: wsPath, timeout: 10000 }),
       execFileAsync("git", ["rev-parse", "HEAD"], { cwd: wsPath, timeout: 10000 })
     ]);
-    return Boolean(statusOut.trim()) || headOut.trim() !== baseCommit.trim();
+    if (statusOut.trim()) return true;
+    const head = headOut.trim();
+    if (head === baseCommit.trim()) return false;
+    if (baseBranch) {
+      try {
+        const { stdout: remoteOut } = await execFileAsync(
+          "git",
+          ["rev-parse", "--verify", `refs/remotes/origin/${baseBranch}`],
+          { cwd: wsPath, timeout: 5000 }
+        );
+        if (remoteOut.trim() === head) {
+          return false;
+        }
+      } catch {
+        // No matching remote branch; keep worktree so local commits are preserved.
+      }
+    }
+    return true;
   } catch {
     return true;
   }
@@ -652,7 +702,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
         return {
           output: cliResult.stdout,
           stderrExcerpt: cliResult.stderr?.trim().slice(-1500) ?? "",
-          trace: cliResult.trace?.slice(-300) ?? [],
+          trace: capTracePreservingUsage(cliResult.trace ?? [], 300),
           sessionId: cliResult.sessionId ?? null
         };
       } catch (cause) {
@@ -664,7 +714,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
           stage: "local-cli",
           stderrExcerpt: stderr,
           blocked: PERMISSION_ERROR_RE.test(detail) || NETWORK_ERROR_RE.test(detail),
-          trace: cliCtx?.trace?.slice(-300),
+          trace: cliCtx?.trace ? capTracePreservingUsage(cliCtx.trace, 300) : undefined,
           sessionId: cliCtx?.sessionId
         });
       }
@@ -701,6 +751,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
     let activeTimeoutMs = DEFAULT_LOCAL_CLI_IDLE_TIMEOUT_MS;
     let stderrExcerpt = "";
     let isolatedWorkspace: { root: string; path: string; base: string } | null = null;
+    let isolatedBaseBranch: string | null = null;
     let protectedDirtyFiles = new Map<string, string>();
     let budgetExceededReason: string | null = null;
     let capStatusToPartial = false;
@@ -733,11 +784,51 @@ export function createAutomations(services: Services & ExecutorResolver) {
       let effectiveWorkspacePath = project.workspacePath;
       if (write && project.workspacePath) {
         if (config.workspaceMode === "worktree") {
+          isolatedBaseBranch = await readCurrentBranch(project.workspacePath);
           isolatedWorkspace = await createTaskWorkspace(project.workspacePath, undefined, "task-");
           effectiveWorkspacePath = isolatedWorkspace.path;
           run.result.workspaceMode = "worktree";
         } else {
-          run.result.workspaceMode = "direct";
+          const resolvedRoot = await checkedDirectory(project.workspacePath).catch(() => project.workspacePath!);
+          if (services.coordinator && !services.coordinator.claim("directory:" + resolvedRoot)) {
+            throw new AutomationBlocked("Project directory in use. Wait or choose an isolated worktree.");
+          }
+          try {
+            const allProjects = await projects.listProjects();
+            const projectById = new Map(allProjects.map((entry) => [entry.id, entry]));
+            for (const other of await services.tasks.listTasks()) {
+              if (other.status !== "running" || other.execution?.isolated) continue;
+              const otherPath =
+                other.execution?.directory ??
+                (other.projectId ? projectById.get(other.projectId)?.workspacePath : null);
+              if (otherPath && (await checkedDirectory(otherPath).catch(() => otherPath)) === resolvedRoot) {
+                throw new AutomationBlocked(
+                  `Project directory in use by "${other.title.slice(0, 60)}". Wait or choose an isolated worktree.`
+                );
+              }
+            }
+            for (const { automation: otherAuto, run: otherRun } of automations.listRunning()) {
+              if (
+                otherRun.id === run.id ||
+                otherAuto.config.mode !== "execute" ||
+                otherAuto.config.workspaceMode === "worktree" ||
+                otherRun.result.workspaceMode === "worktree"
+              ) {
+                continue;
+              }
+              const otherPath =
+                otherAuto.config.authorizedWorkspace ?? projectById.get(otherAuto.projectId)?.workspacePath;
+              if (otherPath && (await checkedDirectory(otherPath).catch(() => otherPath)) === resolvedRoot) {
+                throw new AutomationBlocked(
+                  `Project directory in use by "${otherAuto.config.name.slice(0, 60)}". Wait or choose an isolated worktree.`
+                );
+              }
+            }
+            run.result.workspaceMode = "direct";
+            automations.update(run);
+          } finally {
+            services.coordinator?.release("directory:" + resolvedRoot);
+          }
           protectedDirtyFiles = await snapshotDirtyFiles(project.workspacePath);
         }
       }
@@ -776,6 +867,14 @@ export function createAutomations(services: Services & ExecutorResolver) {
           ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {})
         }));
       const guardrailSections: string[] = [];
+      if (isolatedWorkspace) {
+        guardrailSections.push(
+          "[Isolated Git Worktree]",
+          isolatedBaseBranch
+            ? `You are executing inside an isolated detached Git worktree based on "${isolatedBaseBranch}". To publish commits without touching the main working tree, commit normally and push with "git push origin HEAD:${isolatedBaseBranch}" (or your target remote branch).`
+            : "You are executing inside an isolated detached Git worktree. Commit normally and push with an explicit refspec (for example: git push origin HEAD:<branch>) if publishing is required."
+        );
+      }
       if (protectedDirtyFiles.size > 0) {
         const listed = [...protectedDirtyFiles.keys()].slice(0, 40).map(file => `- ${file}`).join("\n");
         const more = protectedDirtyFiles.size > 40 ? `\n- ...and ${protectedDirtyFiles.size - 40} more` : "";
@@ -825,9 +924,9 @@ export function createAutomations(services: Services & ExecutorResolver) {
             controller,
             onProgress: (snapshot) => {
               if (snapshot.trace?.length) {
-                run.result.trace = snapshot.trace.slice(-160);
+                run.result.trace = capTracePreservingUsage(snapshot.trace, 160);
                 run.result.traceCount = run.result.trace.length;
-                run.result.usage = summarizeTraceUsage(run.result.trace);
+                run.result.usage = summarizeTraceUsage(snapshot.trace);
                 if (singleTokenBudget && !budgetExceededReason) {
                   const used = sumTraceTokens(snapshot.trace);
                   if (used >= singleTokenBudget) {
@@ -901,7 +1000,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
               if (wrapRes.output.trim()) {
                 wrappedOutput = wrapRes.output;
                 if (wrapRes.trace.length) {
-                  run.result.trace = [...(priorTrace ?? []), ...wrapRes.trace].slice(-300);
+                  run.result.trace = capTracePreservingUsage([...(priorTrace ?? []), ...wrapRes.trace], 300);
                 }
                 if (wrapRes.sessionId) {
                   run.result.sessionId = wrapRes.sessionId;
@@ -998,9 +1097,9 @@ export function createAutomations(services: Services & ExecutorResolver) {
               controller,
               onProgress: (snapshot) => {
                 if (snapshot.trace?.length) {
-                  step.trace = snapshot.trace.slice(-120);
+                  step.trace = capTracePreservingUsage(snapshot.trace, 120);
                   step.traceCount = step.trace.length;
-                  step.usage = summarizeTraceUsage(step.trace);
+                  step.usage = summarizeTraceUsage(snapshot.trace);
                 }
                 if (snapshot.output?.trim()) {
                   step.liveOutput = snapshot.output.trim().slice(-1500);
@@ -1483,7 +1582,7 @@ export function createAutomations(services: Services & ExecutorResolver) {
       } else if (cause && typeof cause === "object") {
         const cliCtx = cause as LocalCliErrorContext;
         if (cliCtx.trace?.length) {
-          run.result.trace = cliCtx.trace.slice(-300);
+          run.result.trace = capTracePreservingUsage(cliCtx.trace, 300);
         }
         if (cliCtx.sessionId) {
           run.result.sessionId = cliCtx.sessionId;
@@ -1526,7 +1625,11 @@ export function createAutomations(services: Services & ExecutorResolver) {
       }
     } finally {
       if (isolatedWorkspace) {
-        const hasPending = await worktreeHasPendingWork(isolatedWorkspace.path, isolatedWorkspace.base);
+        const hasPending = await worktreeHasPendingWork(
+          isolatedWorkspace.path,
+          isolatedWorkspace.base,
+          isolatedBaseBranch
+        );
         if (hasPending) {
           run.result.worktreePath = isolatedWorkspace.path;
         } else {
@@ -1551,6 +1654,19 @@ export function createAutomations(services: Services & ExecutorResolver) {
       config.notify === "always" || (config.notify === "changes" && shouldNotifyChanges)
     );
     automations.update(run);
+    // If a long run overran its next scheduled slot, advance nextAt from finish time to avoid back-to-back runs.
+    const latestItem = automations.list(projectId).find((entry) => entry.id === item.id);
+    const finishedMs = Date.parse(run.finishedAt);
+    if (
+      latestItem?.enabled &&
+      Number.isFinite(finishedMs) &&
+      Date.parse(latestItem.nextAt) <= finishedMs
+    ) {
+      automations.save({
+        ...latestItem,
+        nextAt: nextAt(latestItem.config, finishedMs)
+      });
+    }
     changed(projectId, item.id, run.id);
     if (run.unread) {
       await services.dispatchProjectPublishers({

@@ -112,13 +112,13 @@ export function toExecutionSettings(row: ExecutionSettingsRow): ExecutionSetting
     localCliPermissionMode:
       (row.localCliPermissionMode as LocalCliPermissionMode | null) ??
       "auto-approve",
-    maxWorkflowDurationSeconds: row.maxWorkflowDurationSeconds ?? 3600,
+    maxWorkflowDurationSeconds: row.maxWorkflowDurationSeconds ?? 14400,
     modelApiKey: row.modelApiKey,
     modelBaseUrl: row.modelBaseUrl,
     modelConfigs,
     modelName: row.modelName,
     modelProvider: row.modelProvider as ModelProviderKind,
-    nodeTimeoutSeconds: row.nodeTimeoutSeconds ?? 600,
+    nodeTimeoutSeconds: row.nodeTimeoutSeconds ?? 1800,
     dynamicStrategy: row.dynamicStrategy,
     updatedAt: row.updatedAt
   };

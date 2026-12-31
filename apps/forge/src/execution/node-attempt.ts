@@ -12,11 +12,12 @@ export async function executeNodeAttempt(
 ) {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, input.signal]);
-  const budgetSeconds = input.settings.maxWorkflowDurationSeconds ?? 3600;
+  const budgetSeconds = input.settings.maxWorkflowDurationSeconds ?? 14400;
   const deadline = Date.parse(input.workflowRun.createdAt) + budgetSeconds * 1000;
+  const hasBudget = budgetSeconds > 0 && Number.isFinite(deadline);
   const watchProgress = input.workflowFile.id === "direct-task" &&
     input.node.type === "direct-agent" && input.executor?.executorType === "local-cli" &&
-    input.node.exit.timeoutSeconds === undefined && budgetSeconds > 0 && Number.isFinite(deadline);
+    input.node.exit.timeoutSeconds === undefined;
   let latestTrace: NodeRunTraceItem[] = [];
   let latestSessionId = input.nodeRun.sessionId ?? null;
   let pending: NodeExecutionProgress | undefined;
@@ -116,8 +117,8 @@ export async function executeNodeAttempt(
   const budgetError = new Error(`Workflow duration budget exceeded (${budgetSeconds}s)`);
   const expireBudget = () => controller.abort(budgetError);
   const remainingMs = deadline - Date.now();
-  if (watchProgress && remainingMs <= 0) expireBudget();
-  const budgetTimer = watchProgress && remainingMs > 0
+  if (watchProgress && hasBudget && remainingMs <= 0) expireBudget();
+  const budgetTimer = watchProgress && hasBudget && remainingMs > 0
     ? setTimeout(expireBudget, remainingMs).unref() : undefined;
   let rejectAbort: (reason: unknown) => void;
   const aborted = new Promise<never>((_, reject) => { rejectAbort = reject; });

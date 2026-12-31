@@ -92,7 +92,7 @@ describe("project automations", () => {
     expect(workflowRuns[0].nodeRuns[0].status).toBe("succeeded");
     expect(workflowRuns[0].nodeRuns[0].errorMessage).toBeNull();
     expect(workflowRuns[0].nodeRuns[0].output).toContain("partial");
-    expect(workflowRuns[0].nodeRuns[0].sessionId).toBeNull();
+    expect(workflowRuns[0].nodeRuns[0].sessionId).toBe("thread");
     expect(repo.history(id)[0]?.result.sessionId).toBe("thread");
     const network = { codexSandbox: "workspace-write-network" };
     expect((await save(network)).status).toBe(400);
@@ -1318,5 +1318,141 @@ describe("project automations", () => {
     expect(repo.history(id)[0]?.result.summary).toBe(
       'Local CLI "Codex CLI" timed out after 1800s without progress'
     );
+  });
+
+  it("enforces workspace mutual exclusion between direct automations and direct tasks, guides worktree pushes, applies overrun cooldown, and preserves usage across >300 trace items", async () => {
+    const repoDir = await mkdtemp(join(tmpdir(), "forge-auto-lock-"));
+    try {
+      execFileSync("git", ["init", "-b", "main"], { cwd: repoDir });
+      execFileSync("git", ["config", "user.email", "test@forge.local"], { cwd: repoDir });
+      execFileSync("git", ["config", "user.name", "Forge Test"], { cwd: repoDir });
+      await writeFile(join(repoDir, "README.md"), "hello\n");
+      execFileSync("git", ["add", "."], { cwd: repoDir });
+      execFileSync("git", ["commit", "-m", "init"], { cwd: repoDir });
+
+      let releaseDirectAuto!: () => void;
+      let directAutoStarted!: () => void;
+      const directAutoGate = new Promise<void>((resolve) => { releaseDirectAuto = resolve; });
+      const directAutoReady = new Promise<void>((resolve) => { directAutoStarted = resolve; });
+      let worktreePrompt = "";
+
+      const repo = createSqliteAutomationRepository();
+      const app = createApp({
+        enableCronScheduler: false,
+        automationRepository: repo,
+        localCliExecutor: async (input) => {
+          if (input.prompt.includes("hold-direct-lock")) {
+            directAutoStarted();
+            await directAutoGate;
+            const manyTrace = [
+              {
+                id: "usage-early",
+                kind: "status" as const,
+                title: "Tokens · 9000",
+                status: "succeeded" as const,
+                usage: { total: 9000, costUsd: 0.12, model: "gpt-5-codex" }
+              },
+              ...Array.from({ length: 340 }, (_, idx) => ({
+                id: `cmd-${idx}`,
+                kind: "command" as const,
+                title: `step ${idx}`,
+                status: "succeeded" as const
+              }))
+            ];
+            input.onProgress?.({ output: "done", sessionId: "s-lock", trace: manyTrace });
+            return {
+              stdout: JSON.stringify({ status: "succeeded", summary: "Direct run done", findings: [] }),
+              stderr: "",
+              exitCode: 0,
+              durationMs: 20,
+              command: "codex",
+              args: [],
+              trace: manyTrace,
+              sessionId: "s-lock"
+            };
+          }
+          if (input.prompt.includes("worktree-push-check")) {
+            worktreePrompt = input.prompt;
+          }
+          return {
+            stdout: JSON.stringify({ status: "succeeded", summary: "OK", findings: [] }),
+            stderr: "",
+            exitCode: 0,
+            durationMs: 10,
+            command: "codex",
+            args: [],
+            trace: [],
+            sessionId: null
+          };
+        }
+      });
+
+      const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+      const project = await (await post("/api/projects", {
+        name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: repoDir
+      })).json();
+      const autoPath = `/api/projects/${project.id}/automations`;
+
+      // 1) Start a direct execute automation whose nextAt is already in the past (simulating overrun)
+      const { id: directAutoId } = await (await post(autoPath, {
+        op: "save",
+        authorize: repoDir,
+        config: {
+          ...config,
+          name: "Long Patrol",
+          mode: "execute",
+          workspaceMode: "direct",
+          intervalMinutes: 60,
+          goal: "hold-direct-lock"
+        }
+      })).json();
+      const savedDirect = repo.list(project.id).find((a) => a.id === directAutoId)!;
+      repo.save({ ...savedDirect, nextAt: new Date(Date.now() - 120_000).toISOString() });
+      expect((await post(autoPath, { op: "run", id: directAutoId })).status).toBe(202);
+      await directAutoReady;
+
+      // 2) Running a non-isolated Direct Task on the same directory is blocked while direct automation runs
+      const createdTask = await (await post("/api/tasks", {
+        projectId: project.id,
+        title: "Concurrent edit",
+        body: "Edit README",
+        executorType: "local-cli",
+        localCliPreset: "codex",
+        strategy: "quick",
+        isolated: false
+      })).json();
+      const runTaskRes = await post(`/api/tasks/${createdTask.task.id}/run`, {});
+      expect(runTaskRes.status).toBeGreaterThanOrEqual(400);
+      expect(await runTaskRes.text()).toContain("Long Patrol");
+
+      // 3) Meanwhile a worktree automation runs concurrently and receives push refspec guidance
+      const { id: wtAutoId } = await (await post(autoPath, {
+        op: "save",
+        authorize: repoDir,
+        config: {
+          ...config,
+          name: "Isolated Patrol",
+          mode: "execute",
+          workspaceMode: "worktree",
+          goal: "worktree-push-check"
+        }
+      })).json();
+      expect((await post(autoPath, { op: "run", id: wtAutoId })).status).toBe(202);
+      await vi.waitFor(() => expect(repo.history(wtAutoId)[0]?.status).toBe("succeeded"));
+      expect(worktreePrompt).toContain("[Isolated Git Worktree]");
+      expect(worktreePrompt).toContain("git push origin HEAD:main");
+
+      // 4) Finish the overrun direct automation: usage is preserved despite >300 trace items,
+      //    and nextAt advances past finish time so it will not back-to-back rerun immediately.
+      releaseDirectAuto();
+      await vi.waitFor(() => expect(repo.history(directAutoId)[0]?.status).toBe("succeeded"));
+      const finishedRun = repo.history(directAutoId)[0]!;
+      expect(finishedRun.result.usage).toMatchObject({ total: 9000, costUsd: 0.12, model: "gpt-5-codex" });
+      expect(finishedRun.result.trace?.some((item) => item.id === "usage-early")).toBe(true);
+      const afterOverrun = repo.list(project.id).find((a) => a.id === directAutoId)!;
+      expect(Date.parse(afterOverrun.nextAt)).toBeGreaterThan(Date.parse(finishedRun.finishedAt!) + 30 * 60_000);
+    } finally {
+      await rm(repoDir, { recursive: true, force: true });
+    }
   });
 });

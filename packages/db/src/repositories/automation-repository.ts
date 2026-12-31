@@ -106,6 +106,17 @@ export function createAutomationRepository(sqlite: Database.Database) {
       return !!db.select({ id: automationRuns.id }).from(automationRuns)
         .where(and(eq(automationRuns.automationId, id), running)).get();
     },
+    listRunning(): Array<{ automation: Automation; run: AutomationRun }> {
+      const rows = db.select().from(automationRuns).where(running).all();
+      const result: Array<{ automation: Automation; run: AutomationRun }> = [];
+      for (const run of rows) {
+        const automation = db.select().from(automations).where(eq(automations.id, run.automationId)).get();
+        if (automation) {
+          result.push({ automation, run });
+        }
+      }
+      return result;
+    },
     getRun(runId: string): AutomationRun | null {
       return db.select().from(automationRuns).where(eq(automationRuns.id, runId)).get() ?? null;
     },
@@ -196,11 +207,50 @@ export function createAutomationRepository(sqlite: Database.Database) {
       for (const run of db.select().from(automationRuns).where(running).all()) {
         if (!shouldRecover(run.automationId)) continue;
         const item = db.select().from(automations).where(eq(automations.id, run.automationId)).get();
+        const excerpt = extractRecoveredProgress(run.result);
+        const nextResult = {
+          ...run.result,
+          summary: excerpt
+            ? `Server stopped during execution. Preserved progress before restart:\n\n${excerpt}`
+            : "Server stopped during execution. Check before retrying."
+        };
+        delete nextResult.liveOutput;
         db.update(automationRuns).set({
-          finishedAt: new Date().toISOString(), status: "failed", unread: item?.config.notify !== "never",
-          result: { ...run.result, summary: "Server stopped during execution. Check before retrying." }
+          finishedAt: new Date().toISOString(),
+          status: excerpt ? "partial" : "failed",
+          unread: item?.config.notify !== "never",
+          result: nextResult
         }).where(eq(automationRuns.id, run.id)).run();
       }
     }
   };
+}
+
+function extractRecoveredProgress(result: AutomationRun["result"]): string | null {
+  if (result.liveOutput?.trim()) {
+    return result.liveOutput.trim().slice(0, 4000);
+  }
+  const completedSteps = (result.steps ?? []).filter((step) => step.status === "succeeded");
+  if (completedSteps.length > 0) {
+    return completedSteps
+      .map((step) => `### ${step.label}${step.duty ? ` (${step.duty})` : ""}\n${(step.output ?? "").trim().slice(0, 1500)}`)
+      .join("\n\n")
+      .slice(0, 4000);
+  }
+  const reasoningNotes: string[] = [];
+  for (const item of result.trace ?? []) {
+    if (item.status !== "succeeded" || item.kind !== "reasoning") continue;
+    const text = (item.output?.trim() || item.title?.trim() || "").replace(/\s+/g, " ");
+    if (text && !reasoningNotes.includes(text)) {
+      reasoningNotes.push(text);
+    }
+  }
+  if (reasoningNotes.length > 0) {
+    return reasoningNotes.slice(-5).map((note) => `- ${note}`).join("\n").slice(0, 4000);
+  }
+  const completedCommands = (result.trace ?? [])
+    .filter((item) => item.status === "succeeded" && item.title?.trim())
+    .slice(-5)
+    .map((item) => `- ${item.title.trim()}`);
+  return completedCommands.length > 0 ? completedCommands.join("\n").slice(0, 4000) : null;
 }

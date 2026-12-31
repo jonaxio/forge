@@ -31,7 +31,7 @@ const updateExecutionSettingsSchema = z.object({
   localCliExtraArgs: z.string().trim().optional(),
   localCliModel: z.string().trim().optional(),
   localCliPermissionMode: z.enum(localCliPermissionModes).optional(),
-  maxWorkflowDurationSeconds: z.number().int().min(30).max(86400).optional(),
+  maxWorkflowDurationSeconds: z.union([z.literal(0), z.number().int().min(30).max(86400)]).optional(),
   modelApiKey: z.string().trim().optional(),
   modelBaseUrl: z.string().trim().min(1).optional(),
   modelName: z.string().trim().min(1).optional(),

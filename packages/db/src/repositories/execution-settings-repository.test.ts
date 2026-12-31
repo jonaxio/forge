@@ -319,4 +319,47 @@ describe("ExecutionSettingsRepository", () => {
       sqlite.close();
     }
   });
+
+  it("defaults long-running CLI timeouts to 1800s/14400s and migrates legacy defaults once without overriding custom choices", async () => {
+    const freshSqlite = new Database(":memory:");
+    try {
+      const freshRepo = createExecutionSettingsRepository(freshSqlite);
+      const fresh = await freshRepo.getExecutionSettings();
+      expect(fresh.nodeTimeoutSeconds).toBe(1800);
+      expect(fresh.maxWorkflowDurationSeconds).toBe(14400);
+    } finally {
+      freshSqlite.close();
+    }
+
+    const legacySqlite = new Database(":memory:");
+    try {
+      // Simulate an older DB before long_running_timeout_defaults_v1 existed
+      const initialRepo = createExecutionSettingsRepository(legacySqlite);
+      await initialRepo.getExecutionSettings();
+      legacySqlite
+        .prepare("UPDATE execution_settings SET node_timeout_seconds = 600, max_workflow_duration_seconds = 3600 WHERE id = 'default'")
+        .run();
+      legacySqlite
+        .prepare("DELETE FROM schema_migrations WHERE id = 'long_running_timeout_defaults_v1'")
+        .run();
+
+      // Re-opening applies the one-time upgrade from legacy defaults
+      const upgradedRepo = createExecutionSettingsRepository(legacySqlite);
+      const upgraded = await upgradedRepo.getExecutionSettings();
+      expect(upgraded.nodeTimeoutSeconds).toBe(1800);
+      expect(upgraded.maxWorkflowDurationSeconds).toBe(14400);
+
+      // If the user explicitly sets 600/3600 afterwards, a second re-open must NOT overwrite it
+      await upgradedRepo.updateExecutionSettings({
+        nodeTimeoutSeconds: 600,
+        maxWorkflowDurationSeconds: 3600
+      });
+      const reopenedRepo = createExecutionSettingsRepository(legacySqlite);
+      const reopened = await reopenedRepo.getExecutionSettings();
+      expect(reopened.nodeTimeoutSeconds).toBe(600);
+      expect(reopened.maxWorkflowDurationSeconds).toBe(3600);
+    } finally {
+      legacySqlite.close();
+    }
+  });
 });

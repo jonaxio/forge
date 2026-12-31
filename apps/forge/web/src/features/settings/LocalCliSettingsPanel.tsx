@@ -279,19 +279,20 @@ export function LocalCliSettingsPanel({
               max={86400}
               min={10}
               onChange={(event) =>
-                onChangeNodeTimeoutSeconds(Number(event.target.value) || 600)
+                onChangeNodeTimeoutSeconds(Number(event.target.value) || 1800)
               }
               value={nodeTimeoutSeconds}
             />
           </label>
           <label>
-            {isZh ? "工作流总时长上限（秒）" : "Workflow max duration (seconds)"}
+            {isZh ? "工作流总时长上限（秒，0 为不限）" : "Workflow max duration (seconds, 0 = unlimited)"}
             <ForgeNumberInput
               max={86400}
-              min={30}
-              onChange={(event) =>
-                onChangeMaxWorkflowDurationSeconds(Number(event.target.value) || 3600)
-              }
+              min={0}
+              onChange={(event) => {
+                const parsed = Number(event.target.value);
+                onChangeMaxWorkflowDurationSeconds(Number.isFinite(parsed) && parsed >= 0 ? parsed : 14400);
+              }}
               value={maxWorkflowDurationSeconds}
             />
           </label>

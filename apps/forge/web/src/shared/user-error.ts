@@ -35,7 +35,7 @@ const guidance: [RegExp, string, string][] = [
   [/^Select a Local CLI with read-only support or a Model API/,
     "请选择支持只读的本地 CLI 或模型 API。",
     "Select a Local CLI with read-only support or a Model API."],
-  [/^Server stopped during execution/, "服务在执行期间停止，请检查后再重试。", "Server stopped during execution. Check before retrying."],
+  [/^Server stopped during execution\. Check before retrying\.?$/, "服务在执行期间停止，请检查后再重试。", "Server stopped during execution. Check before retrying."],
   [/^(failed to fetch|fetch failed|load failed|NetworkError when attempting to fetch resource\.?)$/i,
     "连接中断。请检查网络和 Forge 服务，刷新页面确认操作结果。",
     "Connection lost. Check your network and Forge server, then refresh to confirm the result."],
@@ -187,8 +187,8 @@ export function formatFailedAutomationHint(run: AutomationRun, zh: boolean): str
   if (run.status !== "failed" && run.status !== "blocked" && run.status !== "partial") return null;
   if (run.result.codexSandbox && run.result.codexSandbox !== "workspace-write" && run.result.sessionId) {
     return zh
-      ? "继续对话时保留报告和执行步骤，并开启新会话，避免继承自动化的额外权限。"
-      : "Continuing keeps the report and steps in a fresh session so extra permissions stay with this automation.";
+      ? "已保留中断前的 CLI 会话与步骤记录，点击「继续对话」将在工作区只写沙箱下安全续接上下文。"
+      : "CLI session and steps were saved — clicking Continue conversation resumes the context safely inside the workspace-write sandbox.";
   }
   if (run.result.sessionId) {
     if (run.result.mode === "execute") {

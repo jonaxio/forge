@@ -10,7 +10,7 @@ import {
   type LocalCliPresetId
 } from "@forge/core";
 import { spawn } from "node:child_process";
-import { accessSync, constants, readdirSync, statSync } from "node:fs";
+import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
@@ -117,6 +117,40 @@ export function stripAnsi(text: string): string {
 
 const resolvedBinaryCache = new Map<string, string>();
 const MAX_STREAM_RAW_FALLBACK_CHARS = 256 * 1024;
+const MAX_SILENT_CPU_EXTENSIONS = 2;
+
+function readProcessGroupCpuTicks(pgid: number): number | null {
+  if (process.platform !== "linux" || !Number.isInteger(pgid) || pgid <= 0) {
+    return null;
+  }
+  try {
+    let total = 0;
+    let found = false;
+    for (const entry of readdirSync("/proc")) {
+      if (!/^\d+$/.test(entry)) continue;
+      let statText: string;
+      try {
+        statText = readFileSync(`/proc/${entry}/stat`, "utf8");
+      } catch {
+        continue;
+      }
+      const closeParen = statText.lastIndexOf(")");
+      if (closeParen < 0) continue;
+      const fields = statText.slice(closeParen + 2).trim().split(/\s+/);
+      // fields[0]=state (3), [1]=ppid (4), [2]=pgrp (5), [11]=utime (14), [12]=stime (15)
+      if (Number(fields[2]) !== pgid) continue;
+      const utime = Number(fields[11]);
+      const stime = Number(fields[12]);
+      if (Number.isFinite(utime) && Number.isFinite(stime)) {
+        total += utime + stime;
+        found = true;
+      }
+    }
+    return found ? total : null;
+  } catch {
+    return null;
+  }
+}
 
 function nvmBins(env: NodeJS.ProcessEnv, home: string) {
   const root = join(env.NVM_DIR || join(home, ".nvm"), "versions", "node");
@@ -458,6 +492,12 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
       }
     }
 
+    let lastCpuTicks =
+      idleTimeoutMs > 0 && useProcessGroup && child.pid
+        ? readProcessGroupCpuTicks(child.pid) ?? 0
+        : null;
+    let silentCpuExtensions = 0;
+
     const timeoutHandle =
       timeoutMs > 0
         ? setTimeout(() => {
@@ -469,6 +509,15 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
     const idleHandle =
       idleTimeoutMs > 0
         ? setTimeout(() => {
+            if (useProcessGroup && child.pid && silentCpuExtensions < MAX_SILENT_CPU_EXTENSIONS) {
+              const currentTicks = readProcessGroupCpuTicks(child.pid);
+              if (currentTicks !== null && lastCpuTicks !== null && currentTicks - lastCpuTicks >= 5) {
+                lastCpuTicks = currentTicks;
+                silentCpuExtensions += 1;
+                idleHandle?.refresh();
+                return;
+              }
+            }
             timedOut = "idle";
             killChild();
           }, idleTimeoutMs)
@@ -517,6 +566,10 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
         ? snapshot.outputChanged || snapshot.traceChanged
         : chunk.trim().length > 0;
       if (madeProgress) {
+        silentCpuExtensions = 0;
+        if (idleTimeoutMs > 0 && useProcessGroup && child.pid) {
+          lastCpuTicks = readProcessGroupCpuTicks(child.pid) ?? lastCpuTicks;
+        }
         idleHandle?.refresh();
       }
       if (input.onProgress && (snapshot.outputChanged || snapshot.traceChanged)) {

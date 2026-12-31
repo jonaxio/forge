@@ -79,6 +79,7 @@ function getFinalTaskForRequirement(tasks: Task[]) {
 }
 
 export function registerRequirementRoutes(api: Hono, {
+    automations,
     coordinator,
     workflowFiles,
     workflowRuns,
@@ -394,6 +395,23 @@ export function registerRequirementRoutes(api: Hono, {
           const otherPath = other.execution?.directory ?? (await getProjectDefaults(other))?.workspacePath;
           if (otherPath && await checkedDirectory(otherPath).catch(() => null) === root) {
             throw new Error("Project directory in use. Wait or choose an isolated worktree.");
+          }
+        }
+        const projectById = new Map((await projects.listProjects()).map((project) => [project.id, project]));
+        for (const { automation, run } of automations.listRunning()) {
+          if (
+            automation.config.mode !== "execute" ||
+            automation.config.workspaceMode === "worktree" ||
+            run.result.workspaceMode === "worktree"
+          ) {
+            continue;
+          }
+          const autoPath =
+            automation.config.authorizedWorkspace ?? projectById.get(automation.projectId)?.workspacePath;
+          if (autoPath && await checkedDirectory(autoPath).catch(() => null) === root) {
+            throw new Error(
+              `Project directory in use by "${automation.config.name.slice(0, 60)}". Wait or choose an isolated worktree.`
+            );
           }
         }
         if (!linkedTasks.length || linkedTasks.some(task => !isTaskExecutionFinished(task))) {

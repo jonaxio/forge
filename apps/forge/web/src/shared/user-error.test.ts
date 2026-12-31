@@ -80,7 +80,10 @@ describe("userError", () => {
     expect(formatFailedAutomationHint({
       ...resumableFailedRun, status: "partial",
       result: { ...resumableFailedRun.result, codexSandbox: "danger-full-access" }
-    }, true)).toContain("开启新会话");
+    }, true)).toContain("工作区只写沙箱下安全续接上下文");
+    expect(
+      userError("Server stopped during execution. Preserved progress before restart:\n\n- Fixed bug abc123", "zh")
+    ).toContain("Fixed bug abc123");
 
     expect(
       formatLegacyPeerWarning([{ port: 18666, revision: null, legacySchedulerRisk: true }], true)

@@ -379,6 +379,7 @@ export async function executeTaskWorkflowNodeWithExecutor(
             }
           : undefined,
         permissionMode: readOnly ? "default" : effectiveSettings.localCliPermissionMode,
+        codexSandbox: !readOnly && presetId === "codex" ? "workspace-write" : undefined,
         presetId,
         prompt: labelImages((useSessionId ? memory : "") + prompt, attached),
         images: attached,

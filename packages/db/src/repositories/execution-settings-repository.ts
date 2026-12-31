@@ -47,13 +47,13 @@ async function ensureExecutionSettings(
     localCliExtraArgs: "",
     localCliModel: "",
     localCliPermissionMode: "auto-approve",
-    maxWorkflowDurationSeconds: 3600,
+    maxWorkflowDurationSeconds: 14400,
     modelApiKey: "",
     modelBaseUrl: modelProviderDefaults["openai-compatible"].baseUrl,
     modelConfigs: [],
     modelName: modelProviderDefaults["openai-compatible"].modelName,
     modelProvider: "openai-compatible",
-    nodeTimeoutSeconds: 600,
+    nodeTimeoutSeconds: 1800,
     dynamicStrategy: false,
     updatedAt: now
   };

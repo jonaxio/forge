@@ -290,13 +290,13 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
     db,
     "execution_settings",
     "node_timeout_seconds",
-    "INTEGER NOT NULL DEFAULT 600"
+    "INTEGER NOT NULL DEFAULT 1800"
   );
   ensureSqliteColumn(
     db,
     "execution_settings",
     "max_workflow_duration_seconds",
-    "INTEGER NOT NULL DEFAULT 3600"
+    "INTEGER NOT NULL DEFAULT 14400"
   );
   ensureSqliteColumn(
     db,
@@ -311,6 +311,7 @@ export function initializeSqliteSchema(db: BetterSQLite3Database, sqlite: Databa
     "TEXT NOT NULL DEFAULT ''"
   );
   migrateNormalizedLocalCliConfigs(sqlite);
+  migrateLegacyTimeoutDefaults(sqlite);
   db.run(`
     CREATE TABLE IF NOT EXISTS project_triggers (
       id TEXT PRIMARY KEY NOT NULL,
@@ -736,6 +737,33 @@ export function migrateNormalizedLocalCliConfigs(sqlite: Database.Database) {
         // Ignore malformed executor_assignments.
       }
     }
+  }).immediate();
+}
+
+function migrateLegacyTimeoutDefaults(sqlite: Database.Database) {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id TEXT PRIMARY KEY NOT NULL,
+      applied_at TEXT NOT NULL
+    )
+  `);
+  const migrationId = "long_running_timeout_defaults_v1";
+  const applied = sqlite
+    .prepare("SELECT id FROM schema_migrations WHERE id = ?")
+    .get(migrationId);
+  if (applied) {
+    return;
+  }
+  sqlite.transaction(() => {
+    sqlite
+      .prepare("UPDATE execution_settings SET node_timeout_seconds = 1800 WHERE node_timeout_seconds = 600")
+      .run();
+    sqlite
+      .prepare("UPDATE execution_settings SET max_workflow_duration_seconds = 14400 WHERE max_workflow_duration_seconds = 3600")
+      .run();
+    sqlite
+      .prepare("INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, ?)")
+      .run(migrationId, new Date().toISOString());
   }).immediate();
 }
 

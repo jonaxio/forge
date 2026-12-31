@@ -79,3 +79,56 @@ it("upgrades existing projects twice, claims one run and preserves enabled state
   expect(repo.list("p")).toEqual([]);
   sqlite.close();
 });
+
+it("lists running automations and preserves completed progress as partial during crash recovery", () => {
+  const sqlite = new Database(":memory:");
+  const repo = createAutomationRepository(sqlite);
+  repo.save({
+    id: "patrol", projectId: "p", nextAt: "2026", enabled: true,
+    config: { name: "Patrol", goal: "Check", intervalMinutes: 60, mode: "execute", notify: "changes", modelConfigId: null }
+  });
+  const started = repo.start({
+    id: "run-1",
+    automationId: "patrol",
+    startedAt: "2026-12-31T10:00:00.000Z",
+    finishedAt: null,
+    status: "running",
+    unread: false,
+    result: {
+      mode: "execute",
+      summary: "",
+      findings: [],
+      sessionId: "sess-crash-1",
+      trace: [
+        {
+          id: "r1",
+          kind: "reasoning",
+          title: "Patched bug",
+          output: "Committed fix abc1234 and verified E2E.",
+          status: "succeeded"
+        }
+      ]
+    }
+  });
+  expect(started).not.toBeNull();
+  expect(repo.listRunning()).toEqual([
+    expect.objectContaining({
+      automation: expect.objectContaining({ id: "patrol" }),
+      run: expect.objectContaining({ id: "run-1" })
+    })
+  ]);
+
+  repo.recover();
+  expect(repo.listRunning()).toEqual([]);
+  const [recovered] = repo.history("patrol");
+  expect(recovered).toMatchObject({
+    status: "partial",
+    unread: true,
+    result: {
+      sessionId: "sess-crash-1"
+    }
+  });
+  expect(recovered?.result.summary).toContain("Server stopped during execution.");
+  expect(recovered?.result.summary).toContain("abc1234");
+  sqlite.close();
+});

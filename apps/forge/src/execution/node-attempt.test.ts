@@ -106,4 +106,25 @@ describe("executeNodeAttempt", () => {
     expect(result.output).toBe("ABC");
     expect(spy).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps progress watching active when maxWorkflowDurationSeconds is 0 (unlimited)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { workflowRuns, input } = await fixture();
+      input.settings = { maxWorkflowDurationSeconds: 0 } as never;
+      const attempt = executeNodeAttempt(async ({ onProgress, timeoutMs }) => {
+        for (const step of ["s1", "s2", "s3", "s4"]) {
+          await new Promise(resolve => setTimeout(resolve, 4000));
+          onProgress?.({ output: step });
+        }
+        return String(timeoutMs);
+      }, workflowRuns, input);
+      await vi.advanceTimersByTimeAsync(16000);
+      const result = await attempt;
+      expect(result.executionError).toBeNull();
+      expect(result.output).toBe("0");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

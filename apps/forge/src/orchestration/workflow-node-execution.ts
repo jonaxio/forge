@@ -39,7 +39,7 @@ export function createNodeExecution({
       input.workspacePath ??
       (resolveWorkspacePath ? await resolveWorkspacePath(input.task) : null);
     const nodeTimeoutSeconds =
-      input.node.exit.timeoutSeconds ?? input.settings.nodeTimeoutSeconds ?? 600;
+      input.node.exit.timeoutSeconds ?? input.settings.nodeTimeoutSeconds ?? 1800;
     const timeoutMs = Math.max(1, nodeTimeoutSeconds) * 1000;
 
     let currentNodeRun = input.nodeRun;
@@ -65,7 +65,7 @@ export function createNodeExecution({
         const latestRun = await workflowRuns.getWorkflowRun(input.workflowRun.id);
         if (latestRun?.status !== "running" || controller.signal.aborted) return;
 
-        const maxDurationSeconds = input.settings.maxWorkflowDurationSeconds ?? 3600;
+        const maxDurationSeconds = input.settings.maxWorkflowDurationSeconds ?? 14400;
         if (maxDurationSeconds > 0) {
           const elapsedMs = Date.now() - Date.parse(input.workflowRun.createdAt);
           if (Number.isFinite(elapsedMs) && elapsedMs > maxDurationSeconds * 1000) {

@@ -357,15 +357,15 @@ export function registerAutomationRoutes(api: Hono, services: Services & Executo
                     : { ...entry.usage, ...(executorModel ? { model: executorModel } : {}) }
                 }
               : entry);
-            // Codex resume can inherit the original sandbox when the new task uses CLI defaults.
-            const elevated = run.result.codexSandbox && run.result.codexSandbox !== "workspace-write";
+            // Direct Task execution explicitly clamps Codex resumes to workspace-write,
+            // so elevated automation sessions can safely retain their conversation context.
             await workflowRuns.updateNodeRunStatus({
               id: nodeRuns[0]!.id,
               status: nodeStatus,
               attemptCount: 1,
               output: reportMarkdown,
               trace,
-              sessionId: elevated ? null : run.result.sessionId ?? null,
+              sessionId: run.result.sessionId ?? null,
               startedAt: run.startedAt,
               finishedAt: run.finishedAt ?? new Date().toISOString(),
               errorMessage
