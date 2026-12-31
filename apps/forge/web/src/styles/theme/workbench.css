@@ -610,7 +610,7 @@ button.linked-tasks {
   }
 }
 
-/* --- Metric / Progress Ribbon (Obsidian + Tabular Numbers) --- */
+/* --- Metric / Progress Ribbon (Precision Swiss Telemetry Strip) --- */
 
 .progress-ribbon {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -624,19 +624,33 @@ button.linked-tasks {
 }
 
 .progress-ribbon .progress-item {
+  position: relative;
   border: none;
   border-radius: 0;
   border-right: 1px solid var(--forge-border-subtle);
   background: transparent;
-  padding: 12px 18px;
+  padding: 14px 18px;
   gap: 10px;
-  min-height: 62px;
+  min-height: 66px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   color: var(--forge-ink-secondary);
   text-align: left;
   box-shadow: none;
+  transition: background var(--forge-duration-fast) var(--forge-ease);
+}
+
+.progress-ribbon .progress-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--forge-accent), transparent 72%);
+  opacity: 0;
+  transition: opacity var(--forge-duration-fast) var(--forge-ease);
 }
 
 .progress-ribbon .progress-item:last-of-type {
@@ -644,9 +658,12 @@ button.linked-tasks {
 }
 
 .progress-ribbon .progress-item span {
-  font-size: 12px;
+  font-family: var(--forge-font-mono);
+  font-size: 11px;
   font-weight: 600;
-  color: var(--forge-ink-secondary);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--forge-ink-muted);
 }
 
 .progress-ribbon > .mascot-status-message {
@@ -655,22 +672,26 @@ button.linked-tasks {
 
 .progress-item .workspace-icon:last-child {
   margin-left: auto;
-  color: var(--forge-ink-muted);
+  color: var(--forge-ink-subtle);
 }
 
 .progress-ribbon .progress-item strong {
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   color: var(--forge-ink-heading);
 }
 
 .progress-ribbon .progress-item-button:hover:not(:disabled) {
-  background: var(--forge-accent-soft);
+  background: color-mix(in srgb, var(--forge-accent-soft) 65%, transparent);
   border-color: transparent;
   box-shadow: none;
   transform: none;
+}
+
+.progress-ribbon .progress-item-button:hover:not(:disabled)::before {
+  opacity: 1;
 }
 
 .progress-ribbon .progress-item-button:hover:not(:disabled) strong {

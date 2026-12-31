@@ -599,12 +599,20 @@ export function AutomationStageView({
   const [template, setTemplate] = useState("");
   const [removing, setRemoving] = useState(false);
   const [followUp, setFollowUp] = useState("");
+  const followUpInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [runFilter, setRunFilter] = useState<RunFilter>("all");
   const [selectedRunId, setSelectedRunId] = useState(() => linkedRun(automationId));
   const [runDetailsById, setRunDetailsById] = useState<Record<string, AutomationRun>>({});
   const timeline = useRef<HTMLDivElement>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [outdatedPeers, setOutdatedPeers] = useState<OutdatedPeerInstance[]>([]);
+
+  useEffect(() => {
+    const el = followUpInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [followUp, selectedRunId]);
 
   useEffect(() => {
     let active = true;
@@ -1613,29 +1621,63 @@ export function AutomationStageView({
               onKeyDown={handleComposerKeyDown}
               placeholder={
                 zh
-                  ? `针对第 ${runNumberById.get(followUpTargetRun.id)} 次执行（${time(followUpTargetRun.startedAt)}）的结果继续追问或下达指令…（Enter 发送）`
-                  : `Follow up on run #${runNumberById.get(followUpTargetRun.id)} (${time(followUpTargetRun.startedAt)})… (Enter to send)`
+                  ? `针对第 ${runNumberById.get(followUpTargetRun.id)} 次执行继续追问…`
+                  : `Follow up on run #${runNumberById.get(followUpTargetRun.id)}…`
               }
-              rows={2}
+              ref={followUpInputRef}
+              rows={1}
               value={followUp}
             />
             <div className="automation-followup-bar">
-              <small>
-                {followUpTargetRun.result.sessionId
-                  ? zh
-                    ? "将带入本次完整报告、执行步骤与 CLI 会话上下文，转入多轮对话"
-                    : "Opens a full conversation thread with the report, steps, and CLI session context"
-                  : zh
-                    ? "将带入本次完整报告与执行步骤，转入多轮对话"
-                    : "Opens a full conversation thread with the report and execution steps"}
-              </small>
+              <span
+                className="automation-followup-context"
+                data-forge-hint={
+                  followUpTargetRun.result.sessionId
+                    ? zh
+                      ? `第 ${runNumberById.get(followUpTargetRun.id)} 次执行（${time(followUpTargetRun.startedAt)}）· 带入完整报告、执行步骤与 CLI 会话上下文`
+                      : `Run #${runNumberById.get(followUpTargetRun.id)} (${time(followUpTargetRun.startedAt)}) · Includes report, steps, and CLI session context`
+                    : zh
+                      ? `第 ${runNumberById.get(followUpTargetRun.id)} 次执行（${time(followUpTargetRun.startedAt)}）· 带入完整报告与执行步骤`
+                      : `Run #${runNumberById.get(followUpTargetRun.id)} (${time(followUpTargetRun.startedAt)}) · Includes report and execution steps`
+                }
+              >
+                <span className="automation-followup-context-num">
+                  #{runNumberById.get(followUpTargetRun.id)}
+                </span>
+                <span>
+                  {followUpTargetRun.result.sessionId
+                    ? zh
+                      ? "续接会话上下文"
+                      : "Session context"
+                    : zh
+                      ? "带入执行上下文"
+                      : "Run context"}
+                </span>
+              </span>
               <ForgeButton
+                aria-label={busy ? (zh ? "正在转入对话…" : "Opening…") : zh ? "继续对话" : "Send follow-up"}
+                className={`codex-chat-send-btn${followUp.trim() && !busy ? " is-ready" : ""}`}
+                data-forge-hint={zh ? "发送并转入多轮对话 (Enter)" : "Send follow-up (Enter)"}
                 disabled={busy || !followUp.trim()}
                 onClick={() => void handleFollowUpSubmit()}
-                size="sm"
-                variant="ember"
+                type="button"
+                variant="custom"
               >
-                {busy ? (zh ? "正在转入对话…" : "Opening…") : zh ? "继续对话" : "Send follow-up"}
+                <svg
+                  aria-hidden="true"
+                  className="codex-send-arrow"
+                  fill="none"
+                  height="15"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2.2"
+                  viewBox="0 0 16 16"
+                  width="15"
+                >
+                  <path d="M8 13V3" />
+                  <path d="M3.5 7.5L8 3l4.5 4.5" />
+                </svg>
               </ForgeButton>
             </div>
           </div>

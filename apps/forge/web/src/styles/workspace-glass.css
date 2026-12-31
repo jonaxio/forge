@@ -1,31 +1,39 @@
-/* Translucent chrome, with opaque reading surfaces. */
+/* Translucent precision chrome, with anodized opaque reading surfaces. */
 .studio-shell {
-  --forge-bg-canvas: #09090b;
-  --forge-surface-base: #121216;
-  --forge-surface-raised: #1e1e23;
-  --forge-surface-inset: #101013;
-  --forge-surface-hover: #29292e;
-  --forge-border-default: rgb(255 255 255 / .12);
-  --forge-ink-primary: #f5f5f7;
-  --forge-ink-muted: #aeaeb6;
-  --forge-ink-secondary: #d1d1d6;
-  --forge-ink-subtle: #a1a1a8;
-  --glass: linear-gradient(125deg, #ffffff0a, transparent 52%), rgb(27 27 31 / .78);
-  --edge: inset 0 1px #ffffff14, 0 12px 32px #0003;
+  position: relative;
+  isolation: isolate;
+  --glass:
+    linear-gradient(125deg, rgba(255, 255, 255, 0.045), transparent 52%),
+    var(--forge-surface-glass);
+  --edge:
+    var(--forge-specular-top),
+    0 12px 32px rgba(0, 0, 0, 0.24);
   --page-inset: clamp(12px, 1.5vw, 24px);
   --page-max-width: 1400px;
   --page-gutter: max(var(--page-inset), calc((100% - var(--page-max-width)) / 2));
-  --forge-accent: #ff6b1a;
-  background: linear-gradient(152deg, #32241f 0%, #171416 18%, #09090b 52%, #161619 100%) fixed;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  background:
+    radial-gradient(960px 440px at 14% -8%, rgba(255, 107, 26, 0.11), transparent 62%),
+    radial-gradient(760px 360px at 88% -10%, rgba(255, 166, 102, 0.055), transparent 58%),
+    linear-gradient(160deg, #171413 0%, #0e0e10 24%, #0b0b0d 62%, #111114 100%) fixed;
+  font-family: var(--forge-font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   color-scheme: dark;
+}
+.studio-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  opacity: var(--forge-grain-opacity, 0.022);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 .studio-shell .studio-nav, .codex-workspace .codex-sidebar,
 .studio-shell .modal-panel, .studio-shell .requirement-modal,
 .studio-shell .codex-more-popover, .studio-shell .progress-ribbon,
 .studio-shell .attention-inbox-panel {
-  backdrop-filter: blur(30px) saturate(150%);
-  -webkit-backdrop-filter: blur(30px) saturate(150%);
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
   background: var(--glass);
   border: 1px solid var(--forge-border-default);
   box-shadow: var(--edge);
@@ -228,17 +236,40 @@
   box-shadow: inset 0 1px #ffffff0a;
 }
 .codex-workspace .codex-stage {
-  background: linear-gradient(155deg, #201e1f77, #121215ef 52%), #121216;
+  background:
+    radial-gradient(760px 320px at 50% -4%, var(--forge-ember-glow, rgba(255, 107, 26, 0.14)), transparent 70%),
+    linear-gradient(160deg, color-mix(in srgb, var(--forge-surface-raised) 36%, transparent), transparent 46%),
+    var(--forge-surface-base);
   box-shadow: var(--edge);
 }
-.codex-stage .codex-workspace-bar { background: #ffffff03; min-height: 50px; padding: 8px 18px; }
+.codex-stage .codex-workspace-bar {
+  background: color-mix(in srgb, var(--forge-surface-base) 76%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  min-height: 48px;
+  padding: 8px 18px;
+}
 .codex-stage .codex-composer-stage {
-  --composer-inset: 20px;
+  position: relative;
+  --composer-inset: 22px;
   padding: 28px clamp(18px, 2.5vw, 48px);
   justify-content: start;
   gap: 22px;
   isolation: isolate;
   container-type: size;
+}
+.codex-stage .codex-composer-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background-image:
+    linear-gradient(to right, var(--forge-grid-line, rgba(255, 252, 248, 0.032)) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--forge-grid-line, rgba(255, 252, 248, 0.032)) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 72% 62% at 50% 42%, black 18%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 62% at 50% 42%, black 18%, transparent 82%);
 }
 .codex-stage .codex-composer-intro {
   margin-top: max(26px, 50cqh - 172px);
@@ -346,21 +377,46 @@
   align-items: stretch;
 }
 .codex-composer-dock .codex-composer-card {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.045), transparent 58%), #181920e6;
-  backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.055) 0%, transparent 48%),
+    color-mix(in srgb, var(--forge-surface-raised) 88%, var(--forge-bg-canvas));
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border: 1px solid var(--forge-border-default);
   border-radius: 20px;
   max-width: none;
-  padding: 18px var(--composer-inset) 12px;
+  padding: 20px var(--composer-inset) 13px;
   gap: 12px;
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.09), 0 24px 56px rgba(0, 0, 0, 0.34);
+  box-shadow:
+    var(--forge-specular-top),
+    0 24px 60px rgba(0, 0, 0, 0.38);
   transform: none;
+  transition:
+    border-color var(--forge-duration-base) var(--forge-ease),
+    box-shadow var(--forge-duration-base) var(--forge-ease);
+}
+.codex-composer-dock .codex-composer-card::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 16%;
+  right: 16%;
+  height: 1.5px;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 138, 66, 0.85) 50%, transparent);
+  transition: opacity var(--forge-duration-base) var(--forge-ease);
+}
+.codex-composer-dock .codex-composer-card:focus-within::after {
+  opacity: 1;
 }
 .codex-composer-dock .codex-composer-footer {
   padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--forge-border-subtle);
 }
 .composer-image-trigger {
   min-height: 32px;
@@ -443,8 +499,7 @@
 .task-sent-image { width: min(144px, 100%); height: 104px; object-fit: contain; margin: 6px 6px 0 0; }
 .codex-chat-composer-box .task-images { padding: 4px 12px; }
 .codex-chat-composer .codex-chat-composer-box {
-  border-radius: 20px;
-  background: linear-gradient(145deg, #ffffff06, transparent 65%), var(--forge-surface-base);
+  border-radius: 22px;
 }
 .composer-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .composer-pickers button {
@@ -533,7 +588,14 @@
   box-shadow: inset 0 1px #ffffff52, 0 4px 14px #ff6b1a1f; font-weight: 650;
 }
 .codex-stage .codex-thread-ambient { display: none; }
-.codex-thread-view .codex-chat-composer { background: #131317b3; backdrop-filter: blur(24px); }
+.codex-thread-view .codex-chat-composer {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--forge-surface-base) 92%, transparent) 30%,
+    var(--forge-surface-base) 100%
+  );
+}
 .task-review { display: grid; gap: 12px; min-width: 0; }
 .task-review a { color: #ffac76; }
 .task-review button, .task-review summary, .preview-toolbar, .review-stats, .checkpoints > div { display: flex; align-items: center; gap: 7px; }
@@ -609,10 +671,10 @@
   .codex-stage .codex-workspace-bar { padding-inline: 10px; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .studio-shell { --glass: #19191f; }
+  .studio-shell { --glass: var(--forge-surface-base); }
   .studio-shell .codex-composer-card,
   .codex-thread-view .codex-chat-composer,
   .studio-shell .first-project-card,
   .studio-shell .first-project-guide,
-  .studio-shell .codex-empty-card { background: #19191f; backdrop-filter: none; }
+  .studio-shell .codex-empty-card { background: var(--forge-surface-base); backdrop-filter: none; }
 }

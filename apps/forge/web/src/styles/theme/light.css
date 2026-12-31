@@ -1,7 +1,7 @@
 /* ============================================================================
- * Forge Porcelain & Ember — Light Theme (White Surfaces + Ember Orange)
- * Activated via <html data-theme="light">. Leaves the default dark theme
- * untouched while providing cohesive, high-contrast white & orange surfaces.
+ * Forge Precision Atelier — Alabaster Light Finish (Warm Stone & Ember)
+ * Activated via <html data-theme="light">. Editorial architectural stone
+ * canvas, pure ivory surfaces, warm charcoal ink, and International Ember.
  * ============================================================================ */
 
 :root[data-theme="light"] {
@@ -11,31 +11,31 @@
 :root[data-theme="light"],
 :root[data-theme="light"] body {
   background:
-    radial-gradient(1100px 460px at 18% -10%, rgba(255, 107, 26, 0.07), transparent 58%),
-    radial-gradient(880px 380px at 88% -12%, rgba(255, 140, 66, 0.05), transparent 52%),
+    radial-gradient(1100px 460px at 18% -10%, rgba(255, 107, 26, 0.08), transparent 58%),
+    radial-gradient(880px 380px at 88% -12%, rgba(217, 134, 62, 0.06), transparent 52%),
     var(--forge-bg-canvas);
   color: var(--forge-ink-primary);
 }
 
 :root[data-theme="light"] .studio-shell {
-  --forge-bg-canvas: #f5f6f8;
-  --forge-surface-base: #ffffff;
+  --forge-bg-canvas: #f3f1eb;
+  --forge-surface-base: #fcfbf8;
   --forge-surface-raised: #ffffff;
-  --forge-surface-subtle: #f8f9fb;
-  --forge-surface-inset: #f2f4f7;
-  --forge-surface-hover: #ebeef3;
-  --forge-border-subtle: rgba(15, 23, 42, 0.08);
-  --forge-border-default: rgba(15, 23, 42, 0.13);
-  --forge-border-strong: rgba(15, 23, 42, 0.24);
-  --forge-ink-primary: #18181b;
-  --forge-ink-heading: #0f172a;
-  --forge-ink-secondary: #3f3f46;
-  --forge-ink-muted: #5c6270;
-  --forge-ink-subtle: #717787;
+  --forge-surface-subtle: #f7f5f0;
+  --forge-surface-inset: #ece8df;
+  --forge-surface-hover: #e5e0d5;
+  --forge-border-subtle: rgba(28, 25, 21, 0.08);
+  --forge-border-default: rgba(28, 25, 21, 0.13);
+  --forge-border-strong: rgba(28, 25, 21, 0.24);
+  --forge-ink-primary: #1c1b18;
+  --forge-ink-heading: #12110f;
+  --forge-ink-secondary: #434039;
+  --forge-ink-muted: #656159;
+  --forge-ink-subtle: #7c776e;
   --forge-accent: #ff6b1a;
-  --glass: linear-gradient(125deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.78) 52%), rgba(255, 255, 255, 0.86);
-  --edge: inset 0 1px rgba(255, 255, 255, 0.9), 0 8px 24px rgba(15, 23, 42, 0.06);
-  background: linear-gradient(152deg, #fff5ee 0%, #f9fafb 22%, #f5f6f8 58%, #f8f9fb 100%) fixed;
+  --glass: linear-gradient(125deg, rgba(255, 254, 251, 0.90), rgba(250, 248, 242, 0.82) 52%), rgba(252, 251, 248, 0.88);
+  --edge: inset 0 1px rgba(255, 255, 255, 0.94), 0 8px 24px rgba(28, 25, 21, 0.055);
+  background: linear-gradient(152deg, #faf3ea 0%, #f5f3ee 26%, #f3f1eb 64%, #f6f4ee 100%) fixed;
   color-scheme: light;
 }
 
@@ -243,7 +243,7 @@
 /* --- Task Mode Sidebar --- */
 
 :root[data-theme="light"] .codex-workspace .codex-sidebar {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(252, 251, 248, 0.92);
 }
 
 :root[data-theme="light"] .codex-sidebar .task-search {
@@ -335,21 +335,22 @@
 
 :root[data-theme="light"] .codex-workspace .codex-stage {
   background:
-    radial-gradient(640px 280px at 50% 0%, rgba(255, 107, 26, 0.055), transparent 70%),
-    #fafbfc;
+    radial-gradient(720px 300px at 50% -2%, rgba(255, 107, 26, 0.06), transparent 72%),
+    #f8f6f1;
 }
 
 :root[data-theme="light"] .codex-stage .codex-workspace-bar {
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(252, 251, 248, 0.88);
   border-bottom-color: var(--forge-border-subtle);
 }
 
 :root[data-theme="light"] .codex-composer-dock .codex-composer-card {
-  background: #ffffff;
+  background:
+    linear-gradient(180deg, #ffffff 0%, #fdfcfa 100%);
   border-color: var(--forge-border-default);
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 16px 40px rgba(15, 23, 42, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 18px 44px rgba(28, 25, 21, 0.075);
 }
 
 :root[data-theme="light"] .codex-composer-card:hover {
@@ -486,21 +487,39 @@
   background: rgba(255, 255, 255, 0.90);
 }
 
-:root[data-theme="light"] .codex-thread-view .codex-chat-composer {
-  background: rgba(255, 255, 255, 0.92);
+:root[data-theme="light"] .codex-thread-view .codex-chat-composer,
+:root[data-theme="light"] .automation-stage-composer {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(248, 246, 241, 0.92) 30%,
+    #f8f6f1 100%
+  );
 }
 
-:root[data-theme="light"] .codex-chat-composer .codex-chat-composer-box {
+:root[data-theme="light"] .codex-chat-composer-box,
+:root[data-theme="light"] .codex-chat-composer .codex-chat-composer-box,
+:root[data-theme="light"] .automation-followup-box {
   background: #ffffff;
-  border-color: var(--forge-border-default);
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  border-color: rgba(28, 25, 21, 0.12);
+  box-shadow:
+    0 1px 2px rgba(28, 25, 21, 0.04),
+    0 6px 22px rgba(28, 25, 21, 0.065);
+}
+
+:root[data-theme="light"] .codex-chat-composer-box:hover {
+  border-color: rgba(28, 25, 21, 0.20);
 }
 
 :root[data-theme="light"] .codex-chat-composer-box:focus-within {
   border-color: var(--forge-accent-border);
   box-shadow:
-    0 0 0 2px var(--forge-accent-ring),
-    0 8px 24px rgba(15, 23, 42, 0.08);
+    0 0 0 3px var(--forge-accent-ring),
+    0 8px 26px rgba(28, 25, 21, 0.08);
+}
+
+:root[data-theme="light"] .codex-chat-send-btn.is-ready {
+  color: #ffffff;
 }
 
 :root[data-theme="light"] .codex-chat-bubble.is-user {
@@ -863,9 +882,8 @@
   border-color: var(--forge-border-subtle);
 }
 
-:root[data-theme="light"] .automation-stage-header,
-:root[data-theme="light"] .automation-stage-composer {
-  background: rgba(255, 255, 255, 0.90);
+:root[data-theme="light"] .automation-stage-header {
+  background: rgba(252, 251, 248, 0.90);
 }
 
 :root[data-theme="light"] .automation-next-steps {

@@ -241,8 +241,9 @@ export const en: Messages = {
     workflowPages: "Workflow pages",
     requirements: "Requirements",
     settings: "Settings",
-    switchToLightTheme: "Switch to light theme",
-    switchToDarkTheme: "Switch to default theme",
+    switchToTitaniumTheme: "Switch to Titanium finish",
+    switchToLightTheme: "Switch to Alabaster light finish",
+    switchToDarkTheme: "Switch to Obsidian dark finish",
     workflowTemplates: "Templates",
     statusLabel: "Forge status",
     brandAlt: "Forge brand mark"
@@ -290,6 +291,14 @@ export const en: Messages = {
     basicSectionDescription:
       "Rename the current Project, choose a language and review storage details.",
     languageHelp: "Changes apply immediately in this browser only.",
+    finishLabel: "Surface Finish",
+    finishHelp: "Choose a precision atelier material finish for this browser.",
+    finishDark: "Obsidian",
+    finishDarkHint: "Warm carbon dark",
+    finishTitanium: "Titanium",
+    finishTitaniumHint: "Machined pewter gray",
+    finishLight: "Alabaster",
+    finishLightHint: "Warm architectural stone",
     automation: "Project automation",
     skillSectionTitle: "Extension library",
     skillSectionDescription:

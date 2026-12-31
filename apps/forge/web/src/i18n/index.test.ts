@@ -22,8 +22,13 @@ describe("i18n configuration", () => {
       const messages = getMessages(code as Locale);
 
       expect(messages.nav.settings).toBeTruthy();
+      expect(messages.nav.switchToTitaniumTheme).toBeTruthy();
       expect(messages.nav.switchToLightTheme).toBeTruthy();
       expect(messages.nav.switchToDarkTheme).toBeTruthy();
+      expect(messages.settings.finishLabel).toBeTruthy();
+      expect(messages.settings.finishDark).toBeTruthy();
+      expect(messages.settings.finishTitanium).toBeTruthy();
+      expect(messages.settings.finishLight).toBeTruthy();
       expect(messages.companion.greet).toBeTruthy();
       expect(new Set([messages.companion.purr, messages.companion.wink, messages.companion.love]).size).toBe(3);
       expect(messages.hero.title).toBeTruthy();

@@ -71,7 +71,7 @@
   border: 1px solid var(--forge-border-strong);
   border-radius: var(--forge-radius-shell);
   background:
-    linear-gradient(180deg, rgba(255, 107, 26, 0.06) 0%, rgba(37, 40, 52, 0.98) 28%),
+    linear-gradient(180deg, rgba(255, 107, 26, 0.05) 0%, transparent 28%),
     var(--forge-surface-raised);
   box-shadow:
     var(--forge-specular-top),

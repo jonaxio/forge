@@ -33,4 +33,5 @@
 @import "./motion.css";
 @import "./settings/analytics.css";
 @import "./settings/page.css";
+@import "./theme/titanium.css";
 @import "./theme/light.css";

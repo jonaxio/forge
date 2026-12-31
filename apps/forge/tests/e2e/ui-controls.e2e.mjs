@@ -309,7 +309,7 @@ test("workbench pages preserve edits across dialog dismissal and navigation", as
   assert.deepEqual(errors, []);
 });
 
-test("top-right theme switcher toggles between default dark and white-ember light themes", async (t) => {
+test("top-right finish switcher cycles Obsidian, Titanium, and Alabaster finishes cleanly", async (t) => {
   const { open, errors } = await setupWorkspace(t);
   const page = await open("/tasks", 1400);
   const themeButton = page.getByTestId("theme-toggle-button");
@@ -327,6 +327,24 @@ test("top-right theme switcher toggles between default dark and white-ember ligh
   assert.ok(Math.abs(darkThemeBox.y - darkSettingsBox.y) < 1);
   await assertStableHover(themeButton);
 
+  // Obsidian -> Titanium
+  await themeButton.click();
+  assert.equal(await themeButton.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "titanium");
+
+  const titaniumStyles = await page.evaluate(() => {
+    const rootStyle = getComputedStyle(document.documentElement);
+    return {
+      colorScheme: rootStyle.colorScheme,
+      accent: rootStyle.getPropertyValue("--forge-accent").trim(),
+      surfaceBase: rootStyle.getPropertyValue("--forge-surface-base").trim()
+    };
+  });
+  assert.equal(titaniumStyles.colorScheme, "dark");
+  assert.equal(titaniumStyles.accent, "#ff6b1a");
+  assert.equal(titaniumStyles.surfaceBase, "#222428");
+
+  // Titanium -> Alabaster (light)
   await themeButton.click();
   assert.equal(await themeButton.getAttribute("aria-pressed"), "true");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
@@ -346,8 +364,8 @@ test("top-right theme switcher toggles between default dark and white-ember ligh
   });
   assert.equal(lightStyles.colorScheme, "light");
   assert.equal(lightStyles.accent, "#ff6b1a");
-  assert.equal(lightStyles.shellSurfaceBase, "#ffffff");
-  assert.match(lightStyles.sidebarBg, /rgba?\(255,\s*255,\s*255/);
+  assert.equal(lightStyles.shellSurfaceBase, "#fcfbf8");
+  assert.match(lightStyles.sidebarBg, /rgba?\(252,\s*251,\s*248/);
 
   await page.reload();
   await themeButton.waitFor();
@@ -367,7 +385,12 @@ test("top-right theme switcher toggles between default dark and white-ember ligh
     }
   }
 
-  await themeButton.click();
+  // Verify direct selection from Settings finish picker
+  await page.setViewportSize({ width: 1400, height: 850 });
+  await page.getByTestId("theme-finish-titanium").click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "titanium");
+
+  await page.getByTestId("theme-finish-dark").click();
   assert.equal(await themeButton.getAttribute("aria-pressed"), "false");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ""), "");
   await page.reload();

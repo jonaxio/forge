@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import {
   defaultTheme,
+  getNextTheme,
   readStoredTaskBoardRequirementId,
   readStoredTaskWorkflowSelections,
   readStoredTheme,
@@ -562,17 +563,32 @@ describe("App workbench layout", () => {
     expect(readStoredTaskBoardRequirementId(storage)).toBe("req_second");
   });
 
-  it("renders the top-right theme toggle and persists light and default dark themes", () => {
+  it("renders the top-right finish switcher and persists Obsidian, Titanium, and Alabaster finishes", () => {
     const defaultMarkup = renderToStaticMarkup(<App />);
+    const titaniumMarkup = renderToStaticMarkup(<App initialTheme="titanium" />);
     const lightMarkup = renderToStaticMarkup(<App initialTheme="light" />);
+    const settingsMarkup = renderToStaticMarkup(<App initialPage="settings" initialTheme="titanium" />);
 
     expect(defaultMarkup).toContain('data-testid="theme-toggle-button"');
-    expect(defaultMarkup).toContain('aria-label="Switch to light theme"');
+    expect(defaultMarkup).toContain('aria-label="Switch to Titanium finish"');
     expect(defaultMarkup).toContain('aria-pressed="false"');
 
+    expect(titaniumMarkup).toContain('data-testid="theme-toggle-button"');
+    expect(titaniumMarkup).toContain('aria-label="Switch to Alabaster light finish"');
+    expect(titaniumMarkup).toContain('aria-pressed="true"');
+
     expect(lightMarkup).toContain('data-testid="theme-toggle-button"');
-    expect(lightMarkup).toContain('aria-label="Switch to default theme"');
+    expect(lightMarkup).toContain('aria-label="Switch to Obsidian dark finish"');
     expect(lightMarkup).toContain('aria-pressed="true"');
+
+    expect(settingsMarkup).toContain('data-testid="theme-finish-picker"');
+    expect(settingsMarkup).toContain('data-testid="theme-finish-dark"');
+    expect(settingsMarkup).toContain('data-testid="theme-finish-titanium"');
+    expect(settingsMarkup).toContain('data-testid="theme-finish-light"');
+
+    expect(getNextTheme("dark")).toBe("titanium");
+    expect(getNextTheme("titanium")).toBe("light");
+    expect(getNextTheme("light")).toBe("dark");
 
     const values = new Map<string, string>();
     const storage = {
@@ -583,6 +599,8 @@ describe("App workbench layout", () => {
     };
 
     expect(readStoredTheme(storage)).toBe(defaultTheme);
+    saveStoredTheme(storage, "titanium");
+    expect(readStoredTheme(storage)).toBe("titanium");
     saveStoredTheme(storage, "light");
     expect(readStoredTheme(storage)).toBe("light");
     saveStoredTheme(storage, "dark");

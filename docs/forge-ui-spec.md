@@ -41,16 +41,18 @@ Forge exposes **two first-class operating modes** from the persistent top froste
 
 ## 3. Canonical Design Tokens (`packages/ui/src/tokens.css`)
 
-### 3.1 Anodized Graphite Surface Hierarchy
+### 3.1 Precision Atelier Finishes & Surface Hierarchy
 
-| Token | Value | Role |
-| :--- | :--- | :--- |
-| `--forge-bg-canvas` | `#09090b` / `#14151b` | App background canvas (paired with subtle warm ember radial ambient) |
-| `--forge-surface-inset` | `#101013` / `#171922` | Recessed tracks, form inputs, terminal code blocks, segmented tracks |
-| `--forge-surface-base` | `#121216` / `#1c1e27` | Primary panels, sidebars, drawers, execution receipts |
-| `--forge-surface-raised` | `#1e1e23` / `#252834` | Interactive buttons, cards, badges, dialog surfaces |
-| `--forge-surface-hover` | `#29292e` / `#2e3242` | Hover elevation on interactive controls |
-| `--forge-surface-glass` | `rgba(27, 27, 31, 0.78)` | Translucent top bar, popovers, and modal chrome (`backdrop-filter: blur(24px)`) |
+Forge ships three curated material finishes (`dark` **Obsidian**, `titanium` **Titanium**, `light` **Alabaster**), cycled via the top-bar finish keycap or selected directly in Settings (`Basic -> Surface Finish`). All three share a single International Ember Orange (`#ff6b1a`) accent and subtle anodized surface grain.
+
+| Token | Obsidian (`dark`) | Titanium (`titanium`) | Alabaster (`light`) | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| `--forge-bg-canvas` | `#0b0b0d` | `#191a1d` | `#f3f1eb` | App background canvas with subtle warm ember ambient |
+| `--forge-surface-inset` | `#0e0e11` | `#1d1f23` | `#ece8df` | Recessed tracks, form inputs, terminal code blocks, segmented tracks |
+| `--forge-surface-base` | `#131316` | `#222428` | `#fcfbf8` | Primary panels, sidebars, drawers, execution receipts |
+| `--forge-surface-raised` | `#1b1b20` | `#2b2d33` | `#ffffff` | Interactive buttons, cards, badges, dialog surfaces |
+| `--forge-surface-hover` | `#24242a` | `#353840` | `#e5e0d5` | Hover elevation on interactive controls |
+| `--forge-surface-glass` | `rgba(19, 19, 23, 0.80)` | `rgba(33, 35, 40, 0.84)` | `rgba(252, 251, 248, 0.86)` | Translucent top bar, popovers, and modal chrome (`backdrop-filter: blur(28px)`) |
 
 ### 3.2 Borders, Specular Bevels & Corner Scale
 

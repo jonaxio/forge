@@ -1768,48 +1768,82 @@ select.automation-clock-select,
   font-size: 13px;
 }
 
-/* Bottom follow-up composer inside AutomationStageView */
+/* Bottom follow-up composer inside AutomationStageView (Codex App floating capsule) */
 .automation-stage-composer {
-  padding: 12px 24px 16px;
-  border-top: 1px solid var(--forge-border-subtle);
-  background: rgba(10, 11, 16, 0.72);
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  padding: 6px 24px 18px;
+  border-top: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--forge-surface-base) 92%, transparent) 30%,
+    var(--forge-surface-base) 100%
+  );
 }
 
 .automation-followup-box {
-  max-width: 920px;
+  max-width: 780px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 4px;
 }
 
 textarea.automation-followup-input {
+  width: 100%;
   border: 0;
   background: transparent;
-  padding: 2px 4px;
-  min-height: 44px;
+  padding: 13px 18px 4px;
+  min-height: 40px;
+  max-height: 160px;
   resize: none;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.55;
+  color: var(--forge-ink-primary);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+textarea.automation-followup-input::-webkit-scrollbar {
+  display: none;
 }
 
 textarea.automation-followup-input:focus-visible {
   outline: none;
   box-shadow: none;
+  background: transparent;
 }
 
 .automation-followup-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding: 4px 10px 10px 14px;
 }
 
-.automation-followup-bar small {
+.automation-followup-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--forge-neutral-bg);
+  color: var(--forge-ink-muted);
   font-size: 11.5px;
-  color: var(--forge-ink-subtle);
+  font-weight: 520;
+  cursor: default;
+}
+
+.automation-followup-context-num {
+  font-family: var(--forge-font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--forge-ink-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 640px) {

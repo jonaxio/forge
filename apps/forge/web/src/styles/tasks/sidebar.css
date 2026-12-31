@@ -330,10 +330,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 8px 10px 2px;
-  color: var(--forge-ink-muted);
-  font-size: 12px;
-  font-weight: 600;
+  margin: 10px 10px 3px;
+  color: var(--forge-ink-subtle);
+  font-family: var(--forge-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
 }
 
@@ -373,9 +376,9 @@
 .codex-thread-item.is-selected {
   border-color: var(--forge-accent-border);
   background:
-    linear-gradient(90deg, rgba(255, 107, 26, 0.14) 0%, rgba(37, 40, 52, 0.96) 60%),
+    linear-gradient(90deg, rgba(255, 107, 26, 0.13) 0%, transparent 62%),
     var(--forge-surface-raised);
-  box-shadow: inset 3px 0 0 var(--forge-accent), 0 4px 14px rgba(0, 0, 0, 0.22);
+  box-shadow: inset 2.5px 0 0 var(--forge-accent), var(--forge-specular-top);
 }
 
 .codex-thread-item-top {

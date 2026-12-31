@@ -102,8 +102,8 @@ export function TaskFollowUp({
           onKeyDown={handleChatInputKeyDown}
           placeholder={
             isZh
-              ? `给 ${renderTaskModelSummary(selectedTask)} 发消息…（Enter 发送，Shift+Enter 换行）`
-              : `Message ${renderTaskModelSummary(selectedTask)}… (Enter to send)`
+              ? `给 ${renderTaskModelSummary(selectedTask)} 发消息…`
+              : `Message ${renderTaskModelSummary(selectedTask)}…`
           }
           ref={chatInputRef}
           rows={1}
@@ -145,7 +145,9 @@ export function TaskFollowUp({
             )}
             {selectedTask.status === "running" && latestRun ? (
               <ForgeButton variant="custom"
-                className="button-secondary codex-chat-send-btn is-stop"
+                aria-label={isZh ? "停止" : "Stop"}
+                className="codex-chat-send-btn is-stop"
+                data-forge-hint={isZh ? "停止当前执行" : "Stop run"}
                 disabled={busy}
                 onClick={() =>
                   void handleCancelRun(
@@ -156,13 +158,14 @@ export function TaskFollowUp({
                 type="button"
               >
                 <span className="codex-stop-square" aria-hidden="true" />
-                <span>{isZh ? "停止" : "Stop"}</span>
               </ForgeButton>
             ) : (
               <ForgeButton variant="custom"
+                aria-label={busy && ready ? (isZh ? "发送中..." : "Sending...") : (isZh ? "发送" : "Send")}
                 className={`codex-chat-send-btn${
                   ready && !busy ? " is-ready" : ""
                 }`}
+                data-forge-hint={isZh ? "发送 (Enter)" : "Send (Enter)"}
                 disabled={
                   !ready ||
                   selectedTask.status === "running" ||
@@ -170,18 +173,17 @@ export function TaskFollowUp({
                 }
                 type="submit"
               >
-                <span>{busy && ready ? (isZh ? "发送中..." : "Sending...") : (isZh ? "发送" : "Send")}</span>
                 <svg
                   aria-hidden="true"
                   className="codex-send-arrow"
                   fill="none"
-                  height="14"
+                  height="15"
                   stroke="currentColor"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeWidth="2.2"
                   viewBox="0 0 16 16"
-                  width="14"
+                  width="15"
                 >
                   <path d="M8 13V3" />
                   <path d="M3.5 7.5L8 3l4.5 4.5" />

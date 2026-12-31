@@ -1,9 +1,15 @@
 type ProjectSelectionStorage = Pick<Storage, "getItem" | "removeItem" | "setItem">;
 
-export type Theme = "dark" | "light";
+export type Theme = "dark" | "titanium" | "light";
 
+export const supportedThemes: readonly Theme[] = ["dark", "titanium", "light"];
 export const defaultTheme: Theme = "dark";
 export const themeStorageKey = "forge:theme";
+
+export function getNextTheme(theme: Theme): Theme {
+  const index = supportedThemes.indexOf(theme);
+  return supportedThemes[(index + 1) % supportedThemes.length] ?? defaultTheme;
+}
 
 const selectedProjectStorageKey = "forge:selected-project-id";
 
@@ -16,7 +22,11 @@ export function getBrowserStorage(): Storage | undefined {
 
 export function readStoredTheme(storage?: Pick<Storage, "getItem">): Theme {
   try {
-    return storage?.getItem(themeStorageKey)?.trim() === "light" ? "light" : defaultTheme;
+    const stored = storage?.getItem(themeStorageKey)?.trim();
+    if (stored === "light" || stored === "titanium" || stored === "dark") {
+      return stored;
+    }
+    return defaultTheme;
   } catch {
     return defaultTheme;
   }
@@ -38,8 +48,8 @@ export function applyDocumentTheme(theme: Theme) {
     return;
   }
 
-  if (theme === "light") {
-    document.documentElement.dataset.theme = "light";
+  if (theme === "light" || theme === "titanium") {
+    document.documentElement.dataset.theme = theme;
   } else {
     delete document.documentElement.dataset.theme;
   }

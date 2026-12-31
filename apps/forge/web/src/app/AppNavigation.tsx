@@ -236,15 +236,30 @@ export function AppNavigation({
         <div className="nav-utility-actions">
           <IconButton
             size="md"
-            aria-label={theme === "light" ? t.nav.switchToDarkTheme : t.nav.switchToLightTheme}
-            aria-pressed={theme === "light"}
+            aria-label={
+              theme === "dark"
+                ? t.nav.switchToTitaniumTheme
+                : theme === "titanium"
+                  ? t.nav.switchToLightTheme
+                  : t.nav.switchToDarkTheme
+            }
+            aria-pressed={theme !== "dark"}
             className="theme-toggle-button"
+            data-theme-mode={theme}
             data-testid="theme-toggle-button"
             onClick={onToggleTheme}
-            data-forge-hint={theme === "light" ? t.nav.switchToDarkTheme : t.nav.switchToLightTheme}
+            data-forge-hint={
+              theme === "dark"
+                ? t.nav.switchToTitaniumTheme
+                : theme === "titanium"
+                  ? t.nav.switchToLightTheme
+                  : t.nav.switchToDarkTheme
+            }
             type="button"
           >
-            <WorkspaceIcon name={theme === "light" ? "moon" : "sun"} />
+            <WorkspaceIcon
+              name={theme === "dark" ? "titanium" : theme === "titanium" ? "sun" : "moon"}
+            />
           </IconButton>
           <IconButton size="md"
             aria-current={activePage === "settings" ? "page" : undefined}

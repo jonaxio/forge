@@ -9,6 +9,7 @@ import { ForgeAlert, ForgeButton, ForgeForm, ForgeInput, ForgeSelect } from "@fo
 import { AnalyticsPanel } from "../features/settings/AnalyticsPanel";
 import { SkillLibrary } from "../features/settings/SkillLibrary";
 import { supportedLocales, type Locale } from "../i18n";
+import type { Theme } from "./preferences";
 import type { Workbench } from "./useWorkbench";
 
 export function SettingsPage({ workbench }: { workbench: Workbench }) {
@@ -20,7 +21,7 @@ export function SettingsPage({ workbench }: { workbench: Workbench }) {
       localClis, isDetectingLocalClis, settingsStatus, setSettingsStatus
     },
     navigation: {
-      activeSettingsSection, settingsRef, setActiveWorkbenchAction, locale,
+      activeSettingsSection, settingsRef, setActiveWorkbenchAction, locale, theme,
       t
     },
     projects: {
@@ -29,8 +30,8 @@ export function SettingsPage({ workbench }: { workbench: Workbench }) {
     },
     templates: { workflowFiles },
     sync: {
-      refreshLocalClis, refreshWorkspaceAfterIntegration, handleChangeLocale, handleNavigatePage,
-      handleExecutionSettingsUpdated
+      refreshLocalClis, refreshWorkspaceAfterIntegration, handleChangeLocale, handleChangeTheme,
+      handleNavigatePage, handleExecutionSettingsUpdated
     },
     projectActions: { handleRenameProjectById }
   } = workbench;
@@ -164,6 +165,61 @@ export function SettingsPage({ workbench }: { workbench: Workbench }) {
                     </option>
                   ))}
                 </ForgeSelect>
+              </div>
+              <div className="preference-row preference-row--finish">
+                <div className="preference-copy">
+                  <WorkspaceIcon name="titanium" />
+                  <strong id="settings-finish-label">{t.settings.finishLabel}</strong>
+                  <p>{t.settings.finishHelp}</p>
+                </div>
+                <div
+                  className="theme-finish-grid"
+                  role="group"
+                  aria-labelledby="settings-finish-label"
+                  data-testid="theme-finish-picker"
+                >
+                  {([
+                    {
+                      id: "dark" as Theme,
+                      name: t.settings.finishDark,
+                      hint: t.settings.finishDarkHint
+                    },
+                    {
+                      id: "titanium" as Theme,
+                      name: t.settings.finishTitanium,
+                      hint: t.settings.finishTitaniumHint
+                    },
+                    {
+                      id: "light" as Theme,
+                      name: t.settings.finishLight,
+                      hint: t.settings.finishLightHint
+                    }
+                  ]).map((finish) => (
+                    <ForgeButton
+                      key={finish.id}
+                      variant="custom"
+                      type="button"
+                      className={`theme-finish-card theme-finish-card--${finish.id}${theme === finish.id ? " is-selected" : ""}`}
+                      aria-pressed={theme === finish.id}
+                      data-testid={`theme-finish-${finish.id}`}
+                      onClick={() => handleChangeTheme(finish.id)}
+                    >
+                      <span className="theme-finish-swatch" aria-hidden="true">
+                        <span className="theme-finish-swatch__bar" />
+                        <span className="theme-finish-swatch__body">
+                          <span className="theme-finish-swatch__rail" />
+                          <span className="theme-finish-swatch__stage">
+                            <span className="theme-finish-swatch__dot" />
+                          </span>
+                        </span>
+                      </span>
+                      <span className="theme-finish-meta">
+                        <strong>{finish.name}</strong>
+                        <small>{finish.hint}</small>
+                      </span>
+                    </ForgeButton>
+                  ))}
+                </div>
               </div>
               <div
                 className="preference-row"

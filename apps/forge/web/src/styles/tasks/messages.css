@@ -21,15 +21,16 @@
 }
 
 .codex-trace-box {
-  margin: 2px 0 4px;
-  border: 1px solid transparent;
+  margin: 4px 0 6px;
+  border: 1px solid var(--forge-border-subtle);
   border-radius: var(--forge-radius-control);
-  background: color-mix(in srgb, var(--forge-surface-inset) 55%, transparent);
+  background: color-mix(in srgb, var(--forge-surface-inset) 72%, transparent);
   overflow: hidden;
 }
 
 .codex-trace-box.is-running {
   border-color: var(--forge-info-border);
+  box-shadow: inset 2px 0 0 var(--forge-info-fg);
 }
 
 .codex-trace-summary {
@@ -38,7 +39,7 @@
   gap: 8px;
   padding: 8px 12px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 550;
   color: var(--forge-ink-secondary);
   cursor: pointer;
   list-style: none;

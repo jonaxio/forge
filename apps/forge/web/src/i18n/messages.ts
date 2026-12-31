@@ -239,6 +239,7 @@ export type Messages = {
     workflowPages: string;
     requirements: string;
     settings: string;
+    switchToTitaniumTheme: string;
     switchToLightTheme: string;
     switchToDarkTheme: string;
     workflowTemplates: string;
@@ -283,6 +284,14 @@ export type Messages = {
     basicSectionTitle: string;
     basicSectionDescription: string;
     languageHelp: string;
+    finishLabel: string;
+    finishHelp: string;
+    finishDark: string;
+    finishDarkHint: string;
+    finishTitanium: string;
+    finishTitaniumHint: string;
+    finishLight: string;
+    finishLightHint: string;
     automation: string;
     skillSectionTitle: string;
     skillSectionDescription: string;

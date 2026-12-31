@@ -1,54 +1,57 @@
 :root {
-  /* Forge Obsidian & Ember — Apple Pro Design System Tokens */
+  /* Forge Precision Atelier — Obsidian (Warm Carbon & Ember) */
   color-scheme: dark;
 
-  --forge-bg-canvas: #14151b;
-  --forge-surface-base: #1c1e27;
-  --forge-surface-raised: #252834;
-  --forge-surface-subtle: #20232e;
-  --forge-surface-inset: #171922;
-  --forge-surface-hover: #2e3242;
-  --forge-surface-glass: rgba(28, 30, 39, 0.88);
+  --forge-bg-canvas: #0b0b0d;
+  --forge-surface-base: #131316;
+  --forge-surface-raised: #1b1b20;
+  --forge-surface-subtle: #17171b;
+  --forge-surface-inset: #0e0e11;
+  --forge-surface-hover: #24242a;
+  --forge-surface-glass: rgba(19, 19, 23, 0.80);
 
-  --forge-border-subtle: rgba(255, 255, 255, 0.12);
-  --forge-border-default: rgba(255, 255, 255, 0.18);
-  --forge-border-strong: rgba(255, 255, 255, 0.30);
-  --forge-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --forge-border-subtle: rgba(255, 252, 248, 0.085);
+  --forge-border-default: rgba(255, 252, 248, 0.135);
+  --forge-border-strong: rgba(255, 252, 248, 0.24);
+  --forge-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.085);
+  --forge-bevel-hairline: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 -1px 0 rgba(0, 0, 0, 0.34);
 
-  --forge-ink-primary: #f5f6fa;
-  --forge-ink-heading: #ffffff;
-  --forge-ink-secondary: #d5d8e2;
-  --forge-ink-muted: #a2a7b8;
-  --forge-ink-subtle: #808699;
+  --forge-ink-primary: #f4f3f0;
+  --forge-ink-heading: #faf9f6;
+  --forge-ink-secondary: #cfcec9;
+  --forge-ink-muted: #989690;
+  --forge-ink-subtle: #73716c;
 
-  /* Forge Ember Orange (Apple Watch Ultra International Orange) */
+  /* Forge International Ember Orange */
   --forge-accent: #ff6b1a;
   --forge-accent-hover: #ff8038;
-  --forge-accent-active: #e85a0c;
-  --forge-accent-soft: rgba(255, 107, 26, 0.16);
-  --forge-accent-border: rgba(255, 107, 26, 0.44);
-  --forge-accent-ring: rgba(255, 107, 26, 0.34);
+  --forge-accent-active: #e6590c;
+  --forge-accent-ink: #ff9d62;
+  --forge-accent-soft: rgba(255, 107, 26, 0.14);
+  --forge-accent-border: rgba(255, 107, 26, 0.42);
+  --forge-accent-ring: rgba(255, 107, 26, 0.30);
+  --forge-ember-glow: rgba(255, 107, 26, 0.16);
 
-  /* Apple Dark Mode Semantic Tones */
-  --forge-success-fg: #30d158;
-  --forge-success-bg: rgba(48, 209, 88, 0.16);
-  --forge-success-border: rgba(48, 209, 88, 0.36);
+  /* Precision Semantic Tones */
+  --forge-success-fg: #34d368;
+  --forge-success-bg: rgba(52, 211, 104, 0.14);
+  --forge-success-border: rgba(52, 211, 104, 0.34);
 
-  --forge-info-fg: #64d2ff;
-  --forge-info-bg: rgba(100, 210, 255, 0.16);
-  --forge-info-border: rgba(100, 210, 255, 0.34);
+  --forge-info-fg: #66d4ff;
+  --forge-info-bg: rgba(102, 212, 255, 0.14);
+  --forge-info-border: rgba(102, 212, 255, 0.32);
 
-  --forge-warning-fg: #ffd60a;
-  --forge-warning-bg: rgba(255, 214, 10, 0.16);
-  --forge-warning-border: rgba(255, 214, 10, 0.34);
+  --forge-warning-fg: #f7cf3a;
+  --forge-warning-bg: rgba(247, 207, 58, 0.14);
+  --forge-warning-border: rgba(247, 207, 58, 0.32);
 
-  --forge-danger-fg: #ff453a;
-  --forge-danger-bg: rgba(255, 69, 58, 0.17);
-  --forge-danger-border: rgba(255, 69, 58, 0.38);
+  --forge-danger-fg: #ff5449;
+  --forge-danger-bg: rgba(255, 84, 73, 0.15);
+  --forge-danger-border: rgba(255, 84, 73, 0.36);
 
-  --forge-neutral-fg: #c2c6d4;
-  --forge-neutral-bg: rgba(255, 255, 255, 0.09);
-  --forge-neutral-border: rgba(255, 255, 255, 0.19);
+  --forge-neutral-fg: #bcbab4;
+  --forge-neutral-bg: rgba(255, 252, 248, 0.075);
+  --forge-neutral-border: rgba(255, 252, 248, 0.16);
 
   --forge-radius-control: 10px;
   --forge-radius-card: 12px;
@@ -57,92 +60,170 @@
   --forge-radius-pill: 999px;
 
   --forge-shadow-panel:
-    0 1px 0 rgba(255, 255, 255, 0.05) inset,
-    0 14px 36px rgba(0, 0, 0, 0.42);
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 18px 44px rgba(0, 0, 0, 0.50);
   --forge-shadow-card:
-    0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 4px 14px rgba(0, 0, 0, 0.28);
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 4px 16px rgba(0, 0, 0, 0.32);
   --forge-shadow-card-hover:
-    0 1px 0 rgba(255, 255, 255, 0.07) inset,
-    0 10px 26px rgba(0, 0, 0, 0.44);
+    0 1px 0 rgba(255, 255, 255, 0.09) inset,
+    0 12px 28px rgba(0, 0, 0, 0.48);
   --forge-shadow-modal:
-    0 1px 0 rgba(255, 255, 255, 0.08) inset,
-    0 28px 72px rgba(0, 0, 0, 0.68);
+    0 1px 0 rgba(255, 255, 255, 0.10) inset,
+    0 32px 84px rgba(0, 0, 0, 0.74);
+
+  --forge-grain-opacity: 0.022;
+  --forge-grid-line: rgba(255, 252, 248, 0.032);
 
   --forge-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --forge-duration-fast: 150ms;
-  --forge-duration-base: 210ms;
+  --forge-duration-base: 220ms;
 
   --forge-font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
-    "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --forge-font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    "SF Mono", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+}
+
+:root[data-theme="titanium"] {
+  /* Forge Precision Atelier — Titanium (Machined Pewter & Ember) */
+  color-scheme: dark;
+
+  --forge-bg-canvas: #191a1d;
+  --forge-surface-base: #222428;
+  --forge-surface-raised: #2b2d33;
+  --forge-surface-subtle: #26282d;
+  --forge-surface-inset: #1d1f23;
+  --forge-surface-hover: #353840;
+  --forge-surface-glass: rgba(33, 35, 40, 0.84);
+
+  --forge-border-subtle: rgba(244, 246, 250, 0.10);
+  --forge-border-default: rgba(244, 246, 250, 0.16);
+  --forge-border-strong: rgba(244, 246, 250, 0.28);
+  --forge-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --forge-bevel-hairline: inset 0 1px 0 rgba(255, 255, 255, 0.15), inset 0 -1px 0 rgba(0, 0, 0, 0.26);
+
+  --forge-ink-primary: #f3f4f6;
+  --forge-ink-heading: #ffffff;
+  --forge-ink-secondary: #d4d7de;
+  --forge-ink-muted: #a3a8b3;
+  --forge-ink-subtle: #808592;
+
+  --forge-accent: #ff6b1a;
+  --forge-accent-hover: #ff8038;
+  --forge-accent-active: #e6590c;
+  --forge-accent-ink: #ffa873;
+  --forge-accent-soft: rgba(255, 107, 26, 0.16);
+  --forge-accent-border: rgba(255, 107, 26, 0.46);
+  --forge-accent-ring: rgba(255, 107, 26, 0.34);
+  --forge-ember-glow: rgba(255, 107, 26, 0.15);
+
+  --forge-success-fg: #3ddc70;
+  --forge-success-bg: rgba(61, 220, 112, 0.15);
+  --forge-success-border: rgba(61, 220, 112, 0.36);
+
+  --forge-info-fg: #70d6ff;
+  --forge-info-bg: rgba(112, 214, 255, 0.15);
+  --forge-info-border: rgba(112, 214, 255, 0.34);
+
+  --forge-warning-fg: #fad446;
+  --forge-warning-bg: rgba(250, 212, 70, 0.16);
+  --forge-warning-border: rgba(250, 212, 70, 0.34);
+
+  --forge-danger-fg: #ff6157;
+  --forge-danger-bg: rgba(255, 97, 87, 0.17);
+  --forge-danger-border: rgba(255, 97, 87, 0.38);
+
+  --forge-neutral-fg: #c7cbd4;
+  --forge-neutral-bg: rgba(255, 255, 255, 0.085);
+  --forge-neutral-border: rgba(255, 255, 255, 0.19);
+
+  --forge-shadow-panel:
+    0 1px 0 rgba(255, 255, 255, 0.09) inset,
+    0 16px 40px rgba(0, 0, 0, 0.36);
+  --forge-shadow-card:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 4px 14px rgba(0, 0, 0, 0.24);
+  --forge-shadow-card-hover:
+    0 1px 0 rgba(255, 255, 255, 0.13) inset,
+    0 10px 26px rgba(0, 0, 0, 0.36);
+  --forge-shadow-modal:
+    0 1px 0 rgba(255, 255, 255, 0.14) inset,
+    0 28px 72px rgba(0, 0, 0, 0.56);
+
+  --forge-grain-opacity: 0.028;
+  --forge-grid-line: rgba(255, 255, 255, 0.042);
 }
 
 :root[data-theme="light"] {
-  /* Forge Porcelain & Ember — Apple Pro Light Theme Tokens */
+  /* Forge Precision Atelier — Alabaster (Warm Architectural Stone & Ember) */
   color-scheme: light;
 
-  --forge-bg-canvas: #f5f6f8;
-  --forge-surface-base: #ffffff;
+  --forge-bg-canvas: #f3f1eb;
+  --forge-surface-base: #fcfbf8;
   --forge-surface-raised: #ffffff;
-  --forge-surface-subtle: #f8f9fb;
-  --forge-surface-inset: #f2f4f7;
-  --forge-surface-hover: #ebeef3;
-  --forge-surface-glass: rgba(255, 255, 255, 0.86);
+  --forge-surface-subtle: #f7f5f0;
+  --forge-surface-inset: #ece8df;
+  --forge-surface-hover: #e5e0d5;
+  --forge-surface-glass: rgba(252, 251, 248, 0.86);
 
-  --forge-border-subtle: rgba(15, 23, 42, 0.08);
-  --forge-border-default: rgba(15, 23, 42, 0.13);
-  --forge-border-strong: rgba(15, 23, 42, 0.24);
-  --forge-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --forge-border-subtle: rgba(28, 25, 21, 0.08);
+  --forge-border-default: rgba(28, 25, 21, 0.13);
+  --forge-border-strong: rgba(28, 25, 21, 0.24);
+  --forge-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  --forge-bevel-hairline: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 1px 2px rgba(28, 25, 21, 0.05);
 
-  --forge-ink-primary: #18181b;
-  --forge-ink-heading: #0f172a;
-  --forge-ink-secondary: #3f3f46;
-  --forge-ink-muted: #5c6270;
-  --forge-ink-subtle: #717787;
+  --forge-ink-primary: #1c1b18;
+  --forge-ink-heading: #12110f;
+  --forge-ink-secondary: #434039;
+  --forge-ink-muted: #656159;
+  --forge-ink-subtle: #7c776e;
 
-  /* Same Forge Ember Orange (#ff6b1a) with light-surface contrast tokens */
+  /* Same Forge Ember Orange (#ff6b1a) with warm architectural ink contrast */
   --forge-accent: #ff6b1a;
   --forge-accent-hover: #f25e0e;
   --forge-accent-active: #d94e06;
-  --forge-accent-ink: #c2410c;
-  --forge-accent-soft: rgba(255, 107, 26, 0.11);
-  --forge-accent-border: rgba(255, 107, 26, 0.38);
-  --forge-accent-ring: rgba(255, 107, 26, 0.24);
+  --forge-accent-ink: #b84106;
+  --forge-accent-soft: rgba(255, 107, 26, 0.105);
+  --forge-accent-border: rgba(255, 107, 26, 0.36);
+  --forge-accent-ring: rgba(255, 107, 26, 0.22);
+  --forge-ember-glow: rgba(255, 107, 26, 0.08);
 
-  /* Apple Light Mode Semantic Tones (WCAG AA contrast on white) */
-  --forge-success-fg: #15803d;
-  --forge-success-bg: rgba(22, 163, 74, 0.11);
-  --forge-success-border: rgba(22, 163, 74, 0.30);
+  /* Architectural Light Semantic Tones (WCAG AA contrast on warm alabaster) */
+  --forge-success-fg: #157a3c;
+  --forge-success-bg: rgba(21, 122, 60, 0.10);
+  --forge-success-border: rgba(21, 122, 60, 0.28);
 
-  --forge-info-fg: #0369a1;
-  --forge-info-bg: rgba(2, 132, 199, 0.10);
-  --forge-info-border: rgba(2, 132, 199, 0.28);
+  --forge-info-fg: #036599;
+  --forge-info-bg: rgba(3, 101, 153, 0.09);
+  --forge-info-border: rgba(3, 101, 153, 0.26);
 
-  --forge-warning-fg: #a16207;
-  --forge-warning-bg: rgba(234, 179, 8, 0.14);
-  --forge-warning-border: rgba(202, 138, 4, 0.34);
+  --forge-warning-fg: #9a5b06;
+  --forge-warning-bg: rgba(217, 159, 10, 0.14);
+  --forge-warning-border: rgba(180, 120, 4, 0.32);
 
-  --forge-danger-fg: #dc2626;
-  --forge-danger-bg: rgba(220, 38, 38, 0.09);
-  --forge-danger-border: rgba(220, 38, 38, 0.28);
+  --forge-danger-fg: #c92525;
+  --forge-danger-bg: rgba(201, 37, 37, 0.085);
+  --forge-danger-border: rgba(201, 37, 37, 0.26);
 
-  --forge-neutral-fg: #4b5563;
-  --forge-neutral-bg: rgba(15, 23, 42, 0.06);
-  --forge-neutral-border: rgba(15, 23, 42, 0.14);
+  --forge-neutral-fg: #4e4a42;
+  --forge-neutral-bg: rgba(28, 25, 21, 0.055);
+  --forge-neutral-border: rgba(28, 25, 21, 0.14);
 
   --forge-shadow-panel:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 12px 32px rgba(15, 23, 42, 0.08);
+    0 1px 2px rgba(28, 25, 21, 0.04),
+    0 14px 36px rgba(28, 25, 21, 0.07);
   --forge-shadow-card:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 4px 12px rgba(15, 23, 42, 0.05);
+    0 1px 2px rgba(28, 25, 21, 0.04),
+    0 4px 12px rgba(28, 25, 21, 0.045);
   --forge-shadow-card-hover:
-    0 2px 4px rgba(15, 23, 42, 0.05),
-    0 10px 24px rgba(15, 23, 42, 0.09);
+    0 2px 4px rgba(28, 25, 21, 0.05),
+    0 10px 24px rgba(28, 25, 21, 0.085);
   --forge-shadow-modal:
-    0 24px 64px rgba(15, 23, 42, 0.18),
-    0 2px 8px rgba(15, 23, 42, 0.08);
+    0 28px 72px rgba(28, 25, 21, 0.16),
+    0 2px 8px rgba(28, 25, 21, 0.07);
+
+  --forge-grain-opacity: 0.016;
+  --forge-grid-line: rgba(28, 25, 21, 0.042);
 }

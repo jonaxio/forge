@@ -8,8 +8,9 @@
     <title>Forge</title>
     <script>
       try {
-        if (window.localStorage.getItem("forge:theme") === "light") {
-          document.documentElement.dataset.theme = "light";
+        var storedTheme = window.localStorage.getItem("forge:theme");
+        if (storedTheme === "light" || storedTheme === "titanium") {
+          document.documentElement.dataset.theme = storedTheme;
         }
       } catch {}
     </script>
