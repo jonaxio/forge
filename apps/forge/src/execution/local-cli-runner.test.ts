@@ -247,6 +247,30 @@ fi
       })
     ).rejects.toThrow(/timed out/i);
   });
+
+  it("refreshes idleTimeoutMs while active progress streams and stops once stalled", async () => {
+    const active = await executeLocalCliPrompt({
+      presetId: "custom",
+      commandOverride: `${process.execPath} -e "let n=0; const t=setInterval(()=>{n+=1; process.stdout.write('step-'+n+' '); if(n>=4) clearInterval(t);}, 50)"`,
+      prompt: "long active work",
+      timeoutMs: 0,
+      idleTimeoutMs: 130
+    });
+    expect(active.stdout).toContain("step-4");
+
+    await expect(
+      executeLocalCliPrompt({
+        presetId: "custom",
+        commandOverride: `${process.execPath} -e "process.stdout.write('boot '); setTimeout(() => {}, 10000)"`,
+        prompt: "stall after boot",
+        timeoutMs: 0,
+        idleTimeoutMs: 100
+      })
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/timed out after .* without progress/i),
+      timeoutKind: "idle"
+    });
+  });
 });
 
 describe("verify-runner", () => {

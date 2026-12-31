@@ -272,7 +272,14 @@ describe("project automations", () => {
 
   it("supports all Local CLI presets, grants auto-approve in execute mode, and respects custom timeoutMinutes", async () => {
     const repo = createSqliteAutomationRepository();
-    const calls: Array<{ presetId: string; permissionMode?: string; extraArgs?: string; timeoutMs?: number }> = [];
+    const calls: Array<{
+      presetId: string;
+      permissionMode?: string;
+      extraArgs?: string;
+      timeoutMs?: number;
+      idleTimeoutMs?: number;
+      prompt: string;
+    }> = [];
     const app = createApp({
       enableCronScheduler: false,
       automationRepository: repo,
@@ -281,7 +288,9 @@ describe("project automations", () => {
           presetId: input.presetId,
           permissionMode: input.permissionMode,
           extraArgs: input.extraArgs,
-          timeoutMs: input.timeoutMs
+          timeoutMs: input.timeoutMs,
+          idleTimeoutMs: input.idleTimeoutMs,
+          prompt: input.prompt
         });
         return {
           stdout: JSON.stringify({ summary: "OK", findings: [] }),
@@ -295,7 +304,8 @@ describe("project automations", () => {
     })).json();
     const path = "/api/projects/" + project.id + "/automations";
 
-    // Presets with readOnlyArgs (including agy via --settings deny rules) enforce read-only args in report mode.
+    // Presets with readOnlyArgs (including agy via --settings deny rules) enforce read-only args in report mode,
+    // and default Local CLI runs use a 30m idle stall guard without an arbitrary wall-clock cutoff (timeoutMs: 0).
     const agyRes = await post(path, {
       op: "save",
       config: { ...config, executorType: "local-cli", localCliPreset: "agy" }
@@ -304,12 +314,14 @@ describe("project automations", () => {
     const { id: agyId } = await agyRes.json();
     await post(path, { op: "run", id: agyId });
     await vi.waitFor(() => expect(repo.history(agyId)[0]?.status).toBe("succeeded"));
-    expect(calls[0]).toEqual({
+    expect(calls[0]).toMatchObject({
       presetId: "agy",
       permissionMode: "default",
       extraArgs: `--settings '{"permissions":{"deny":["command(*)","write_file(*)"]}}'`,
-      timeoutMs: 1_800_000
+      timeoutMs: 0,
+      idleTimeoutMs: 1_800_000
     });
+    expect(calls[0]!.prompt).not.toContain("Time budget:");
 
     const created = await post(path, {
       op: "save",
@@ -319,26 +331,30 @@ describe("project automations", () => {
     const { id } = await created.json();
     await post(path, { op: "run", id });
     await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("succeeded"));
-    expect(calls[1]).toEqual({
+    expect(calls[1]).toMatchObject({
       presetId: "codex",
       permissionMode: "default",
-      extraArgs: '--sandbox read-only -c approval_policy="never" -c web_search=live',
-      timeoutMs: 2_700_000
+      extraArgs: '--sandbox read-only -c approval_policy="never" --web-search live',
+      timeoutMs: 2_700_000,
+      idleTimeoutMs: 1_800_000
     });
+    expect(calls[1]!.prompt).toContain("Time budget: 45 minutes.");
 
     const updated = await post(path, {
       op: "save", id, authorize: "/tmp",
-      config: { ...config, mode: "execute", executorType: "local-cli", localCliPreset: "codex", timeoutMinutes: 45 }
+      config: { ...config, mode: "execute", executorType: "local-cli", localCliPreset: "codex", timeoutMinutes: 360 }
     });
     expect(updated.status).toBe(200);
     await post(path, { op: "run", id });
     await vi.waitFor(() => expect(calls).toHaveLength(3));
-    expect(calls[2]).toEqual({
+    expect(calls[2]).toMatchObject({
       presetId: "codex",
       permissionMode: "auto-approve",
-      extraArgs: "-c web_search=live",
-      timeoutMs: 2_700_000
+      extraArgs: "--web-search live",
+      timeoutMs: 21_600_000,
+      idleTimeoutMs: 1_800_000
     });
+    expect(calls[2]!.prompt).toContain("Time budget: 360 minutes.");
 
     const claudeUpdated = await post(path, {
       op: "save", id, authorize: "/tmp",
@@ -347,11 +363,12 @@ describe("project automations", () => {
     expect(claudeUpdated.status).toBe(200);
     await post(path, { op: "run", id });
     await vi.waitFor(() => expect(calls).toHaveLength(4));
-    expect(calls[3]).toEqual({
+    expect(calls[3]).toMatchObject({
       presetId: "claude",
       permissionMode: "auto-approve",
       extraArgs: undefined,
-      timeoutMs: 1_800_000
+      timeoutMs: 0,
+      idleTimeoutMs: 1_800_000
     });
   });
 
@@ -1192,5 +1209,114 @@ describe("project automations", () => {
     const budgetRun = repo.history(budgetId)[0]!;
     expect(budgetRun.status).toBe("partial");
     expect(budgetRun.result.summary).toContain("Token budget reached (5000/2000)");
+  });
+
+  it("converges duration timeouts with completed progress into partial reports via read-only wrap-up or trace fallback while keeping idle stalls failed", async () => {
+    const repo = createSqliteAutomationRepository();
+    let mode: "wrapup" | "fallback" | "idle" = "wrapup";
+    const calls: Array<{ sessionId?: string | null; permissionMode?: string; extraArgs?: string }> = [];
+    const app = createApp({
+      enableCronScheduler: false,
+      automationRepository: repo,
+      localCliExecutor: async (input) => {
+        calls.push({
+          sessionId: input.sessionId,
+          permissionMode: input.permissionMode,
+          extraArgs: input.extraArgs
+        });
+        if (input.sessionId === "sess-patrol-4") {
+          if (mode === "fallback") {
+            throw new Error("wrap-up unavailable");
+          }
+          return {
+            stdout: JSON.stringify({
+              status: "succeeded",
+              summary: "19 files committed and pushed (a0015b2a6). Remaining: final log replay.",
+              findings: [{ key: "patrol.502", title: "Deploy switch 502s", action: "Drain connections before restart" }]
+            }),
+            stderr: "",
+            exitCode: 0,
+            durationMs: 20,
+            command: "codex",
+            args: [],
+            trace: [{ id: "wrap-1", kind: "reasoning", title: "Summarized session", status: "succeeded" }],
+            sessionId: "sess-patrol-4"
+          };
+        }
+        if (mode === "idle") {
+          throw Object.assign(new Error('Local CLI "Codex CLI" timed out after 1800s without progress'), {
+            timeoutKind: "idle" as const,
+            sessionId: "sess-idle",
+            trace: [
+              { id: "r-1", kind: "reasoning" as const, title: "Started check", status: "succeeded" as const },
+              { id: "cmd-hang", kind: "command" as const, title: "playwright test", status: "running" as const }
+            ]
+          });
+        }
+        throw Object.assign(new Error('Local CLI "Codex CLI" timed out after 3600s'), {
+          timeoutKind: "duration" as const,
+          sessionId: "sess-patrol-4",
+          trace: [
+            {
+              id: "r-done",
+              kind: "reasoning" as const,
+              title: "Gates passed",
+              output: "All gates passed; 19 files pushed as a0015b2a6.",
+              status: "succeeded" as const
+            },
+            { id: "cmd-report", kind: "command" as const, title: "write report", status: "succeeded" as const }
+          ]
+        });
+      }
+    });
+    const post = (p: string, data: unknown) => app.request(p, { method: "POST", body: JSON.stringify(data) });
+    const project = await (await post("/api/projects", {
+      name: "TEST-测试项目", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex", workspacePath: "/tmp"
+    })).json();
+    const path = "/api/projects/" + project.id + "/automations";
+    const { id } = await (await post(path, {
+      op: "save",
+      authorize: "/tmp",
+      config: {
+        ...config,
+        mode: "execute",
+        executorType: "local-cli",
+        localCliPreset: "codex",
+        timeoutMinutes: 60
+      }
+    })).json();
+
+    // 1) Duration limit after substantive progress performs a read-only session wrap-up and lands as partial
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("partial"));
+    const wrappedRun = repo.history(id)[0]!;
+    expect(wrappedRun.result.summary).toContain("a0015b2a6");
+    expect(wrappedRun.result.findings).toEqual([
+      expect.objectContaining({ key: "patrol.502", title: "Deploy switch 502s" })
+    ]);
+    expect(wrappedRun.result.trace?.length).toBe(3);
+    expect(calls[0]).toMatchObject({ permissionMode: "auto-approve", sessionId: undefined });
+    expect(calls[1]).toMatchObject({
+      permissionMode: "default",
+      sessionId: "sess-patrol-4",
+      extraArgs: '--sandbox read-only -c approval_policy="never" --web-search live'
+    });
+
+    // 2) If read-only wrap-up fails, completed reasoning is still preserved as partial rather than discarded
+    mode = "fallback";
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id)).toHaveLength(2));
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("partial"));
+    expect(repo.history(id)[0]?.result.summary).toContain("Time limit reached (60m)");
+    expect(repo.history(id)[0]?.result.summary).toContain("a0015b2a6");
+
+    // 3) Genuine idle stall ("without progress") still surfaces as failed
+    mode = "idle";
+    await post(path, { op: "run", id });
+    await vi.waitFor(() => expect(repo.history(id)).toHaveLength(3));
+    await vi.waitFor(() => expect(repo.history(id)[0]?.status).toBe("failed"));
+    expect(repo.history(id)[0]?.result.summary).toBe(
+      'Local CLI "Codex CLI" timed out after 1800s without progress'
+    );
   });
 });

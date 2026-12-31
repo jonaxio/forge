@@ -43,7 +43,7 @@ const command = z.discriminatedUnion("op", [
       schedule: automationScheduleSchema.optional(),
       modelConfigId: id.nullable(), mode: z.enum(["report", "review", "execute"]),
       notify: z.enum(["always", "changes", "never"]),
-      timeoutMinutes: z.number().int().min(1).max(180).optional()
+      timeoutMinutes: z.number().int().min(1).max(1440).optional()
     }).refine(value => value.schedule !== undefined || value.intervalMinutes !== undefined, {
       message: "Schedule or intervalMinutes is required"
     })

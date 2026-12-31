@@ -422,6 +422,18 @@ export function buildLocalCliInvocation(
       ] : [];
       if (sessionId && preset.supportsSessionResume) {
         const args = ["exec", "resume"];
+        const resumeExtraArgs: string[] = [];
+        for (let i = 0; i < extraArgs.length; i += 1) {
+          const token = extraArgs[i]!;
+          if (token === "--sandbox" && i + 1 < extraArgs.length) {
+            resumeExtraArgs.push("-c", `sandbox_mode="${extraArgs[i + 1]!}"`);
+            i += 1;
+          } else if (token.startsWith("--sandbox=")) {
+            resumeExtraArgs.push("-c", `sandbox_mode="${token.slice("--sandbox=".length)}"`);
+          } else {
+            resumeExtraArgs.push(token);
+          }
+        }
 
         if (streamJson) {
           args.push("--json");
@@ -432,7 +444,7 @@ export function buildLocalCliInvocation(
         if (model) {
           args.push("-m", model);
         }
-        args.push(...extraArgs, ...imageArgs, sessionId, "-");
+        args.push(...resumeExtraArgs, ...imageArgs, sessionId, "-");
 
         return {
           command,

@@ -268,6 +268,18 @@ describe("local CLI presets", () => {
       "--skip-git-repo-check"
     ]);
     expect(codexResume.args.slice(-2)).toEqual(["019a-codex-thread", "-"]);
+
+    const codexReadOnlyResume = buildLocalCliInvocation({
+      presetId: "codex",
+      prompt: "Summarize completed patrol progress",
+      permissionMode: "default",
+      extraArgs: '--sandbox read-only -c approval_policy="never" --web-search live',
+      streamJson: true,
+      sessionId: "019a-codex-thread"
+    });
+    expect(codexReadOnlyResume.args).not.toContain("--sandbox");
+    expect(codexReadOnlyResume.args).toContain('sandbox_mode="read-only"');
+    expect(codexReadOnlyResume.args).toContain("--web-search");
   });
 
   it("extracts and strips reasoning effort flags from CLI extraArgs cleanly", () => {

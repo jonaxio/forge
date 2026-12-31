@@ -449,8 +449,8 @@ export function Automations({
     const trimmed = rawTimeout.trim();
     if (!trimmed) return "";
     const parsed = Number(trimmed);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 180) {
-      return zh ? "请输入 1–180 之间的整数分钟" : "Enter a whole number from 1 to 180";
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1440) {
+      return zh ? "请输入 1–1440 之间的整数分钟" : "Enter a whole number from 1 to 1440";
     }
     return "";
   }, [rawTimeout, zh]);
@@ -1309,9 +1309,9 @@ export function Automations({
                           aria-label={zh ? "单次超时分钟数" : "Timeout in minutes"}
                           className="automation-interval-number"
                           inputMode="numeric"
-                          max={180}
+                          max={1440}
                           min={1}
-                          placeholder={cli ? "30" : "5"}
+                          placeholder={cli ? (zh ? "不限" : "Auto") : "5"}
                           step={1}
                           type="number"
                           value={rawTimeout}
@@ -1326,7 +1326,7 @@ export function Automations({
                               return;
                             }
                             const parsed = Number(trimmed);
-                            if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 180) {
+                            if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 1440) {
                               edit({ ...draft, timeoutMinutes: parsed });
                             }
                           }}
@@ -1342,11 +1342,11 @@ export function Automations({
                           <span className="automation-inline-hint">
                             {cli
                               ? zh
-                                ? "留空默认 30 分钟，最高 180 分钟"
-                                : "Defaults to 30 min (max 180)"
+                                ? "留空仅启用 30 分钟无进展保护（活跃执行不中断）；填写则限制总时长（最高 1440 分钟，到时自动收敛）"
+                                : "Blank only stops 30m idle stalls (active runs continue); set up to 1440 min to cap duration with partial wrap-up"
                               : zh
-                                ? "留空默认 5 分钟，最高 180 分钟"
-                                : "Defaults to 5 min (max 180)"}
+                                ? "留空默认 5 分钟，最高 1440 分钟"
+                                : "Defaults to 5 min (max 1440)"}
                           </span>
                         )}
                       </div>

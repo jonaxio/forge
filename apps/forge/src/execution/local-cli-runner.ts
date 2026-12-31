@@ -67,6 +67,7 @@ export type LocalCliErrorContext = {
   stdout?: string;
   trace?: ExecutionTraceItem[];
   sessionId?: string | null;
+  timeoutKind?: "duration" | "idle";
 };
 
 function createCliError(message: string, context: LocalCliErrorContext): Error & LocalCliErrorContext {
@@ -90,6 +91,7 @@ export type ExecuteLocalCliPromptInput = {
   sessionTitle?: string;
   onProgress?: (snapshot: LocalCliProgressSnapshot) => void;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
 };
@@ -397,6 +399,7 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
 
   const startedAt = Date.now();
   const timeoutMs = input.timeoutMs ?? 600_000;
+  const idleTimeoutMs = input.idleTimeoutMs ?? 0;
   const accumulator = createCliStreamAccumulator(input.presetId, useStreamJson);
   const managedWorktree = invocation.cwd && isManagedWorktreePath(invocation.cwd) ? invocation.cwd : null;
   if (managedWorktree) {
@@ -415,7 +418,7 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
     let stdoutChars = 0;
     const stderrChunks: string[] = [];
     let settled = false;
-    let timedOut = false;
+    let timedOut: false | "duration" | "idle" = false;
     let aborted = false;
 
     const sendSignal = (sig: NodeJS.Signals) => {
@@ -458,9 +461,17 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
     const timeoutHandle =
       timeoutMs > 0
         ? setTimeout(() => {
-            timedOut = true;
+            timedOut = "duration";
             killChild();
           }, timeoutMs)
+        : null;
+
+    const idleHandle =
+      idleTimeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = "idle";
+            killChild();
+          }, idleTimeoutMs)
         : null;
 
     const onAbort = () => {
@@ -486,6 +497,9 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
       if (timeoutHandle) {
         clearTimeout(timeoutHandle);
       }
+      if (idleHandle) {
+        clearTimeout(idleHandle);
+      }
       if (input.signal) {
         input.signal.removeEventListener("abort", onAbort);
       }
@@ -499,6 +513,12 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
         stdoutChars += chunk.length;
       }
       const snapshot = accumulator.pushChunk(stripAnsi(chunk));
+      const madeProgress = useStreamJson
+        ? snapshot.outputChanged || snapshot.traceChanged
+        : chunk.trim().length > 0;
+      if (madeProgress) {
+        idleHandle?.refresh();
+      }
       if (input.onProgress && (snapshot.outputChanged || snapshot.traceChanged)) {
         input.onProgress({
           output: snapshot.output,
@@ -552,11 +572,15 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
       }
 
       if (timedOut) {
+        const message =
+          timedOut === "idle"
+            ? `Local CLI "${preset.name}" timed out after ${Math.round(idleTimeoutMs / 1000)}s without progress`
+            : `Local CLI "${preset.name}" timed out after ${Math.round(timeoutMs / 1000)}s`;
         reject(
-          createCliError(
-            `Local CLI "${preset.name}" timed out after ${Math.round(timeoutMs / 1000)}s`,
-            failureContext
-          )
+          createCliError(message, {
+            ...failureContext,
+            timeoutKind: timedOut
+          })
         );
         return;
       }
