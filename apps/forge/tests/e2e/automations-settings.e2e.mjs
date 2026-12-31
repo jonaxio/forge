@@ -807,3 +807,74 @@ test("multi-agent automation can be configured, saved, and inspected at both wid
   assert.equal(calls.length, 3);
   assert.deepEqual(errors, []);
 });
+
+test("partial automation run shows clear next steps, collapses large dirty-file warnings, and retries cleanly at both widths", async t => {
+  const automationRepository = createSqliteAutomationRepository();
+  let runCount = 0;
+  const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined, async () => {
+    runCount += 1;
+    return { stdout: JSON.stringify({ status: "succeeded", summary: "Fresh retry completed", findings: [] }) };
+  }, { automationRepository });
+  const updated = await context.request.patch("/api/projects/" + project.id, {
+    data: { workspacePath: "/tmp", defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex" }
+  });
+  assert.ok(updated.ok());
+  const { executionSettings } = await (await context.request.get("/api/execution-settings")).json();
+  const modelConfigId = executionSettings.modelConfigs.find(model => model.localCliPreset === "codex").id;
+  const id = "dirty-partial-patrol";
+  automationRepository.save({
+    id, projectId: project.id, enabled: false, nextAt: "2030-01-01T00:00:00Z",
+    config: {
+      name: "Dirty partial patrol", goal: "Check production", intervalMinutes: 180,
+      mode: "execute", notify: "changes", modelConfigId, executorType: "local-cli",
+      localCliPreset: "codex", authorizedWorkspace: "/tmp"
+    }
+  });
+  const dirtyFiles = Array.from({ length: 27 }, (_, index) => `internal/domain/games/example_${index}/long_path_file.go`);
+  automationRepository.start({
+    id: "run-5", automationId: id,
+    startedAt: "2026-12-31T12:39:45.820Z", finishedAt: "2026-12-31T13:30:38.873Z",
+    status: "partial", unread: false,
+    result: {
+      summary: "Partial patrol summary.",
+      findings: [],
+      mode: "execute",
+      sessionId: "sess-dirty-5",
+      protectedViolationFiles: dirtyFiles
+    }
+  });
+
+  await context.addInitScript(() => localStorage.setItem("forge.locale", "zh"));
+  const page = await open(`/tasks?project=${encodeURIComponent(project.shortId ?? project.id)}&automation=${id}&run=run-5`, 1400);
+  const stage = page.getByTestId("automation-stage-view");
+  await stage.getByRole("heading", { name: "Dirty partial patrol" }).waitFor();
+
+  // Header shows unambiguous schedule status & button, and run-head action bar contains no alerts
+  await stage.getByText("定时已暂停", { exact: true }).waitFor();
+  await stage.getByRole("button", { name: "开启定时", exact: true }).waitFor();
+  assert.equal(await stage.locator(".automation-stage-run-head .forge-alert").count(), 0);
+
+  // Prominent next-steps guidance with exactly one Retry and one Continue conversation button
+  const nextSteps = stage.getByTestId("automation-next-steps");
+  await nextSteps.getByText("本轮已结束，尚有未闭环项", { exact: true }).waitFor();
+  assert.equal(await stage.getByRole("button", { name: "重新运行", exact: true }).count(), 1);
+  assert.equal(await nextSteps.getByRole("button", { name: "继续对话", exact: true }).count(), 1);
+
+  // Protected dirty-file warning renders once and collapses the 27 paths behind a disclosure
+  assert.equal(await stage.getByTestId("automation-run-warnings").count(), 1);
+  const disclosure = stage.getByText("查看涉及的 27 个文件", { exact: true });
+  await disclosure.waitFor();
+  await disclosure.click();
+  await stage.getByText(dirtyFiles[26], { exact: true }).waitFor();
+
+  for (const width of [320, 1400]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.ok(await stage.evaluate(el => el.scrollWidth <= el.clientWidth), `overflow at width ${width}`);
+  }
+
+  // Clicking Retry triggers a fresh run cleanly
+  await nextSteps.getByRole("button", { name: "重新运行", exact: true }).click();
+  await stage.getByText("Fresh retry completed", { exact: true }).waitFor();
+  assert.equal(runCount, 1);
+  assert.deepEqual(errors, []);
+});

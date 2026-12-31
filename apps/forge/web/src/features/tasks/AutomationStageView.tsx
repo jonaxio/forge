@@ -32,7 +32,6 @@ import {
 import { getMessages, type Locale } from "../../i18n";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import {
-  formatFailedAutomationHint,
   formatFailedAutomationSummary,
   formatLegacyPeerWarning,
   userError
@@ -322,6 +321,255 @@ export function AutomationTraceBlock({
           </span>
           <pre>{liveOutput}</pre>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function AutomationRunNextSteps({
+  run,
+  locale,
+  running,
+  busy,
+  continuing,
+  onRetry,
+  onContinue,
+  onEdit
+}: {
+  run: AutomationRun;
+  locale: Locale;
+  running: boolean;
+  busy: boolean;
+  continuing: boolean;
+  onRetry: () => void;
+  onContinue: () => void;
+  onEdit: () => void;
+}) {
+  if (run.status === "running" || run.status === "succeeded") return null;
+  const zh = locale === "zh";
+  const hasSession = Boolean(run.result.sessionId);
+  const isExecute = run.result.mode === "execute";
+  const hasOfflineSandbox = Boolean(
+    run.result.codexSandbox && run.result.codexSandbox !== "workspace-write" && hasSession
+  );
+  const hasProtectedViolations = (run.result.protectedViolationFiles?.length ?? 0) > 0;
+  const tone: "warning" | "danger" | "neutral" =
+    run.status === "failed" ? "danger" : run.status === "cancelled" ? "neutral" : "warning";
+
+  const continueLabel = continuing
+    ? zh
+      ? "正在打开…"
+      : "Opening…"
+    : run.result.taskId
+      ? zh
+        ? "打开完整对话"
+        : "Open conversation"
+      : zh
+        ? "继续对话"
+        : "Continue conversation";
+  const retryLabel = zh ? "重新运行" : "Retry";
+
+  let title = "";
+  let description = "";
+
+  if (run.status === "partial") {
+    title = zh ? "本轮已结束，尚有未闭环项" : "Run finished with remaining items";
+    if (hasOfflineSandbox) {
+      description = zh
+        ? "本轮已结束并保存了报告与 CLI 会话。点「继续对话」将在工作区只写沙箱下安全接着处理剩余项；如需从头新跑一轮，点「重新运行」。"
+        : "This run has finished and saved its report and CLI session. Click Continue conversation to handle remaining items safely in the workspace-write sandbox, or Retry to start a fresh run.";
+    } else if (hasSession) {
+      description = zh
+        ? "本轮已结束并保留了报告与 CLI 上下文。想接着当前结果处理剩余项，点「继续对话」；想从头新跑一轮，点「重新运行」。"
+        : "This run has finished with its report and CLI context saved. Click Continue conversation to follow up on remaining items, or Retry to start a fresh run.";
+    } else {
+      description = zh
+        ? "本轮已结束，部分目标尚未闭环。可点「继续对话」带入本轮报告继续处理，或点「重新运行」从头新跑一轮。"
+        : "This run has finished with some items remaining. Click Continue conversation to carry this report into a thread, or Retry to start a fresh run.";
+    }
+  } else if (run.status === "failed") {
+    title = zh ? "本轮执行失败，已停止" : "Run failed and stopped";
+    if (hasOfflineSandbox) {
+      description = zh
+        ? "已保留中断前的 CLI 会话与步骤。可直接点「重新运行」重开一轮，或点「继续对话」在工作区只写沙箱下接着排查。"
+        : "The CLI session and steps were saved. Click Retry to start a fresh run, or Continue conversation to debug safely in the workspace-write sandbox.";
+    } else if (hasSession) {
+      description = zh
+        ? "可直接点「重新运行」重开一轮，或点「继续对话」沿用失败前的步骤与会话继续排查。"
+        : "Click Retry to start a fresh run, or Continue conversation to inspect and resume from the saved session.";
+    } else {
+      description = zh
+        ? "请先查看下方错误原因，再点「重新运行」重试，或点「继续对话」带入记录继续排查。"
+        : "Check the error details below, then click Retry to run again or Continue conversation to investigate.";
+    }
+  } else if (run.status === "blocked") {
+    title = zh ? "本轮因环境或权限受阻，已停止" : "Run blocked by environment or permissions";
+    description = zh
+      ? "请先查看下方受阻原因，按需调整权限或配置后再点「重新运行」，也可点「继续对话」手动接手。"
+      : "Review the blocker below and adjust permissions or settings before clicking Retry, or click Continue conversation to take over.";
+  } else {
+    title = zh ? "本轮已手动停止" : "Run was stopped";
+    description = zh
+      ? "可随时点「重新运行」从头新跑一轮，或点「继续对话」基于已有记录继续处理。"
+      : "Click Retry to start a fresh run at any time, or Continue conversation to build on the captured output.";
+  }
+
+  const workspaceCaution =
+    isExecute && hasProtectedViolations
+      ? zh
+        ? `运行期间检测到 ${run.result.protectedViolationFiles!.length} 个原本未提交的文件发生变化，重新运行或提交前建议先核对 git status / git diff。`
+        : `${run.result.protectedViolationFiles!.length} pre-existing uncommitted files changed during this run. Review git status / git diff before committing or retrying.`
+      : isExecute
+        ? zh
+          ? "重新运行会新开一轮执行；如需避免重复改动，请先确认工作区当前变更。"
+          : "Retry starts a new run; check current workspace changes first to avoid duplicate edits."
+        : "";
+
+  const continueIsPrimary = run.status === "partial" && !run.result.taskId;
+  const retryIsPrimary = run.status !== "partial";
+
+  return (
+    <section
+      aria-label={zh ? "本轮状态与下一步操作" : "Run outcome and next actions"}
+      className={`automation-next-steps is-${tone}`}
+      data-testid="automation-next-steps"
+    >
+      <div className="automation-next-steps-copy">
+        <div className="automation-next-steps-head">
+          <StatusBeacon size="sm" tone={tone} />
+          <strong>{title}</strong>
+        </div>
+        <p>{description}</p>
+        {workspaceCaution ? <p className="automation-next-steps-note">{workspaceCaution}</p> : null}
+        {running ? (
+          <p className="automation-next-steps-note">
+            {zh
+              ? "当前已有新一轮正在运行中，等待其结束后可再次重新运行。"
+              : "Another run is currently in progress; wait for it to finish before retrying."}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="automation-actions automation-next-steps-actions">
+        {continueIsPrimary ? (
+          <>
+            <ForgeButton
+              size="sm"
+              trailingIcon={<WorkspaceIcon name="arrow" />}
+              variant="ember"
+              disabled={busy}
+              onClick={onContinue}
+            >
+              {continueLabel}
+            </ForgeButton>
+            <ForgeButton
+              leadingIcon={<WorkspaceIcon name="quick" />}
+              size="sm"
+              variant="secondary"
+              disabled={busy || running}
+              onClick={onRetry}
+            >
+              {retryLabel}
+            </ForgeButton>
+          </>
+        ) : (
+          <>
+            <ForgeButton
+              leadingIcon={<WorkspaceIcon name="quick" />}
+              size="sm"
+              variant={retryIsPrimary && !running ? "ember" : "secondary"}
+              disabled={busy || running}
+              onClick={onRetry}
+            >
+              {retryLabel}
+            </ForgeButton>
+            {run.status === "blocked" ? (
+              <ForgeButton
+                leadingIcon={<WorkspaceIcon name="pen" />}
+                size="sm"
+                variant="secondary"
+                disabled={busy || running}
+                onClick={onEdit}
+              >
+                {zh ? "编辑配置" : "Edit settings"}
+              </ForgeButton>
+            ) : null}
+            <ForgeButton
+              size="sm"
+              trailingIcon={<WorkspaceIcon name="arrow" />}
+              variant="secondary"
+              disabled={busy}
+              onClick={onContinue}
+            >
+              {continueLabel}
+            </ForgeButton>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function AutomationRunWarnings({
+  run,
+  locale
+}: {
+  run: AutomationRun;
+  locale: Locale;
+}) {
+  const zh = locale === "zh";
+  const worktreePath = run.result.worktreePath;
+  const protectedFiles = run.result.protectedViolationFiles ?? [];
+  if (!worktreePath && protectedFiles.length === 0) return null;
+
+  return (
+    <div className="automation-run-warnings" data-testid="automation-run-warnings">
+      {worktreePath ? (
+        <ForgeAlert tone="info">
+          {zh
+            ? `本轮改动保存在独立 worktree：${worktreePath}`
+            : `Unapplied changes remain in isolated worktree: ${worktreePath}`}
+        </ForgeAlert>
+      ) : null}
+      {protectedFiles.length > 0 ? (
+        <ForgeAlert className="automation-protected-alert" tone="warning">
+          <div className="automation-protected-alert-body">
+            <strong>
+              {zh
+                ? `检测到 ${protectedFiles.length} 个原本未提交的文件在运行期间发生改动`
+                : `${protectedFiles.length} pre-existing uncommitted files changed during this run`}
+            </strong>
+            <p className="automation-protected-alert-hint">
+              {zh
+                ? "这通常来自并发会话修改或本轮触及已有脏文件；提交前建议核对 git diff。"
+                : "This usually comes from concurrent session edits or this run touching dirty files. Review git diff before committing."}
+            </p>
+            {protectedFiles.length <= 3 ? (
+              <ul className="automation-protected-file-list">
+                {protectedFiles.map((file) => (
+                  <li key={file}>
+                    <code>{file}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ForgeDetails className="automation-protected-details">
+                <ForgeSummary className="automation-protected-summary">
+                  {zh
+                    ? `查看涉及的 ${protectedFiles.length} 个文件`
+                    : `View ${protectedFiles.length} affected files`}
+                </ForgeSummary>
+                <ul className="automation-protected-file-list is-scrollable">
+                  {protectedFiles.map((file) => (
+                    <li key={file}>
+                      <code>{file}</code>
+                    </li>
+                  ))}
+                </ul>
+              </ForgeDetails>
+            )}
+          </div>
+        </ForgeAlert>
       ) : null}
     </div>
   );
@@ -670,7 +918,9 @@ export function AutomationStageView({
       : (zh ? "耗时 " : "Duration ") + formatElapsed(activeRun.startedAt, activeRun.finishedAt, nowMs)
     : "";
   const legacyPeerWarning = formatLegacyPeerWarning(outdatedPeers, zh);
-  const failedRunHint = activeRun ? formatFailedAutomationHint(activeRun, zh) : null;
+  const showNextSteps = Boolean(
+    activeRun && activeRun.status !== "running" && activeRun.status !== "succeeded"
+  );
 
   return (
     <div className="automation-stage" data-testid="automation-stage-view">
@@ -688,11 +938,11 @@ export function AutomationStageView({
                   ? copy.running
                   : item.enabled
                     ? zh
-                      ? "已启用"
-                      : "Active"
+                      ? "定时已启用"
+                      : "Schedule active"
                     : zh
-                      ? "已暂停"
-                      : "Paused"}
+                      ? "定时已暂停"
+                      : "Schedule paused"}
               </StatusBadge>
               {item.unread > 0 ? (
                 <StatusBadge showBeacon={false} tone="ember">
@@ -748,11 +998,26 @@ export function AutomationStageView({
             <ForgeButton
               size="sm"
               disabled={busy}
+              title={
+                item.enabled
+                  ? zh
+                    ? "仅暂停后续定时调度，仍可随时手动点击「立即执行」"
+                    : "Pause future scheduled triggers; you can still run manually anytime"
+                  : zh
+                    ? "开启按计划自动运行（不会重跑上次已结束的任务）"
+                    : "Enable automatic scheduled runs (does not resume the previous finished run)"
+              }
               onClick={() =>
                 void submit({ op: "enable", id: item.id, enabled: !item.enabled })
               }
             >
-              {item.enabled ? (zh ? "暂停" : "Pause") : zh ? "恢复" : "Resume"}
+              {item.enabled
+                ? zh
+                  ? "暂停定时"
+                  : "Pause schedule"
+                : zh
+                  ? "开启定时"
+                  : "Enable schedule"}
             </ForgeButton>
             <ForgeButton
               leadingIcon={<WorkspaceIcon name="pen" />}
@@ -947,7 +1212,11 @@ export function AutomationStageView({
                           {zh ? `第 ${activeRunNumber} 次执行` : `Run #${activeRunNumber}`}
                         </strong>
                         <span className="automation-run-timestamp">
-                          {time(activeRun.startedAt)}
+                          {activeRun.finishedAt
+                            ? zh
+                              ? `${time(activeRun.startedAt)} 开始 · ${time(activeRun.finishedAt)} 结束`
+                              : `Started ${time(activeRun.startedAt)} · Ended ${time(activeRun.finishedAt)}`
+                            : time(activeRun.startedAt)}
                         </span>
                       </div>
 
@@ -1009,21 +1278,7 @@ export function AutomationStageView({
                         </ForgeButton>
                       ) : (
                         <>
-                          {activeRun.result.worktreePath ? (
-                    <ForgeAlert tone="info">
-                      {zh
-                        ? `本轮改动保存在独立 worktree：${activeRun.result.worktreePath}`
-                        : `Unapplied changes remain in isolated worktree: ${activeRun.result.worktreePath}`}
-                    </ForgeAlert>
-                  ) : null}
-                  {activeRun.result.protectedViolationFiles?.length ? (
-                    <ForgeAlert tone="warning">
-                      {zh
-                        ? `检测到并发脏工作区受保护文件被改动：${activeRun.result.protectedViolationFiles.join(", ")}`
-                        : `Protected pre-existing dirty files were modified: ${activeRun.result.protectedViolationFiles.join(", ")}`}
-                    </ForgeAlert>
-                  ) : null}
-                  {activeRun.result.summary ? (
+                          {activeRun.result.summary ? (
                             <ForgeButton
                               leadingIcon={<WorkspaceIcon name="file" />}
                               size="sm"
@@ -1039,38 +1294,44 @@ export function AutomationStageView({
                                   : "Copy report"}
                             </ForgeButton>
                           ) : null}
-                          {activeRun.status !== "succeeded" && !running ? (
+                          {!showNextSteps ? (
                             <ForgeButton
                               size="sm"
+                              trailingIcon={<WorkspaceIcon name="arrow" />}
+                              variant={activeRun.result.taskId ? "secondary" : "ember"}
                               disabled={busy}
-                              onClick={() => void submit({ op: "run", id: item.id })}
+                              onClick={() => void handleContinue(activeRun)}
                             >
-                              {zh ? "重新运行" : "Retry"}
+                              {continuingRunId === activeRun.id
+                                ? zh
+                                  ? "正在打开…"
+                                  : "Opening…"
+                                : activeRun.result.taskId
+                                  ? zh
+                                    ? "打开完整对话"
+                                    : "Open conversation"
+                                  : zh
+                                    ? "继续对话"
+                                    : "Continue conversation"}
                             </ForgeButton>
                           ) : null}
-                          <ForgeButton
-                            size="sm"
-                            trailingIcon={<WorkspaceIcon name="arrow" />}
-                            variant={activeRun.result.taskId ? "secondary" : "ember"}
-                            disabled={busy}
-                            onClick={() => void handleContinue(activeRun)}
-                          >
-                            {continuingRunId === activeRun.id
-                              ? zh
-                                ? "正在打开…"
-                                : "Opening…"
-                              : activeRun.result.taskId
-                                ? zh
-                                  ? "打开完整对话"
-                                  : "Open conversation"
-                                : zh
-                                  ? "继续对话"
-                                  : "Continue conversation"}
-                          </ForgeButton>
                         </>
                       )}
                     </div>
                   </div>
+
+                  {showNextSteps ? (
+                    <AutomationRunNextSteps
+                      busy={busy}
+                      continuing={continuingRunId === activeRun.id}
+                      locale={locale}
+                      onContinue={() => void handleContinue(activeRun)}
+                      onEdit={() => onEditAutomation(item)}
+                      onRetry={() => void submit({ op: "run", id: item.id })}
+                      run={activeRun}
+                      running={running}
+                    />
+                  ) : null}
 
                   {activeRun.status === "running" ? (
                     activeRun.result.steps && activeRun.result.steps.length > 0 ? (
@@ -1084,20 +1345,7 @@ export function AutomationStageView({
                     )
                   ) : null}
 
-                  {activeRun.result.worktreePath ? (
-                    <ForgeAlert tone="info">
-                      {zh
-                        ? `本轮改动保存在独立 worktree：${activeRun.result.worktreePath}`
-                        : `Unapplied changes remain in isolated worktree: ${activeRun.result.worktreePath}`}
-                    </ForgeAlert>
-                  ) : null}
-                  {activeRun.result.protectedViolationFiles?.length ? (
-                    <ForgeAlert tone="warning">
-                      {zh
-                        ? `检测到并发脏工作区受保护文件被改动：${activeRun.result.protectedViolationFiles.join(", ")}`
-                        : `Protected pre-existing dirty files were modified: ${activeRun.result.protectedViolationFiles.join(", ")}`}
-                    </ForgeAlert>
-                  ) : null}
+                  <AutomationRunWarnings locale={locale} run={activeRun} />
                   {activeRun.result.summary ? (
                     <section className="automation-run-section">
                       <div className="automation-run-section-head">
@@ -1133,8 +1381,6 @@ export function AutomationStageView({
                       </pre>
                     </ForgeDetails>
                   ) : null}
-
-                  {failedRunHint ? <small>{failedRunHint}</small> : null}
 
                   {activeRun.result.findings.length > 0 ? (
                     <section className="automation-run-section automation-stage-findings">

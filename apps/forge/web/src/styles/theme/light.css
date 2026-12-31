@@ -868,6 +868,28 @@
   background: rgba(255, 255, 255, 0.90);
 }
 
+:root[data-theme="light"] .automation-next-steps {
+  background: var(--forge-surface-inset);
+  border-color: var(--forge-border-default);
+}
+
+:root[data-theme="light"] .automation-next-steps.is-warning {
+  background: var(--forge-warning-bg);
+  border-color: var(--forge-warning-border);
+  border-left-color: var(--forge-warning-fg);
+}
+
+:root[data-theme="light"] .automation-next-steps.is-danger {
+  background: var(--forge-danger-bg);
+  border-color: var(--forge-danger-border);
+  border-left-color: var(--forge-danger-fg);
+}
+
+:root[data-theme="light"] .automation-protected-file-list {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--forge-border-subtle);
+}
+
 :root[data-theme="light"] .automation-live-output {
   border-color: var(--forge-info-border);
   background: rgba(2, 132, 199, 0.06);
