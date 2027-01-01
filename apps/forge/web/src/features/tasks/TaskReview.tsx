@@ -26,7 +26,8 @@ import { userError } from "../../shared/user-error";
 import { getMessages } from "../../i18n";
 import {
   formatDuration,
-  formatNodeRoleLabel,
+  executionMembers,
+  nodeRole,
   stripAnsiText,
   traceTitle
 } from "./TaskExecutionTrace";
@@ -382,14 +383,16 @@ export function TaskReview({
     metrics.push({ label: zh("执行位置", "Location"), value: zh("项目目录", "Project directory") });
   }
   if (run) {
-    const cleanExecutor = task.executorLabel.replace(
-      /^(Local CLI|Model API)\s*·\s*/,
-      ""
-    );
+    const { started, standby } = executionMembers(run.workflowRun, run.nodeRuns);
     metrics.push({
-      label: zh("执行方式", "Execution method"),
+      label: taskViews.participants,
       hint: hints.executor,
-      value: cleanExecutor
+      value: started.join(" · ") || (run.nodeRuns.some(node => node.attemptCount ?? node.startedAt)
+        ? zh("未记录", "Unknown") : taskViews.notRun)
+    });
+    if (standby.length) metrics.push({
+      label: running ? taskViews.standby : taskViews.unused,
+      value: standby.join(" · ")
     });
     metrics.push({
       label: zh("耗时", "Elapsed"),
@@ -486,7 +489,7 @@ export function TaskReview({
     const rows = (node.trace ?? []).filter(item => /^(routing|review|repair|checks):/.test(item.id) || item.usage);
     const attempts = new Set(rows.flatMap(item => item.usage && item.id.startsWith("attempt:") ? [item.id.split(":")[1]] : []));
     return <div key={node.id}>
-      <strong>{formatNodeRoleLabel(node.nodeId, run.nodeRuns.length, index, isZh)}</strong>
+      <strong>{nodeRole(run.workflowRun, node, task, index, run.nodeRuns.length, isZh)}</strong>
       {node.startedAt && node.finishedAt &&
         " · " + ((Date.parse(node.finishedAt) - Date.parse(node.startedAt)) / 1000).toFixed(1) + "s"}
       {rows.map((item, index) => <p key={index}>

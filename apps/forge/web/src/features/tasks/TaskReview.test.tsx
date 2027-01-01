@@ -82,6 +82,26 @@ function makeRun(task: Task): WorkflowRunWithNodes {
 }
 
 describe("TaskReview readability", () => {
+  it("distinguishes the agents actually started from a saved fallback or a queued assignment", () => {
+    const task = makeTask({ collaborationMode: "smart", executorLabel: "Old team" });
+    const run = makeRun(task);
+    run.workflowRun.executorAssignments["upgrade-1"] = { executorLabel: "Local CLI · Antigravity CLI" };
+    run.workflowRun.executorAssignments.synthesize = { executorLabel: "Not started" };
+    run.nodeRuns.push({ ...run.nodeRuns[0]!, nodeId: "synthesize", id: "later", status: "queued", startedAt: null, attemptCount: 0 });
+    const render = () => renderToStaticMarkup(<TaskReview
+      busy={false} isZh onContinue={vi.fn()} onFork={vi.fn()} onResume={vi.fn()} onUpdate={vi.fn()}
+      run={run} setBusy={vi.fn()} task={task} />);
+    const first = render();
+    expect(first).toContain("实际执行");
+    expect(first).toContain("备用未调用");
+    expect(first).not.toContain("Old team");
+    expect(first).not.toContain("Not started");
+    run.nodeRuns[0]!.attemptCount = 2;
+    const second = render();
+    expect(second).toContain("Codex CLI · Antigravity CLI");
+    expect(second).not.toContain("备用未调用");
+  });
+
   it("strips ANSI control codes from check stdout and stderr", () => {
     const task = makeTask();
     const html = renderToStaticMarkup(

@@ -482,7 +482,7 @@ export function TaskComposer({
 
           {collaborators.length > 1 && (
             <TeamPlan members={collaborators} choices={modelChoices} mode={collaborationMode}
-              pair={strategy === "pair"} readOnly={readOnly} isZh={isZh} />
+              goal={prompt || customTitle} strategy={strategy} pair={strategy === "pair"} readOnly={readOnly} isZh={isZh} />
           )}
 
           <div className="codex-composer-footer">

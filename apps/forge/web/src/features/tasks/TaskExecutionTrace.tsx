@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { NodeRun, NodeRunTraceItem, Task, WorkflowRunWithNodes } from "@forge/sdk";
 import { ForgeDetails, ForgeSummary, StatusBeacon } from "@forge/ui";
 import { z } from "zod";
+import { getMessages } from "../../i18n";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 
 export function filterVisibleTrace(
@@ -20,6 +21,7 @@ export function filterVisibleTrace(
 
 const assignmentSchema = z.object({
   executorLabel: z.string().nullish(),
+  model: z.string().nullish(),
   localCliPreset: z.string().nullish(),
   modelProvider: z.string().nullish(),
   role: z.string().nullish()
@@ -29,15 +31,41 @@ export function readNodeAssignment(run: WorkflowRunWithNodes["workflowRun"], id:
   return assignmentSchema.safeParse(run.executorAssignments?.[id]).data;
 }
 
+function assignedLabel(run: WorkflowRunWithNodes["workflowRun"], id: string) {
+  const assignment = readNodeAssignment(run, id);
+  return assignment?.model?.trim() || assignment?.executorLabel?.replace(/^(?:Local CLI|Model API)\s*·\s*/, "");
+}
+
+function retryLabel(run: WorkflowRunWithNodes["workflowRun"], attempt: number) {
+  return assignedLabel(run, "upgrade-" + Math.min(attempt - 1, 2)) || assignedLabel(run, "upgrade-1");
+}
+
+export function executionMembers(run: WorkflowRunWithNodes["workflowRun"], nodes: NodeRun[]) {
+  const started = new Set<string>();
+  const standby = new Set<string>();
+  for (const node of nodes) {
+    if (node.nodeId === "merge" || !(node.attemptCount ?? node.startedAt)) continue;
+    const label = assignedLabel(run, node.nodeId);
+    if (label) started.add(label);
+    if (node.nodeId !== "execute") continue;
+    for (const attempt of [2, 3]) {
+      const upgrade = retryLabel(run, attempt);
+      if (!upgrade) continue;
+      if (attempt <= (node.attemptCount ?? 1)) started.add(upgrade);
+      else standby.add(upgrade);
+    }
+  }
+  const reviewer = assignedLabel(run, "reviewer");
+  return { started: [...started], standby: [...standby].filter(label => !started.has(label) && label !== reviewer) };
+}
+
 export function readNodeExecutorLabel(
   workflowRun: WorkflowRunWithNodes["workflowRun"],
   nodeRun: NodeRun
 ): string {
-  const assigned = readNodeAssignment(workflowRun, nodeRun.nodeId);
-  if (assigned?.executorLabel) {
-    return assigned.executorLabel.replace(/^Local CLI\s*·\s*/, "");
-  }
-  return nodeRun.nodeId;
+  const retry = nodeRun.nodeId === "execute" && (nodeRun.attemptCount ?? 0) > 1 &&
+    retryLabel(workflowRun, nodeRun.attemptCount!);
+  return retry || assignedLabel(workflowRun, nodeRun.nodeId) || nodeRun.nodeId;
 }
 
 export function resolveNodeCustomRole(
@@ -61,6 +89,9 @@ export function resolveNodeCustomRole(
 }
 
 export function nodeRole(run: WorkflowRunWithNodes["workflowRun"], node: NodeRun, task: Task, index: number, total: number, zh: boolean) {
+  if (node.nodeId === "synthesize" && node.dependsOn.includes("parallel-evidence")) {
+    return getMessages(zh ? "zh" : "en").taskViews.evidenceSynthesis;
+  }
   const assignment = readNodeAssignment(run, node.nodeId);
   const custom = node.nodeId === "merge" || node.nodeId === "synthesize" ? null
     : assignment && "role" in assignment ? assignment.role : resolveNodeCustomRole(task.collaborators, node.nodeId);
@@ -86,6 +117,8 @@ export function formatNodeRoleLabel(
   if (nodeId === "merge") {
     return isZh ? "合并与验证" : "Merge & Verify";
   }
+  if (nodeId === "parallel-evidence") return getMessages(isZh ? "zh" : "en").taskViews.sampleAnalysis;
+  if (nodeId === "parallel-causes") return getMessages(isZh ? "zh" : "en").taskViews.causeAnalysis;
   if (nodeId.startsWith("parallel-")) {
     return isZh ? `并行方案 #${index + 1}` : `Proposal #${index + 1}`;
   }
@@ -212,6 +245,11 @@ export function traceTitle(item: NodeRunTraceItem, isZh: boolean) {
       .replace(" · Handoff · ", " · ").replace(" · Read only", " · 只读");
   }
   if (!isZh || !item.id.startsWith("routing:")) return title;
+  if (/^(Sample analysis|Root cause analysis|Evidence synthesis) · /.test(title)) {
+    return title.replace(/^Sample analysis/, "数据与日志").replace(/^Root cause analysis/, "源码与根因")
+      .replace(/^Evidence synthesis/, "汇总证据").replace("Local CLI · ", "").replace(" · Read only", " · 只读")
+      .replace(" · powerful", " · 强力档").replace(" · standard", " · 标准档").replace(" · fast", " · 轻量档");
+  }
   const categories: Record<string, string> = { simple: "简单任务", standard: "常规任务", complex: "复杂任务" };
   const goals: Record<string, string> = { balanced: "均衡", cost: "节省用量", quality: "质量优先", speed: "速度优先" };
   const tiers: Record<string, string> = { fast: "轻量", standard: "标准", powerful: "强力" };

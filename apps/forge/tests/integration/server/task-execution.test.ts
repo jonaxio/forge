@@ -261,6 +261,74 @@ describe("Direct task execution", () => {
     executorType: "local-cli", id: tier, localCliPreset: "codex", tier, model: "test-" + tier
   }));
 
+  const investigation = {
+    body: "分析最近100个房间的游玩情况，分析出有什么bug或者可优化点",
+    collaborationMode: "smart", strategy: "quick",
+    collaborators: [
+      { executorType: "local-cli", localCliPreset: "agy", tier: "standard" },
+      { executorType: "local-cli", localCliPreset: "codex", tier: "powerful" }
+    ]
+  };
+
+  it.for(["quick", "analysis"])("runs two different CLI investigations concurrently before one synthesis (%s)", async (strategy, { onTestFinished }) => {
+    const directory = await mkdtemp(join(tmpdir(), "forge-analysis-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const calls: string[] = [];
+    const verify = vi.fn(async () => [{ command: "check", durationMs: 1, passed: true, stdout: "", stderr: "", exitCode: 0 }]);
+    let release!: () => void;
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    onTestFinished(release);
+    const app = createApp({ verifyCommandRunner: verify, localCliExecutor: async ({ presetId, prompt, extraArgs }) => {
+      const stage = prompt.includes("Only collect") ? "sample" : prompt.includes("Only inspect") ? "code" : "report";
+      calls.push(presetId + "/" + stage);
+      if (strategy === "analysis" || stage !== "sample") {
+        expect(extraArgs).toContain(presetId === "agy" ? "command(*)" : "read-only");
+      }
+      if (stage === "report") {
+        const artifacts = JSON.parse(prompt).workflowNode.inputArtifacts;
+        expect(artifacts.map((a: { content: string }) => a.content)).toEqual(["sample notes", "code notes"]);
+      } else await barrier;
+      return { command: "fixture", args: [], stdout: stage + " notes", stderr: "", durationMs: 2, exitCode: 0 };
+    } });
+    const task = await setup(app, { ...investigation, strategy, verifyCommands: ["check"] }, directory);
+    expect((await task.run()).status).toBe(201);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls.sort()).toEqual(strategy === "quick" ? ["agy/sample", "codex/code"] : ["agy/code", "codex/sample"]);
+    expect((await task.runs())[0].nodeRuns.map((n: { status: string }) => n.status)).toEqual(["running", "running", "queued"]);
+    release();
+    await vi.waitFor(async () => expect((await task.runs())[0].workflowRun.status).toBe("succeeded"));
+    expect(calls.slice(2)).toEqual(["codex/report"]);
+    expect(verify).toHaveBeenCalledTimes(strategy === "quick" ? 1 : 0);
+    expect((await task.runs())[0].nodeRuns[2].output).toBe("report notes");
+  });
+
+  it("stops the sibling and skips synthesis on failure, and checks shared usage before synthesis", async ({ onTestFinished }) => {
+    const directory = await mkdtemp(join(tmpdir(), "forge-analysis-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    for (const failed of [true, false]) {
+      const calls: string[] = [];
+      let sibling: AbortSignal | undefined;
+      const app = createApp({ taskWorkflowNodeExecutor: async ({ node, signal }) => {
+        calls.push(node.id);
+        if (failed && node.id === "parallel-causes") throw new Error("missing data");
+        if (failed) {
+          sibling = signal;
+          await new Promise(resolve => signal!.addEventListener("abort", resolve, { once: true }));
+        }
+        return { output: "notes", trace: [{ id: "usage", kind: "status", title: "usage", status: "succeeded", usage: { total: 6 } }] };
+      } });
+      const task = await setup(app, { ...investigation, collaborators: investigation.collaborators.map(m => ({ ...m, tokenBudget: 10 })) }, directory);
+      expect((await task.run()).status).toBe(201);
+      await vi.waitFor(async () => expect((await task.runs())[0].workflowRun.status).toBe("failed"));
+      expect(calls.sort()).toEqual(["parallel-causes", "parallel-evidence"]);
+      const [{ nodeRuns }] = await task.runs();
+      if (failed) {
+        expect(sibling?.aborted).toBe(true);
+        expect(nodeRuns[2].status).toBe("skipped");
+      } else expect(nodeRuns[2].errorMessage).toContain("Token budget");
+    }
+  });
+
   it("routes simple requests cheaply and upgrades on failed verification with cumulative usage", async ({ onTestFinished }) => {
     const directory = await mkdtemp(join(tmpdir(), "forge-smart-"));
     onTestFinished(() => rm(directory, { recursive: true, force: true }));

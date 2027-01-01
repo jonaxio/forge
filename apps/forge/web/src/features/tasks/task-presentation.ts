@@ -45,6 +45,7 @@ export function getStatusText(status: string, isZh: boolean): string {
 
 export function getTaskProtocolKind(task: Task): ExecutorProtocolKind {
   if ((task.collaborators?.length ?? 1) > 1 && task.collaborationMode !== "single") {
+    if (task.collaborationMode === "smart") return "smart";
     return task.collaborationMode === "parallel" || task.collaborationMode === "development" ? "parallel" : "handoff";
   }
   return task.executorType === "local-cli" ? "local-cli" : "model-api";

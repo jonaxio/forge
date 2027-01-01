@@ -75,6 +75,23 @@ describe("executeNodeAttempt", () => {
     }
   );
 
+  it.each(["parallel-agent", "synthesize-agent"])("shares the direct run deadline with a %s", async type => {
+    vi.useFakeTimers();
+    try {
+      const { workflowRuns, input } = await fixture();
+      input.node.type = type;
+      vi.advanceTimersByTime(12000);
+      const execute = vi.fn(async () => new Promise<string>(resolve => setTimeout(() => resolve("late"), 4000)));
+      const running = executeNodeAttempt(execute, workflowRuns, input);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect((await running).budgetExceeded).toBe(true);
+      expect((await executeNodeAttempt(execute, workflowRuns, input)).budgetExceeded).toBe(true);
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("coalesces burst progress callbacks and skips duplicate snapshots", async () => {
     const { workflowRuns, input } = await fixture();
     const spy = vi.spyOn(workflowRuns, "updateNodeRunStatus");

@@ -19,6 +19,7 @@ import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
 import {
   readNodeAssignment,
   readNodeExecutorLabel,
+  executionMembers,
   formatNodeRoleLabel,
   formatChatTime,
   formatDuration,
@@ -88,6 +89,7 @@ export function TaskConversation({
   const isZh = locale === "zh";
   const hints = getMessages(locale).receiptHints;
   const views = getMessages(locale).taskViews;
+  const preparingLabel = selectedTask.collaborationMode === "smart" ? views.smart : renderTaskModelSummary(selectedTask);
   const [viewByRun, setViewByRun] = useState<Record<string, string>>({});
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
@@ -282,7 +284,8 @@ export function TaskConversation({
     task: Task,
     isLatestTurn: boolean
   ) {
-    const modelLabel = readNodeExecutorLabel(workflowRun, nodeRun);
+    const { started, standby } = executionMembers(workflowRun, [nodeRun]);
+    const modelLabel = started.length > 1 ? started.join(" → ") : readNodeExecutorLabel(workflowRun, nodeRun);
     const timeLabel = formatChatTime(
       nodeRun.finishedAt || nodeRun.startedAt || workflowRun.updatedAt
     );
@@ -343,6 +346,9 @@ export function TaskConversation({
                 tone={reportTone ?? getStatusTone(nodeRun.status)}
               />
               <strong>{modelLabel}</strong>
+              {standby.length > 0 && <span className="team-reviewer">
+                {workflowRun.status === "running" ? views.standby : views.unused} · {standby.join(" · ")}
+              </span>}
               {renderReviewer(workflowRun)}
               {nodeRun.sessionId && !resumeCommand ? (
                 <ForgeHint
@@ -673,21 +679,26 @@ export function TaskConversation({
     const focused = viewByRun[runId] === undefined
       ? result : orderedNodes.find(node => node.id === viewByRun[runId]);
     const completedBranches = parallelBranches.filter(node => node.status === "succeeded").length;
+    const investigation = parallelBranches.some(node => node.nodeId === "parallel-evidence");
     const lead = aggregateNode && readNodeExecutorLabel(run.workflowRun, aggregateNode);
-    const phase = result && focused === result ? views.finalResult
+    const phase = result && focused === result ? investigation ? views.parallelAnalysis + " · " + views.finalResult : views.finalResult
       : aggregateNode?.status === "running"
         ? isDevelopmentRun ? (isZh ? "正在合并与验证" : "Merging & verifying")
           : (isZh ? `${lead} 正在汇总` : `${lead} is synthesizing`)
         : parallelBranches.length
           ? isDevelopmentRun
             ? (isZh ? "并行开发与合并" : "Parallel development & merge")
-            : (isZh ? "并行提案与汇总" : "Parallel proposals & synthesis")
+            : investigation ? views.parallelAnalysis : (isZh ? "并行提案与汇总" : "Parallel proposals & synthesis")
           : (isZh ? "接力协作" : "Agent handoff");
+    const elapsed = investigation && formatDuration(run.workflowRun.createdAt,
+      run.workflowRun.status === "running" ? null : run.workflowRun.updatedAt, runningNowMs);
     const progress = (
       <div className="team-run-header">
         <div className="agent-progress" aria-live={isLatestTurn ? "polite" : "off"}>
           <strong>{phase}</strong>
+          {investigation && <span>{views.startedAgents(parallelBranches.filter(n => (n.attemptCount ?? 0) > 0).length)}</span>}
           <span>{completed}/{orderedNodes.length} {isZh ? "步完成" : "steps complete"}</span>
+          {elapsed && <span aria-live="off">{isZh ? "总耗时" : "Elapsed"} {elapsed}</span>}
         </div>
         {renderEvidenceButton(runId)}
       </div>
@@ -760,6 +771,7 @@ export function TaskConversation({
                 <div className="codex-handoff-connector" data-status={aggregateNode.status}>
                   <span>{completedBranches}/{parallelBranches.length} {isDevelopmentRun
                     ? isZh ? "份改动就绪" : "changes ready"
+                    : investigation ? isZh ? "份证据就绪" : "evidence sets ready"
                     : isZh ? "份提案就绪" : "proposals ready"}</span>
                   <span aria-hidden="true">→</span>
                   <span>{isDevelopmentRun ? (isZh ? "合并与验证" : "Merge & verify")
@@ -849,8 +861,8 @@ export function TaskConversation({
                     </span>
                     <span>
                       {isZh
-                        ? `${renderTaskModelSummary(selectedTask)} 正在回复中...`
-                        : `${renderTaskModelSummary(selectedTask)} is replying...`}
+                        ? `${preparingLabel} 正在回复中...`
+                        : `${preparingLabel} is replying...`}
                     </span>
                   </div>
                 ) : (
@@ -1000,8 +1012,8 @@ export function TaskConversation({
                         ? "正在加入待追加指令队列..."
                         : "Queueing follow-up instruction..."
                       : isZh
-                        ? `${optimisticTurn.recipient || renderTaskModelSummary(selectedTask)} 正在准备执行...`
-                        : `Starting ${optimisticTurn.recipient || renderTaskModelSummary(selectedTask)}...`}
+                        ? `${optimisticTurn.recipient || preparingLabel} 正在准备执行...`
+                        : `Starting ${optimisticTurn.recipient || preparingLabel}...`}
                   </span>
                 </div>
               </div>

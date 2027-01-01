@@ -291,6 +291,60 @@ test("model defaults follow the selected CLI at both widths", async t => {
   assert.deepEqual(errors, []);
 });
 
+test("smart batch analysis previews and runs two branches before showing the combined answer", async t => {
+  const calls = [];
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  t.after(() => release());
+  const { open, context, project, errors } = await setupWorkspace(t, ["agy", "codex"], undefined, async ({ presetId, prompt }) => {
+    calls.push(presetId);
+    const report = prompt.includes("Use only the two inputArtifacts");
+    if (!report) await hold;
+    return { command: "fixture", args: [], stdout: report ? "Combined answer" : "Evidence from " + presetId,
+      stderr: "", durationMs: 10, exitCode: 0 };
+  });
+  const workspacePath = await mkdtemp(join(tmpdir(), "forge-investigation-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  await context.request.patch("/api/projects/" + project.id, { data: { workspacePath } });
+  const page = await open("/tasks", 1400);
+  await page.getByLabel("Task prompt").fill("分析最近100个房间的游玩情况，分析出有什么bug或者可优化点");
+  await page.getByTestId("agent-picker").click();
+  const dialog = page.getByRole("dialog", { name: "Models and collaboration" });
+  await dialog.getByRole("button", { name: "Solo", exact: true }).click();
+  await dialog.getByRole("group", { name: "Select Models" }).getByRole("button", { name: "agy", exact: true }).click();
+  await dialog.getByRole("button", { name: "Smart", exact: true }).click();
+  await dialog.getByLabel("Add role").selectOption({ label: "codex" });
+  await dialog.getByText(/Two agents inspect/).waitFor();
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  const plan = page.locator(".team-plan");
+  await plan.getByText("Data & logs").waitFor();
+  await plan.getByText("Code & causes").waitFor();
+  for (const width of [1400, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.ok(await plan.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const thread = page.getByTestId("task-chat-stream");
+  await thread.getByText("Parallel investigation", { exact: true }).waitFor();
+  await thread.locator(".codex-node-card.status-running").nth(1).waitFor();
+  await page.getByTestId("chat-model-switcher-trigger").getByText("2 candidates").waitFor();
+  assert.equal(await page.locator(".codex-stage").getByText("CHAIN").count(), 0);
+  for (const width of [320, 1400]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.ok(await thread.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  }
+  assert.deepEqual(calls.slice().sort(), ["agy", "codex"]);
+  release();
+  await thread.getByText("Combined answer", { exact: true }).waitFor();
+  await thread.getByText(/Parallel investigation · Final result/).waitFor();
+  assert.deepEqual(calls.slice(2), ["codex"]);
+  await thread.getByText("Overview", { exact: true }).click();
+  await thread.getByText("Evidence from agy", { exact: true }).waitFor();
+  await thread.getByText("Evidence from codex", { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test("smart collaboration reuses a CLI across tiers and restores the personal preset", async t => {
   const { open, errors } = await setupWorkspace(t, ["codex"]);
   const page = await open("/tasks", 1400);

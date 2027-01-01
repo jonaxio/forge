@@ -1,4 +1,4 @@
-import { classifyRequest, getLocalCliPreset, isCheckedAdjustment, planWorkflowDag, parseTaskImages, taskImageLimit } from "@forge/core";
+import { classifyRequest, getLocalCliPreset, isCheckedAdjustment, planParallelAnalysis, planWorkflowDag, parseTaskImages, taskImageLimit } from "@forge/core";
 import { type Task, type TaskCollaborationMode, type WorkflowFileMetadata, type WorkflowRun } from "@forge/db";
 import { type Hono } from "hono";
 import { existsSync, readFileSync } from "node:fs";
@@ -500,6 +500,13 @@ export function registerDirectTaskRoutes(api: Hono, {
           smart?.planner || smart?.primary.collaborator.objective === "quality" ||
           !isCheckedAdjustment(task.body, verifyCommands.join("\n"))));
       const reviewOnRepair = progressive && !review && !smart?.onFailure;
+      const analysis = collaborationMode === "smart" && !review && !progressive && !smart?.planner && !phase
+        ? planParallelAnalysis(payload.data.feedback?.trim() || task.body, execution.strategy,
+            resolvedCollaborators.map(({ executor }) => {
+              const effective = resolveSettingsForExecutor(settings, executor);
+              return { ...executor, model: executor.executorType === "local-cli" ? effective.localCliModel : effective.modelName };
+            }))
+        : undefined;
       for (const member of [smart?.planner, smart?.reviewer, smart?.onFailure]) {
         if (member?.executor.executorType === "local-cli") readOnlyArgs(member.executor.localCliPreset);
       }
@@ -559,7 +566,7 @@ export function registerDirectTaskRoutes(api: Hono, {
       }
       const maxRetries = payload.data.maxRetries ?? Math.max(
         review ? 2 : verifyCommands.length || execution.previewSelector || execution.previewCommand || smart?.onFailure ? 1 : 0,
-        smart?.upgrades.length ?? 0);
+        analysis ? 0 : smart?.upgrades.length ?? 0);
       const existingWorkflowRuns = await workflowRuns.listWorkflowRunsWithNodes(task.id);
       if (execution.workspace) {
         const ws = execution.workspace;
@@ -641,6 +648,7 @@ export function registerDirectTaskRoutes(api: Hono, {
       const { directWorkflow, executorAssignments } = buildDirectTaskWorkflowPlan({
         collaborationMode: execution.strategy === "pair" ? "single" : collaborationMode,
         collaborators: resolvedCollaborators,
+        analysis,
         smart,
         conversationHistory,
         feedback: payload.data.feedback ?? (execution.parentId ? task.title : undefined),

@@ -41,8 +41,11 @@ export function TaskFollowUp({
     members.length > 1 && members.every(member => !member.duty);
   const recipient = canAddress && members.find(member => member.id === recipientId);
   const readOnly = execution?.strategy === "plan" || execution?.strategy === "analysis";
+  const smartTeam = selectedTask.collaborationMode === "smart" && members.length > 1;
   const recipientLabel = recipient ? recipient.model || recipient.label
-    : canAddress ? views.wholeTeam : renderTaskModelSummary(selectedTask);
+    : canAddress ? views.wholeTeam
+    : smartTeam ? views.candidates(members.length)
+    : renderTaskModelSummary(selectedTask);
 
   function isReadOnly(member: TaskCollaborator) {
     return readOnly || member.access === "read" ||
@@ -131,7 +134,7 @@ export function TaskFollowUp({
           disabled={selectedTask.status === "running" && selectedTask.mode !== "direct"}
           onChange={(event) => setFollowUpFeedback(event.target.value)}
           onKeyDown={handleChatInputKeyDown}
-          placeholder={isZh ? `给 ${recipientLabel} 发消息…` : `Message ${recipientLabel}…`}
+          placeholder={smartTeam ? views.smartFollowUp : isZh ? `给 ${recipientLabel} 发消息…` : `Message ${recipientLabel}…`}
           ref={chatInputRef}
           rows={1}
           value={followUpFeedback}

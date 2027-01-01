@@ -4,6 +4,7 @@ import { StatusBeacon, type StatusBadgeTone } from "./status-badge.js";
 export type ExecutorProtocolKind =
   | "local-cli"
   | "model-api"
+  | "smart"
   | "handoff"
   | "parallel";
 
@@ -28,6 +29,8 @@ function defaultProtocolTag(kind: ExecutorProtocolKind): string {
       return "CLI";
     case "model-api":
       return "API";
+    case "smart":
+      return "SMART";
     case "handoff":
       return "CHAIN";
     case "parallel":

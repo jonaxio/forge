@@ -170,6 +170,17 @@ export type Messages = {
     teamOptions: string;
     smartSingleHint: string;
     smartTeamHint: string;
+    smartFollowUp: string;
+    startedAgents: (count: number) => string;
+    candidates: (count: number) => string;
+    parallelAnalysis: string;
+    analysisHint: string;
+    sampleAnalysis: string;
+    causeAnalysis: string;
+    evidenceSynthesis: string;
+    standby: string;
+    unused: string;
+    participants: string;
     parallelScopeHint: string;
     automations: string;
     newAutomation: string;

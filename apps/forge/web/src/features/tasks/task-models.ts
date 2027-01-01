@@ -1,4 +1,4 @@
-import { getLocalCliPreset, resolveModelTier, supportsReasoningEffort } from "@forge/core";
+import { getLocalCliPreset, planParallelAnalysis, resolveModelTier, supportsReasoningEffort } from "@forge/core";
 import { useMemo } from "react";
 import type {
   Task,
@@ -42,6 +42,14 @@ export function choiceId(member: TaskCollaborator): string {
 
 export function memberRecommendation(member: TaskCollaborator, choice?: ModelChoice) {
   return resolveModelTier(choice?.modelCatalog, choice ?? {}, member.model);
+}
+
+export function previewAnalysis(goal: string, strategy: string, members: TaskCollaborator[], choices: ModelChoice[]) {
+  return planParallelAnalysis(goal, strategy, members.map(member => {
+    const choice = findModelChoice(choices, choiceId(member));
+    return { ...member, model: member.model?.trim() || choice?.defaultModel,
+      tier: member.tier ?? memberRecommendation(member, choice).tier };
+  }));
 }
 
 export function newMember(choice: ModelChoice, members: TaskCollaborator[]): TaskCollaborator {

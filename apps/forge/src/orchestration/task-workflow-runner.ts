@@ -147,12 +147,14 @@ export function createTaskWorkflowRunner(options: TaskWorkflowRunnerInput) {
         id: input.workflowRunId,
         status: "failed"
       });
-      if (development.has(run.id) || (run.workflowFileId === "direct-task" && input.node?.type === "development-worker")) {
+      const analysis = run.workflowFileId === "direct-task" &&
+        (input.node?.id === "parallel-evidence" || input.node?.id === "parallel-causes");
+      if (analysis || development.has(run.id) || (run.workflowFileId === "direct-task" && input.node?.type === "development-worker")) {
         for (const controller of activeControllers.get(run.id) ?? []) controller.abort();
         for (const other of await workflowRuns.listNodeRuns(run.id)) {
           if (other.status === "running" || other.status === "queued") {
             await workflowRuns.updateNodeRunStatus({ id: other.id, status: "skipped", finishedAt,
-              errorMessage: "Parallel development stopped after a failure." });
+              errorMessage: analysis ? "Parallel analysis stopped after a failure." : "Parallel development stopped after a failure." });
           }
         }
       }

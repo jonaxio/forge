@@ -5,9 +5,9 @@ import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import { getMessages } from "../../i18n";
 import { getLocalCliPreset } from "@forge/core";
 import { ForgeButton, ForgeDetails, ForgeInput, ForgeSelect, ForgeSummary } from "@forge/ui";
-import type { TaskCollaborationMode, TaskCollaborator } from "@forge/sdk";
+import type { TaskCollaborationMode, TaskCollaborator, TaskStrategy } from "@forge/sdk";
 import { getProviderLabel } from "../settings";
-import { choiceId, memberRecommendation, type ModelChoice } from "./task-models";
+import { choiceId, memberRecommendation, previewAnalysis, type ModelChoice } from "./task-models";
 
 type TeamProps = {
   members: TaskCollaborator[];
@@ -30,25 +30,33 @@ function memberDuty(mode: TaskCollaborationMode, pair: boolean, member: TaskColl
   return index === count - 1 ? (zh ? "交付" : "Deliver") : (zh ? "完善" : "Refine");
 }
 
-export function TeamPlan({ members, choices, mode, pair, readOnly, isZh }: TeamProps) {
+export function TeamPlan({ members, choices, mode, pair, readOnly, isZh, goal, strategy }: TeamProps & {
+  goal: string; strategy: TaskStrategy;
+}) {
   const smart = mode === "smart" && !pair;
   const handoff = mode === "sequential" || pair;
   const lead = members[0]!;
-  const title = smart ? (isZh ? "候选成员 · 按任务选用" : "Candidates · routed per task")
+  const views = getMessages(isZh ? "zh" : "en").taskViews;
+  const analysis = smart && previewAnalysis(goal, strategy, members, choices);
+  const owner = analysis && members[analysis.synthesis];
+  const title = owner ? `${views.parallelAnalysis} → ${owner.model || owner.label} · ${views.evidenceSynthesis}`
+    : smart ? (isZh ? "候选成员 · 按任务选用" : "Candidates · routed per task")
     : mode === "parallel" ? (isZh ? `并行提案 → ${lead.model || lead.label} 汇总` : `Parallel proposals → ${lead.model || lead.label} synthesizes`)
     : mode === "development" ? (isZh ? "并行开发 → 合并与验证" : "Parallel work → merge & verify")
     : pair ? (isZh ? "执行 → 只读评审" : "Execute → read-only review")
     : (isZh ? "依次交接" : "Sequential handoff");
   return (
-    <section className="team-plan" aria-label={getMessages(isZh ? "zh" : "en").taskViews.assignments}>
+    <section className="team-plan" aria-label={views.assignments}>
       <strong>{title}</strong>
       <ol>
         {members.map((member, index) => {
           const choice = choices.find(item => item.id === choiceId(member));
-          const duty = memberDuty(mode, pair, member, index, members.length, isZh);
+          const duty = analysis ? index === analysis.evidence ? views.sampleAnalysis
+            : index === analysis.diagnosis ? views.causeAnalysis : (isZh ? "本轮未分配" : "Unassigned this turn")
+            : memberDuty(mode, pair, member, index, members.length, isZh);
           const focus = !pair && member.role?.trim();
           const scope = mode === "development" && (member.scope?.join(", ") || (isZh ? "自动分配文件范围" : "Auto-assign paths"));
-          const read = readOnly || member.access === "read" || (pair && index === 1) ||
+          const read = readOnly || (analysis && index === analysis.diagnosis) || member.access === "read" || (pair && index === 1) ||
             member.duty === "review" || member.duty === "plan" || (mode === "parallel" && index > 0);
           const condition = smart && (member.condition === "failure" ? (isZh ? "失败时" : "On failure")
             : member.condition === "risk" ? (isZh ? "有风险时" : "On risk") : null);

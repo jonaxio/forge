@@ -7,7 +7,7 @@ import { ForgeAlert, ForgeButton, ForgeDetails, ForgeDialog, ForgeInput, ForgeSe
 import { getMessages } from "../../i18n";
 import { AgentTeam } from "./AgentTeam";
 import { TaskModelIcon } from "./TaskModelIcon";
-import { choiceId, memberRecommendation, newMember, type ModelChoice } from "./task-models";
+import { choiceId, memberRecommendation, newMember, previewAnalysis, type ModelChoice } from "./task-models";
 import { readLocal, saveLocal } from "./task-drafts";
 
 export type Selection = {
@@ -223,6 +223,7 @@ export function ComposerModelsDialog({
   const tiers = routing && new Set(members.map(member => member.tier ??
     memberRecommendation(member, choices.find(choice => choice.id === choiceId(member))).tier));
   const hint = smart ? !routing ? views.smartSingleHint
+    : !editing && previewAnalysis(goal, strategy, normalized, choices) ? views.analysisHint
     : tiers && tiers.size === 1
       ? t("成员档位相同，可在「分工与权限」中调整。", "All agents share a tier. Adjust it under Role and access.")
     : objective === "quality" ? t("优先用强力模型执行，有合适的成员时再独立评审。", "Prefer a powerful model and an independent review when available.")

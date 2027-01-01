@@ -1,4 +1,4 @@
-import { workflowFileSchema, type WorkflowFile } from "@forge/core";
+import { workflowFileSchema, type planParallelAnalysis, type WorkflowFile } from "@forge/core";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Task, TaskCollaborationMode, TaskCollaborator } from "@forge/db";
@@ -35,6 +35,7 @@ export type DirectChatHistoryTurn = {
 
 export function buildDirectTaskWorkflowPlan(input: {
   collaborationMode: TaskCollaborationMode;
+  analysis?: ReturnType<typeof planParallelAnalysis>;
   smart?: ReturnType<typeof routeSmartTeam>;
   collaborators: Array<{
     collaborator: TaskCollaborator;
@@ -93,7 +94,8 @@ export function buildDirectTaskWorkflowPlan(input: {
     basePrompt += "\nPlan, implement, verify against acceptance criteria and report changes, evidence and risks. Follow AGENTS.md and preserve unrelated work.";
   }
   const budget = input.collaborators[0]?.collaborator.tokenBudget;
-  if (input.smart) {
+  const { analysis } = input;
+  if (input.smart && !analysis) {
     const { primary, planner, upgrades, reason } = input.smart;
     const plan = buildDirectTaskWorkflowPlan({
       ...input, smart: undefined, collaborationMode: "single", collaborators: [primary]
@@ -170,9 +172,12 @@ export function buildDirectTaskWorkflowPlan(input: {
   }
 
   const development = input.collaborationMode === "development";
-  if (input.collaborationMode === "parallel" || development) {
+  if (input.collaborationMode === "parallel" || development || analysis) {
+    const branches = analysis
+      ? [input.collaborators[analysis.evidence]!, input.collaborators[analysis.diagnosis]!]
+      : input.collaborators;
     const artifacts: WorkflowFile["artifacts"] = [
-      ...input.collaborators.map((_, idx) => ({
+      ...branches.map((_, idx) => ({
         id: `proposal_${idx + 1}`,
         path: `proposal-${idx + 1}.md`,
         type: "markdown" as const
@@ -181,11 +186,12 @@ export function buildDirectTaskWorkflowPlan(input: {
     ];
     const executorAssignments: Record<string, ExecutorAssignment> = {};
     const branchNodeIds: string[] = [];
-    const branchNodes: WorkflowFile["nodes"] = input.collaborators.map((entry, idx) => {
-      const nodeId = (development ? "worker-" : "parallel-") + (idx + 1);
+    const branchNodes: WorkflowFile["nodes"] = branches.map((entry, idx) => {
+      const nodeId = analysis ? (idx ? "parallel-causes" : "parallel-evidence")
+        : (development ? "worker-" : "parallel-") + (idx + 1);
       branchNodeIds.push(nodeId);
       executorAssignments[nodeId] = { ...entry.executor, tokenBudget: budget };
-      return {
+      const branch: WorkflowFile["nodes"][number] = {
         dependsOn: [],
         description: (development ? "Develop · " : "Parallel proposal by ") + entry.collaborator.label,
         exit: {
@@ -207,9 +213,23 @@ export function buildDirectTaskWorkflowPlan(input: {
         type: development ? "development-worker" : "parallel-agent",
         uses: []
       };
+      if (analysis) {
+        const evidence = idx === 0;
+        // Only the existing Quick collector can use the project's normal CLI permissions.
+        if (evidence && strategy === "quick") branch.type = "direct-agent";
+        else executorAssignments[nodeId].access = "read";
+        branch.description = evidence ? "Sample analysis" : "Root cause analysis";
+        branch.instruction = { text: [basePrompt,
+          evidence
+            ? "Only collect and quantify the requested sample from authorized data and logs. Batch reads, record filters, counts and representative anomalies. Leave code diagnosis to the other agent."
+            : "Only inspect relevant source paths, tests and documented behavior for plausible causes and improvements. Cite locations and falsifiable signals. Do not query live data or repeat sample collection.",
+          "No edits or mutations. Return compact evidence notes in the user's language, not a full report. Redact sensitive details. Flag missing access or uncertain claims."
+        ].join("\n") };
+      }
+      return branch;
     });
 
-    const lead = input.collaborators[0]!;
+    const lead = input.collaborators[analysis?.synthesis ?? 0]!;
     const finalId = development ? "merge" : "synthesize";
     executorAssignments[finalId] = development
       ? { executorType: "local-cli", executorLabel: "Git merge" } : { ...lead.executor, tokenBudget: budget };
@@ -234,7 +254,14 @@ export function buildDirectTaskWorkflowPlan(input: {
       uses: []
     };
 
-    if (development) {
+    if (analysis) {
+      executorAssignments[finalId].access = "read";
+      synthesizeNode.description = "Evidence synthesis";
+      synthesizeNode.instruction = { text: [basePrompt,
+        "Use only the two inputArtifacts as evidence. Do not call tools, rerun queries or re-explore the project.",
+        "In the user's language, reconcile sample findings with code paths. Prioritize supported issues and fixes, distinguish hypotheses and missing evidence, and give one concise report."
+      ].join("\n") };
+    } else if (development) {
       synthesizeNode.description = "Merge isolated worktrees and verify";
       synthesizeNode.instruction = { text: synthesizeNode.description };
       synthesizeNode.exit.maxRetries = 0;
@@ -244,7 +271,7 @@ export function buildDirectTaskWorkflowPlan(input: {
         agents: [],
         artifacts,
         inputs: [{ id: "task", required: true, type: "task" }],
-        name: `Parallel Collaboration · ${input.collaborators.map((c) => c.collaborator.label).join(" ∥ ")}`,
+        name: `Parallel Collaboration · ${branches.map((c) => c.collaborator.label).join(" ∥ ")}`,
         nodes: [...branchNodes, synthesizeNode],
         skills: [],
         version: "1.1"
