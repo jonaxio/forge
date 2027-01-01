@@ -1875,3 +1875,89 @@ textarea.automation-followup-input:focus-visible {
     width: 100%;
   }
 }
+
+/* Restart recovery confirmation dialog */
+.restart-recovery-body {
+  display: grid;
+  gap: 12px;
+}
+
+.restart-recovery-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.restart-recovery-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--forge-radius-card);
+  border: 1px solid var(--forge-border-subtle);
+  background: var(--forge-surface-inset);
+}
+
+.restart-recovery-item-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.restart-recovery-item-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.restart-recovery-item-title {
+  color: var(--forge-ink-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.restart-recovery-item-time {
+  margin-left: auto;
+  color: var(--forge-ink-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.restart-recovery-item-note {
+  margin: 0;
+  color: var(--forge-ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.restart-recovery-item-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.restart-recovery-footer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .restart-recovery-item {
+    flex-direction: column;
+  }
+
+  .restart-recovery-item-time {
+    margin-left: 0;
+  }
+}

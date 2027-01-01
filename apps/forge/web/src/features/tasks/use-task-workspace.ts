@@ -108,7 +108,10 @@ export function useTaskWorkspace({
     let interrupted = false;
     eventSource.addEventListener("error", () => { interrupted = true; });
     eventSource.addEventListener("open", () => {
-      if (interrupted) reconnect();
+      if (interrupted) {
+        reconnect();
+        scheduleAutomationRefresh();
+      }
       interrupted = false;
     });
     const eventTypes = [

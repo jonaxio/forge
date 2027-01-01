@@ -24,7 +24,7 @@ import {
 
 type ActiveCliProcess = {
   pid: number;
-  kill: () => void;
+  kill: (reason?: "shutdown") => void;
 };
 
 const activeLocalCliProcesses = new Set<ActiveCliProcess>();
@@ -33,7 +33,7 @@ export function terminateActiveLocalCliProcesses(): number {
   let count = 0;
   for (const proc of [...activeLocalCliProcesses]) {
     try {
-      proc.kill();
+      proc.kill("shutdown");
       count += 1;
     } catch {
       // ignore
@@ -68,7 +68,16 @@ export type LocalCliErrorContext = {
   trace?: ExecutionTraceItem[];
   sessionId?: string | null;
   timeoutKind?: "duration" | "idle";
+  interruptedByShutdown?: boolean;
 };
+
+export function isServerShutdownInterruption(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      (error as LocalCliErrorContext).interruptedByShutdown === true
+  );
+}
 
 function createCliError(message: string, context: LocalCliErrorContext): Error & LocalCliErrorContext {
   return Object.assign(new Error(message), context);
@@ -454,6 +463,7 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
     let settled = false;
     let timedOut: false | "duration" | "idle" = false;
     let aborted = false;
+    let interruptedByShutdown = false;
 
     const sendSignal = (sig: NodeJS.Signals) => {
       if (useProcessGroup && child.pid) {
@@ -471,7 +481,10 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
       }
     };
 
-    const killChild = () => {
+    const killChild = (reason?: "shutdown") => {
+      if (reason === "shutdown") {
+        interruptedByShutdown = true;
+      }
       sendSignal("SIGTERM");
       const hardKillTimer = setTimeout(() => {
         sendSignal("SIGKILL");
@@ -621,6 +634,16 @@ async function runPrompt(input: ExecuteLocalCliPromptInput, paths: string[]): Pr
 
       if (aborted) {
         reject(createCliError("Local CLI execution was cancelled", failureContext));
+        return;
+      }
+
+      if (interruptedByShutdown) {
+        reject(
+          createCliError("Server stopped during execution.", {
+            ...failureContext,
+            interruptedByShutdown: true
+          })
+        );
         return;
       }
 

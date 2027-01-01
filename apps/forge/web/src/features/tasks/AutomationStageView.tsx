@@ -32,8 +32,9 @@ import {
 import { getMessages, type Locale } from "../../i18n";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import {
-  formatFailedAutomationSummary,
+  formatAutomationRunSummary,
   formatLegacyPeerWarning,
+  isRestartInterruptedAutomationRun,
   userError
 } from "../../shared/user-error";
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
@@ -353,8 +354,15 @@ export function AutomationRunNextSteps({
     run.result.codexSandbox && run.result.codexSandbox !== "workspace-write" && hasSession
   );
   const hasProtectedViolations = (run.result.protectedViolationFiles?.length ?? 0) > 0;
+  const interruptedByRestart = isRestartInterruptedAutomationRun(run);
   const tone: "warning" | "danger" | "neutral" =
-    run.status === "failed" ? "danger" : run.status === "cancelled" ? "neutral" : "warning";
+    interruptedByRestart
+      ? "warning"
+      : run.status === "failed"
+        ? "danger"
+        : run.status === "cancelled"
+          ? "neutral"
+          : "warning";
 
   const continueLabel = continuing
     ? zh
@@ -372,7 +380,22 @@ export function AutomationRunNextSteps({
   let title = "";
   let description = "";
 
-  if (run.status === "partial") {
+  if (interruptedByRestart) {
+    title = zh ? "服务重启导致本轮中断" : "Run interrupted by Forge restart";
+    if (hasOfflineSandbox) {
+      description = zh
+        ? "Forge 服务重启时终止了正在执行的进程，但重启前的 CLI 会话与步骤已保留。点「继续对话」将在工作区只写沙箱下接着当前进度处理，或点「重新运行」新开一轮。"
+        : "Forge restarted while this run was executing, preserving its CLI session and steps. Click Continue conversation to resume safely in the workspace-write sandbox, or Retry to start a fresh run.";
+    } else if (hasSession) {
+      description = zh
+        ? "Forge 服务重启时终止了正在执行的进程，重启前的 CLI 会话与步骤已保留。点「继续对话」可接着当前进度继续完成，或点「重新运行」新开一轮。"
+        : "Forge restarted while this run was executing, preserving its CLI session and steps. Click Continue conversation to resume where it stopped, or Retry to start a fresh run.";
+    } else {
+      description = zh
+        ? "Forge 服务重启时终止了正在执行的进程。请确认工作区当前变更后点「重新运行」，或点「继续对话」带入已保留的记录继续处理。"
+        : "Forge restarted while this run was executing. Review current workspace changes and click Retry, or click Continue conversation to build on the preserved log.";
+    }
+  } else if (run.status === "partial") {
     title = zh ? "本轮已结束，尚有未闭环项" : "Run finished with remaining items";
     if (hasOfflineSandbox) {
       description = zh
@@ -425,8 +448,9 @@ export function AutomationRunNextSteps({
           : "Retry starts a new run; check current workspace changes first to avoid duplicate edits."
         : "";
 
-  const continueIsPrimary = run.status === "partial" && !run.result.taskId;
-  const retryIsPrimary = run.status !== "partial";
+  const continueIsPrimary =
+    (run.status === "partial" || (interruptedByRestart && hasSession)) && !run.result.taskId;
+  const retryIsPrimary = !continueIsPrimary && run.status !== "partial";
 
   return (
     <section
@@ -1363,15 +1387,7 @@ export function AutomationStageView({
                       </div>
                       <div className="automation-report-prose">
                         <MarkdownMessage
-                          content={
-                            activeRun.status === "failed" || activeRun.status === "blocked"
-                              ? formatFailedAutomationSummary(activeRun, locale)
-                              : activeRun.status === "cancelled"
-                                ? zh
-                                  ? "已手动停止本次执行。"
-                                  : "Run stopped by user."
-                                : activeRun.result.summary
-                          }
+                          content={formatAutomationRunSummary(activeRun, locale)}
                           locale={locale}
                         />
                       </div>
@@ -1381,8 +1397,19 @@ export function AutomationStageView({
                   {activeRun.result.errorDetail ? (
                     <ForgeDetails className="automation-trace-details automation-error-details">
                       <ForgeSummary className="automation-trace-summary">
-                        <StatusBeacon size="sm" tone="danger" />
-                        <span>{zh ? "查看错误详情" : "View error details"}</span>
+                        <StatusBeacon
+                          size="sm"
+                          tone={isRestartInterruptedAutomationRun(activeRun) ? "warning" : "danger"}
+                        />
+                        <span>
+                          {isRestartInterruptedAutomationRun(activeRun)
+                            ? zh
+                              ? "查看中断前的技术日志"
+                              : "View technical log before restart"
+                            : zh
+                              ? "查看错误详情"
+                              : "View error details"}
+                        </span>
                       </ForgeSummary>
                       <pre className="automation-trace-detail automation-error-pre">
                         {activeRun.result.errorDetail}

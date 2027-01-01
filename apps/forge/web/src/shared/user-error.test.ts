@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AutomationRun } from "@forge/sdk";
 import {
+  formatAutomationRunSummary,
   formatFailedAutomationHint,
   formatFailedAutomationSummary,
   formatLegacyPeerWarning,
+  isRestartInterruptedAutomationRun,
+  isRestartInterruptedError,
   userError
 } from "./user-error";
 
@@ -35,7 +38,10 @@ describe("userError", () => {
     ["Project workspace directory is not a Git repository", "仓库根目录", "root of a Git repository"],
     ['Project directory in use by "部署任务". Wait or choose an isolated worktree.', "部署任务", 'in use by "部署任务"'],
     ["Project directory in use. Wait or choose an isolated worktree.", "另一个任务占用", "another task"],
-    ["Wait for execution to finish.", "等待当前执行完成", "Wait for execution to finish"]
+    ["Wait for execution to finish.", "等待当前执行完成", "Wait for execution to finish"],
+    ["Forge restarted during execution. Review the workspace and retry.", "Forge 服务在执行期间重启", "Forge restarted during execution"],
+    ["Forge restarted while planning. Review the requirement and restart Auto-Loop.", "Forge 服务在规划期间重启", "Forge restarted while planning"],
+    ["Server stopped during execution. Check before retrying.", "Forge 服务在执行期间重启", "Forge restarted during execution"]
   ])("gives localized next steps for %s", (message, zh, en) => {
     expect(userError(new Error(message), "zh")).toContain(zh);
     expect(userError(message, "en")).toContain(en);
@@ -83,7 +89,43 @@ describe("userError", () => {
     }, true)).toContain("工作区只写沙箱下安全续接上下文");
     expect(
       userError("Server stopped during execution. Preserved progress before restart:\n\n- Fixed bug abc123", "zh")
+    ).toContain("Forge 服务在执行期间重启，已保留中断前的部分进度");
+    expect(
+      userError("Server stopped during execution. Preserved progress before restart:\n\n- Fixed bug abc123", "zh")
     ).toContain("Fixed bug abc123");
+
+    const legacyRestartRun: AutomationRun = {
+      ...legacyTimeoutRun,
+      id: "6",
+      result: {
+        summary: "Local CLI exited with an error. Expand error details to inspect the failure.",
+        findings: [],
+        mode: "execute",
+        executor: "Local CLI · Antigravity CLI",
+        sessionId: "23865506-fb36-4644-88d5-dcd16fe57693",
+        errorDetail:
+          "Antigravity did not return a successful result.\n\nroot agent idle; waiting for 2 background task(s) to finish\nerror: interrupted"
+      }
+    };
+    expect(isRestartInterruptedAutomationRun(legacyRestartRun)).toBe(true);
+    expect(formatAutomationRunSummary(legacyRestartRun, "zh")).toContain("Forge 服务在执行期间重启");
+    expect(formatAutomationRunSummary(legacyRestartRun, "zh")).toContain("继续对话");
+    expect(formatAutomationRunSummary(legacyRestartRun, "en")).toContain("Forge restarted during execution");
+
+    const flaggedRestartPartialRun: AutomationRun = {
+      ...legacyTimeoutRun,
+      status: "partial",
+      result: {
+        summary: "Server stopped during execution. Preserved progress before restart:\n\nCompleted step 1",
+        findings: [],
+        mode: "execute",
+        interruptedByRestart: true
+      }
+    };
+    expect(isRestartInterruptedAutomationRun(flaggedRestartPartialRun)).toBe(true);
+    expect(formatAutomationRunSummary(flaggedRestartPartialRun, "zh")).toContain("已保留中断前的部分进度");
+    expect(isRestartInterruptedError("Forge restarted during execution. Review the workspace and retry.")).toBe(true);
+    expect(isRestartInterruptedError("Local CLI failed.")).toBe(false);
 
     expect(
       formatLegacyPeerWarning([{ port: 18666, revision: null, legacySchedulerRisk: true }], true)

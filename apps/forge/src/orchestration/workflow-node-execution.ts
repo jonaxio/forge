@@ -111,7 +111,14 @@ export function createNodeExecution({
         });
 
         const focus = direct && input.node.id === "execute" && executor.role?.trim();
-        const { output, latestTrace: attemptTrace, latestSessionId, executionError, budgetExceeded } = await executeNodeAttempt(
+        const {
+          output,
+          latestTrace: attemptTrace,
+          latestSessionId,
+          executionError,
+          budgetExceeded,
+          interruptedByShutdown
+        } = await executeNodeAttempt(
           taskNodeExecutor,
           workflowRuns,
           {
@@ -153,7 +160,11 @@ export function createNodeExecution({
         }
         if (latestTrace.length || executionError !== null) {
           currentNodeRun = await workflowRuns.updateNodeRunStatus({
-            id: currentNodeRun.id, status: "running", trace: latestTrace, output
+            id: currentNodeRun.id,
+            status: "running",
+            trace: latestTrace,
+            output,
+            ...(latestSessionId ? { sessionId: latestSessionId } : {})
           });
         }
         async function repairDecision(message: string, review = false) {
@@ -177,6 +188,17 @@ export function createNodeExecution({
           return { reason, instruction: [failure.instruction, input.node.exit.retryInstruction].filter(Boolean).join("\n") };
         }
         if (executionError !== null) {
+          if (interruptedByShutdown) {
+            await failTaskWorkflowRun({
+              errorMessage: "Forge restarted during execution. Review the workspace and retry.",
+              node: input.node,
+              nodeRun: currentNodeRun,
+              task: input.task,
+              workflowRun: input.workflowRun,
+              workflowRunId: input.workflowRun.id
+            });
+            return;
+          }
           if (budgetExceeded) {
             await failTaskWorkflowRun({
               blocked: true,

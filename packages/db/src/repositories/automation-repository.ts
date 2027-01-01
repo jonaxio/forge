@@ -210,11 +210,13 @@ export function createAutomationRepository(sqlite: Database.Database) {
         const excerpt = extractRecoveredProgress(run.result);
         const nextResult = {
           ...run.result,
+          interruptedByRestart: true,
           summary: excerpt
             ? `Server stopped during execution. Preserved progress before restart:\n\n${excerpt}`
             : "Server stopped during execution. Check before retrying."
         };
         delete nextResult.liveOutput;
+        delete nextResult.errorDetail;
         db.update(automationRuns).set({
           finishedAt: new Date().toISOString(),
           status: excerpt ? "partial" : "failed",

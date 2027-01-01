@@ -1,4 +1,5 @@
 import type { NodeRunTraceItem, WorkflowRunRepository } from "@forge/db";
+import { isServerShutdownInterruption } from "./local-cli-runner.js";
 import type {
   NodeExecutionProgress,
   TaskWorkflowNodeExecutor,
@@ -139,12 +140,14 @@ export async function executeNodeAttempt(
       output: typeof result === "string" ? result : result.output,
       latestTrace,
       latestSessionId,
-      executionError: null
+      executionError: null,
+      interruptedByShutdown: false
     };
   } catch (error) {
     return {
       output: "",
       budgetExceeded: error === budgetError,
+      interruptedByShutdown: isServerShutdownInterruption(error),
       latestTrace,
       latestSessionId,
       executionError: error instanceof Error ? error.message : String(error)

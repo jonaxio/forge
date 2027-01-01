@@ -603,7 +603,8 @@ export function registerDirectTaskRoutes(api: Hono, {
             existingRun.executorAssignments as Record<string, ExecutorAssignment | undefined>
           )?.execute;
           if (
-            existingRun.status === "succeeded" && executeNode?.sessionId &&
+            (existingRun.status === "succeeded" || existingRun.status === "failed") &&
+            executeNode?.sessionId &&
             existingNodeRuns.length === 1 && executeNode.attemptCount === 1 &&
             prevAssignment?.executorType === "local-cli" &&
             prevAssignment.localCliPreset === primaryExecutor.localCliPreset &&

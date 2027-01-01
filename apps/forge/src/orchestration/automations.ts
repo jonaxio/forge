@@ -35,7 +35,10 @@ import {
   resolveEffectiveEffort,
   resolveSettingsForExecutor
 } from "../execution/providers.js";
-import type { LocalCliErrorContext } from "../execution/local-cli-runner.js";
+import {
+  isServerShutdownInterruption,
+  type LocalCliErrorContext
+} from "../execution/local-cli-runner.js";
 import { AutomationBlocked, checkCodexPermissions } from "../execution/automation-permissions.js";
 import { readOnlyArgs } from "../execution/workflow-executor.js";
 import { checkedDirectory, createTaskWorkspace, removeWorkspace } from "../workspace/task-workspace.js";
@@ -1605,6 +1608,24 @@ export function createAutomations(services: Services & ExecutorResolver) {
       } else if (controller.signal.aborted) {
         run.status = "cancelled";
         run.result.summary = "Run stopped by user.";
+        run.result.errorDetail = undefined;
+      } else if (
+        isServerShutdownInterruption(effectiveCause) ||
+        isServerShutdownInterruption(cause)
+      ) {
+        const preservedProgress =
+          partialLive?.trim().slice(0, 4000) ||
+          (completedSteps.length > 0
+            ? completedSteps
+                .map((s) => `### ${s.label}${s.duty ? ` (${s.duty})` : ""}\n${clipText(s.output ?? "", 1500)}`)
+                .join("\n\n")
+                .slice(0, 4000)
+            : "");
+        run.result.interruptedByRestart = true;
+        run.status = preservedProgress ? "partial" : "failed";
+        run.result.summary = preservedProgress
+          ? `Server stopped during execution. Preserved progress before restart:\n\n${preservedProgress}`
+          : "Server stopped during execution. Check before retrying.";
         run.result.errorDetail = undefined;
       } else if (isDurationTimeoutError(effectiveCause) && completedSteps.length > 0) {
         const minutes = Math.max(1, Math.round(activeTimeoutMs / 60_000));

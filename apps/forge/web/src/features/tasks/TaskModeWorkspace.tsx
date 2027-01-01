@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getMessages } from "../../i18n";
 import {
-  AcceptanceReviewRequired, goalStrategy, taskWorkspaceAction, type AcceptanceReview,
+  AcceptanceReviewRequired, changeAutomation, goalStrategy, taskWorkspaceAction, type AcceptanceReview,
   acceptTask, cancelTaskWorkflowRun, deleteDirectTask, getProjectGitStatus,
   listTaskWorkflowRuns, removeQueuedTaskFeedback, retryTaskWorkflowNodeRun, runDirectTask, submitTaskFeedback, updateDirectTask, type RunDirectTaskRequest,
   type AutomationEntry, type DetectedLocalCli, type ExecutionSettings, type LocalCliQuotaMap, type Project, type ProjectGitStatus,
@@ -29,6 +29,11 @@ import { TaskFollowUp } from "./TaskFollowUp";
 import { useTaskModels, type ModelChoice } from "./task-models";
 import { Automations } from "./Automations";
 import { AutomationStageView } from "./AutomationStageView";
+import {
+  collectRestartInterruptedItems,
+  RestartRecoveryDialog,
+  type InterruptedWorkItem
+} from "./RestartRecoveryDialog";
 import { TaskList, useTaskList } from "./TaskList";
 import { readLocal, saveLocal, useDraft } from "./task-drafts";
 import { TaskConversation, type OptimisticConversationTurn } from "./TaskConversation";
@@ -203,6 +208,19 @@ export function TaskModeWorkspace({
   const handleOpenAutomationsListModal = useCallback(() => {
     setAutomationListNonce((n) => n + 1);
   }, []);
+
+  const interruptedItems = useMemo(
+    () =>
+      project
+        ? collectRestartInterruptedItems({
+            projectId: project.id,
+            tasks,
+            workflowRunsByTaskId,
+            automations: automationEntries
+          })
+        : [],
+    [project, tasks, workflowRunsByTaskId, automationEntries]
+  );
 
   // Workspace directory, Files & Git Changes state
   const [gitStatus, setGitStatus] = useState<ProjectGitStatus | null>(null);
@@ -815,11 +833,113 @@ export function TaskModeWorkspace({
     window.setTimeout(() => draft.promptInputRef.current?.focus(), 0);
   }
 
+  const handleInspectInterruptedItem = useCallback(
+    (item: InterruptedWorkItem) => {
+      if (item.kind === "automation") {
+        setSelectedAutomationId(item.automation.id);
+        setNotice(null);
+        return;
+      }
+      setSelectedAutomationId("");
+      setReview(null);
+      setIsComposingNew(false);
+      setSelectedTaskId(item.task.id);
+      setNotice(null);
+    },
+    []
+  );
+
+  const handleResumeInterruptedItem = useCallback(
+    async (item: InterruptedWorkItem) => {
+      if (!project) return;
+      const resumePrompt = isZh
+        ? "Forge 服务在上一轮执行期间重启导致中断。请结合已保留的会话上下文与当前工作区进度，核对已完成部分并继续完成剩余目标。"
+        : "Forge restarted and interrupted the previous run. Using the preserved session context and current workspace state, verify what was already completed and continue finishing the remaining goal.";
+      if (item.kind === "automation") {
+        if (item.hasSession) {
+          const result = await changeAutomation(project.id, {
+            op: "continue",
+            id: item.automation.id,
+            runId: item.run.id
+          });
+          if (result.task) {
+            await handleOpenAutomationConversation(result.task, resumePrompt);
+          }
+        } else {
+          await changeAutomation(project.id, {
+            op: "run",
+            id: item.automation.id
+          });
+          setSelectedAutomationId(item.automation.id);
+          setNotice(null);
+        }
+        return;
+      }
+
+      setSelectedAutomationId("");
+      setReview(null);
+      setIsComposingNew(false);
+      setSelectedTaskId(item.task.id);
+      setNotice(null);
+      if (item.hasSession) {
+        const started = await submitTaskFeedback(item.task.id, {
+          feedback: resumePrompt
+        });
+        onTaskUpdated(started.task);
+        if (!("queued" in started)) {
+          onWorkflowRunsUpdated(item.task.id, [
+            {
+              nodeRuns: started.nodeRuns,
+              workflowRun: started.workflowRun
+            }
+          ]);
+        }
+        return;
+      }
+      if (item.failedNodeId) {
+        const resumed = await retryTaskWorkflowNodeRun(
+          item.task.id,
+          item.workflowRunId,
+          item.failedNodeId
+        );
+        onTaskUpdated(resumed.task);
+        onWorkflowRunsUpdated(item.task.id, [
+          { workflowRun: resumed.workflowRun, nodeRuns: resumed.nodeRuns }
+        ]);
+        return;
+      }
+      const started = await runDirectTask(item.task.id);
+      onTaskUpdated(started.task);
+      onWorkflowRunsUpdated(item.task.id, [
+        { workflowRun: started.workflowRun, nodeRuns: started.nodeRuns }
+      ]);
+    },
+    [
+      project,
+      isZh,
+      handleOpenAutomationConversation,
+      onTaskUpdated,
+      onWorkflowRunsUpdated
+    ]
+  );
+
   return (
     <div
       className={`codex-workspace${isSidebarCollapsed ? " is-sidebar-collapsed" : ""}`}
       data-testid="task-mode-workspace"
     >
+      {project && interruptedItems.length > 0 && typeof document !== "undefined"
+        ? createPortal(
+            <RestartRecoveryDialog
+              items={interruptedItems}
+              locale={locale}
+              onInspect={handleInspectInterruptedItem}
+              onResume={handleResumeInterruptedItem}
+              projectId={project.id}
+            />,
+            document.body
+          )
+        : null}
       <TaskList
         modelChoices={modelChoices}
         selectedModelIds={draft.selectedModelIds}

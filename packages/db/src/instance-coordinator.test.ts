@@ -96,6 +96,12 @@ it("migrates legacy .instances schema in-place and hands scheduler lease to newe
     // When newer instances exit, managed instance reclaims scheduler as fallback
     newerDev.close();
     sameRevPeer.close();
+    // Late async cleanup after close must not throw on a closed SQLite connection.
+    expect(() => newerDev.release("automation:late")).not.toThrow();
+    expect(() => newerDev.leave("task:late")).not.toThrow();
+    expect(newerDev.owner("scheduler")).toBeUndefined();
+    expect(newerDev.claim("automation:late")).toBe(false);
+    expect(() => newerDev.close()).not.toThrow();
     expect(legacyManaged.claimScheduler()).toBe(true);
     expect(legacyManaged.owner("scheduler")?.port).toBe(18666);
   } finally {

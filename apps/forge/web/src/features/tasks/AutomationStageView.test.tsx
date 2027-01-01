@@ -106,6 +106,32 @@ describe("AutomationRunNextSteps", () => {
     expect(html).toContain("重新运行");
     expect(html).toContain("继续对话");
   });
+
+  it.each(["zh", "en"] as const)(
+    "uses calm restart-interrupted messaging and promotes Continue conversation when a session was saved in %s",
+    (locale) => {
+      const html = renderToStaticMarkup(
+        <AutomationRunNextSteps
+          busy={false}
+          continuing={false}
+          locale={locale}
+          onContinue={vi.fn()}
+          onEdit={vi.fn()}
+          onRetry={vi.fn()}
+          run={makeRun("failed", {
+            interruptedByRestart: true,
+            sessionId: "sess-restart-1",
+            summary: "Server stopped during execution. Check before retrying."
+          })}
+          running={false}
+        />
+      );
+      expect(html).toContain("is-warning");
+      expect(html).toContain(locale === "zh" ? "服务重启导致本轮中断" : "Run interrupted by Forge restart");
+      expect(html).toContain("forge-btn--ember");
+      expect(html).toContain(locale === "zh" ? "继续对话" : "Continue conversation");
+    }
+  );
 });
 
 describe("AutomationRunWarnings", () => {

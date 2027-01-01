@@ -101,6 +101,7 @@ export type AutomationRun = {
     usage?: NodeRunTraceItem["usage"];
     liveOutput?: string;
     errorDetail?: string;
+    interruptedByRestart?: boolean;
     sessionId?: string | null;
     taskId?: string;
   };

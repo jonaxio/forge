@@ -35,7 +35,9 @@ const guidance: [RegExp, string, string][] = [
   [/^Select a Local CLI with read-only support or a Model API/,
     "请选择支持只读的本地 CLI 或模型 API。",
     "Select a Local CLI with read-only support or a Model API."],
-  [/^Server stopped during execution\. Check before retrying\.?$/, "服务在执行期间停止，请检查后再重试。", "Server stopped during execution. Check before retrying."],
+  [/^Forge restarted during execution\./, "Forge 服务在执行期间重启，任务已中断。请确认工作区状态后继续或重试。", "Forge restarted during execution. Check workspace changes, then resume or retry."],
+  [/^Forge restarted while planning\./, "Forge 服务在规划期间重启，请检查需求后重新启动自动闭环。", "Forge restarted while planning. Review the requirement and restart Auto-Loop."],
+  [/^Server stopped during execution\. Check before retrying\.?$/, "Forge 服务在执行期间重启，本轮已中断。请检查工作区状态后继续或重新运行。", "Forge restarted during execution. Check workspace changes, then continue or retry."],
   [/^(failed to fetch|fetch failed|load failed|NetworkError when attempting to fetch resource\.?)$/i,
     "连接中断。请检查网络和 Forge 服务，刷新页面确认操作结果。",
     "Connection lost. Check your network and Forge server, then refresh to confirm the result."],
@@ -149,6 +151,12 @@ export function userError(error: unknown, locale: Locale, fallback?: string) {
       ? `模型请求已达到 ${seconds} 秒的执行上限。可在「编辑」中调高超时时间或缩小单次目标范围。`
       : `Model request reached its ${seconds}s time limit. Increase the timeout or narrow the scope.`;
   }
+  const preservedOnRestart = /^Server stopped during execution\. Preserved progress before restart:\s*([\s\S]+)$/.exec(message);
+  if (preservedOnRestart) {
+    return locale === "zh"
+      ? `Forge 服务在执行期间重启，已保留中断前的部分进度：\n\n${preservedOnRestart[1]}`
+      : `Forge restarted during execution. Preserved progress before restart:\n\n${preservedOnRestart[1]}`;
+  }
   const reported = /^Automation reported:\s*(.+)$/.exec(message);
   if (reported) {
     return locale === "zh"
@@ -159,6 +167,30 @@ export function userError(error: unknown, locale: Locale, fallback?: string) {
   if (match) return locale === "zh" ? match[1] : match[2];
   if (fallback && /^(Direct task|Task|Project|Git|Model|Local CLI|Execution settings|Workspace discovery|Trigger|Publisher|Workflow|Requirement|Decomposition result|Skill|Auto-Loop)\b[\w -]* failed( with status \d+)?$/.test(message)) return fallback;
   return message || fallback || (locale === "zh" ? "操作失败，请刷新后重试。" : "Refresh and try again.");
+}
+
+export function isRestartInterruptedError(message?: string | null): boolean {
+  const text = (message ?? "").trim();
+  if (!text) return false;
+  return (
+    /^Forge restarted during execution\./i.test(text) ||
+    /^Server stopped during execution\./i.test(text)
+  );
+}
+
+export function isRestartInterruptedAutomationRun(run: AutomationRun): boolean {
+  if (run.status !== "failed" && run.status !== "partial") return false;
+  if (run.result.interruptedByRestart) return true;
+  if (isRestartInterruptedError(run.result.summary)) return true;
+  const detail = run.result.errorDetail ?? "";
+  if (
+    run.status === "failed" &&
+    detail.includes("Antigravity did not return a successful result.") &&
+    /\berror:\s*interrupted\b/i.test(detail)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isLegacyTenMinuteTimeoutRun(run: AutomationRun): boolean {
@@ -175,12 +207,38 @@ function isLegacyTenMinuteTimeoutRun(run: AutomationRun): boolean {
 }
 
 export function formatFailedAutomationSummary(run: AutomationRun, locale: Locale): string {
+  if (isRestartInterruptedAutomationRun(run)) {
+    if (/^Server stopped during execution\. Preserved progress before restart:/i.test(run.result.summary.trim())) {
+      return userError(run.result.summary, locale);
+    }
+    if (run.result.sessionId) {
+      return locale === "zh"
+        ? "Forge 服务在执行期间重启，导致本轮中断。重启前的 CLI 会话与步骤记录已保留，可直接点击「继续对话」接着当前进度完成剩余工作。"
+        : "Forge restarted during execution and interrupted this run. Your prior CLI session and steps were preserved — click Continue conversation to pick up where it stopped.";
+    }
+    return locale === "zh"
+      ? "Forge 服务在执行期间重启，导致本轮中断。请确认工作区状态后点击「重新运行」。"
+      : "Forge restarted during execution and interrupted this run. Review workspace changes, then click Retry.";
+  }
   if (isLegacyTenMinuteTimeoutRun(run)) {
     return locale === "zh"
       ? "本次执行在满 10 分钟时触及旧版后台实例的超时上限被中断（并非登录或权限错误）。升级后台托管实例后默认超时将提升至 30 分钟。"
       : "This run hit the legacy 10-minute timeout on an older background instance (not a login or permission error). Upgrade the managed background instance for the 30-minute default timeout.";
   }
   return userError(run.result.summary, locale);
+}
+
+export function formatAutomationRunSummary(run: AutomationRun, locale: Locale): string {
+  if (run.status === "failed" || run.status === "blocked") {
+    return formatFailedAutomationSummary(run, locale);
+  }
+  if (run.status === "partial" && isRestartInterruptedAutomationRun(run)) {
+    return formatFailedAutomationSummary(run, locale);
+  }
+  if (run.status === "cancelled") {
+    return locale === "zh" ? "已手动停止本次执行。" : "Run stopped by user.";
+  }
+  return run.result.summary;
 }
 
 export function formatFailedAutomationHint(run: AutomationRun, zh: boolean): string | null {

@@ -73,15 +73,18 @@ export function createInstanceCoordinator(
     "SELECT id, port, build_time AS buildTime, code_revision AS codeRevision FROM leases JOIN instances ON owner=id WHERE resource=?"
   );
   const active = new Set<string>();
+  let closed = false;
   let dirty = false;
   let revisions = "";
   const epoch = db.prepare("SELECT epoch FROM departures").pluck();
   let seenEpoch = epoch.get();
 
   function owner(key: string) {
+    if (closed || !db.open) return undefined;
     return holder.get(key) as PeerInstanceInfo | undefined;
   }
   function claim(key: string) {
+    if (closed || !db.open) return false;
     return insert.run(key, id).changes === 1;
   }
   const claimSchedulerTx = db.transaction(() => {
@@ -105,6 +108,7 @@ export function createInstanceCoordinator(
     return claimSchedulerTx.immediate();
   }
   function release(key: string) {
+    if (closed || !db.open) return;
     if (!active.has(key)) remove.run(key, id);
   }
   // Keep ownership while background work continues after the HTTP response.
@@ -168,8 +172,14 @@ export function createInstanceCoordinator(
       return { changed, departed };
     },
     close() {
-      db.prepare("DELETE FROM instances WHERE id=?").run(id);
-      db.close();
+      if (closed) return;
+      closed = true;
+      if (!db.open) return;
+      try {
+        db.prepare("DELETE FROM instances WHERE id=?").run(id);
+      } finally {
+        db.close();
+      }
     }
   };
 }

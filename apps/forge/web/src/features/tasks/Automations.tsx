@@ -42,9 +42,10 @@ import {
 import { getMessages, type Locale } from "../../i18n";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import {
+  formatAutomationRunSummary,
   formatFailedAutomationHint,
-  formatFailedAutomationSummary,
   formatLegacyPeerWarning,
+  isRestartInterruptedAutomationRun,
   userError
 } from "../../shared/user-error";
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
@@ -241,7 +242,7 @@ export function Automations({
 
   useEffect(() => {
     let active = true;
-    listAutomations(project.id, open)
+    listAutomations(project.id, true, "", open ? undefined : { limit: 1 })
       .then((data) => {
         if (active && Array.isArray(data)) {
           setItems(data);
@@ -1775,15 +1776,24 @@ export function Automations({
                         />
                       )}
                       <p>
-                        {run.status === "failed" || run.status === "blocked"
-                          ? formatFailedAutomationSummary(run, locale)
-                          : run.result.summary}
+                        {formatAutomationRunSummary(run, locale)}
                       </p>
                       {run.result.errorDetail ? (
                         <ForgeDetails className="automation-trace-details automation-error-details">
                           <ForgeSummary className="automation-trace-summary">
-                            <StatusBeacon size="sm" tone="danger" />
-                            <span>{zh ? "查看错误详情" : "View error details"}</span>
+                            <StatusBeacon
+                              size="sm"
+                              tone={isRestartInterruptedAutomationRun(run) ? "warning" : "danger"}
+                            />
+                            <span>
+                              {isRestartInterruptedAutomationRun(run)
+                                ? zh
+                                  ? "查看中断前的技术日志"
+                                  : "View technical log before restart"
+                                : zh
+                                  ? "查看错误详情"
+                                  : "View error details"}
+                            </span>
                           </ForgeSummary>
                           <pre className="automation-trace-detail automation-error-pre">
                             {run.result.errorDetail}

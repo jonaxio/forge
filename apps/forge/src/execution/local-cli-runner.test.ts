@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import {
   createLocalCliDetector,
   detectInstalledLocalClis,
-  executeLocalCliPrompt
+  executeLocalCliPrompt,
+  isServerShutdownInterruption,
+  terminateActiveLocalCliProcesses
 } from "./local-cli-runner.js";
 import { runVerifyCommands } from "./verify-runner.js";
 
@@ -235,6 +237,25 @@ fi
     expect(result.stdout).toBe("part1 part2");
     expect(snapshots.length).toBeGreaterThanOrEqual(2);
     expect(snapshots[0]).toContain("part1");
+  });
+
+  it("marks active local CLI runs terminated during server shutdown as shutdown interruptions", async () => {
+    const running = executeLocalCliPrompt({
+      presetId: "custom",
+      commandOverride: `${process.execPath} -e "process.stdout.write('ready '); setTimeout(() => {}, 10000)"`,
+      prompt: "long work",
+      timeoutMs: 10000,
+      onProgress: (snapshot) => {
+        if (snapshot.output.includes("ready")) {
+          terminateActiveLocalCliProcesses();
+        }
+      }
+    });
+
+    const caught = await running.catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe("Server stopped during execution.");
+    expect(isServerShutdownInterruption(caught)).toBe(true);
   });
 
   it("enforces timeout guardrails on runaway local CLI processes", async () => {
