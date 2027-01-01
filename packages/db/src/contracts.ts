@@ -88,6 +88,7 @@ export type AutomationFinding = {
   key: string;
   title: string;
   action: string;
+  status?: "open" | "resolved";
   decision?: "dismiss" | "task" | "requirement";
   targetId?: string;
 };

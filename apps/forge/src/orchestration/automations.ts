@@ -58,8 +58,10 @@ const report = z.object({
   findings: z.array(z.object({
     key: z.string().trim().min(1).max(300),
     title: z.string().trim().min(1).max(200),
-    action: z.string().trim().min(1).max(16000)
-  })).max(50).optional().default([])
+    action: z.string().trim().min(1).max(16000),
+    status: z.enum(["open", "resolved"]).optional()
+  })).max(50).optional().default([]),
+  resolvedKeys: z.array(z.string().trim().min(1).max(300)).max(50).optional().default([])
 });
 
 const errorSentinel = z.object({
@@ -153,7 +155,8 @@ export function parseAutomationReport(rawOutput: string): Required<z.infer<typeo
       return {
         status: blocked ? "blocked" : "failed",
         summary: `Automation reported: ${reason.slice(0, 400)}`,
-        findings: parsed.success ? parsed.data.findings : []
+        findings: parsed.success ? parsed.data.findings : [],
+        resolvedKeys: parsed.success ? parsed.data.resolvedKeys : []
       };
     }
     if (parsed.success) {
@@ -169,7 +172,8 @@ export function parseAutomationReport(rawOutput: string): Required<z.infer<typeo
   return {
     status: summaryStatus(trimmed),
     summary: trimmed.slice(0, 60000),
-    findings: []
+    findings: [],
+    resolvedKeys: []
   };
 }
 
@@ -491,10 +495,10 @@ function buildReportPrompt(input: {
     ...(budgetNote ? [budgetNote] : []),
     ...(input.extraSections ?? []),
     "Before taking action, verify the goal's prerequisites in your actual environment, including any required connections, browser launch and write permissions. Do not bypass restrictions or invent evidence.",
-    "Use status succeeded only if the entire goal was verified. Use partial for incomplete work, blocked for missing permissions, access or tools preventing execution, and failed for other failures. Explain gaps and next steps in summary.",
-    'Return JSON: {"status":"succeeded|partial|blocked|failed","summary":"result with evidence","findings":[{"key":"stable identifier","title":"short title","action":"details with evidence and next step"}]}.',
+    "Use status succeeded when this run completed its planned scope and verification (even if ongoing monitoring items remain or fixed issues are logged as resolved). Use partial only when work was cut short by time budget, incomplete verification, or unfinished scope; blocked for missing permissions, access or tools preventing execution; and failed for other failures. Explain gaps and next steps in summary.",
+    'Return JSON: {"status":"succeeded|partial|blocked|failed","summary":"result with evidence","findings":[{"key":"stable identifier","title":"short title","action":"details with evidence and next step","status":"open|resolved"}],"resolvedKeys":["optional keys confirmed resolved"]}.',
     "Start the summary with the outcome. Use short paragraphs and put blockers or remaining work in their own paragraph.",
-    "Include new, regressed, or materially updated findings. Skip findings already marked ignored or snoozed in knownFindings unless explicitly asked to re-check. Use [] when there are no notable updates. Reuse stable keys across runs.",
+    'Include new, regressed, or materially updated findings. Set finding status to "resolved" (or include its key in resolvedKeys) for issues fixed and verified in this run or historical findings confirmed resolved; reserve status "open" (default) for unresolved issues that still need follow-up or user action. Skip findings already marked ignored or snoozed in knownFindings unless explicitly asked to re-check. Use [] when there are no notable updates. Reuse stable keys across runs.',
     JSON.stringify({
       project: input.project.name,
       time: input.run.startedAt,
@@ -1498,26 +1502,71 @@ export function createAutomations(services: Services & ExecutorResolver) {
           }
         }
       }
+      let protectedViolations: string[] = [];
       if (protectedDirtyFiles.size > 0 && project.workspacePath) {
-        const violations = await detectProtectedFileViolations(project.workspacePath, protectedDirtyFiles);
-        if (violations.length > 0) {
-          run.result.protectedViolationFiles = violations;
+        protectedViolations = await detectProtectedFileViolations(project.workspacePath, protectedDirtyFiles);
+        if (protectedViolations.length > 0) {
+          run.result.protectedViolationFiles = protectedViolations;
           data.findings.push({
             key: "forge.workspace.protected_violation",
-            title: `Concurrent dirty files modified (${violations.length})`,
-            action: `Pre-existing uncommitted files were changed during this run: ${violations.slice(0, 10).join(", ")}. Review git diff before committing.`
+            title: `Concurrent dirty files modified (${protectedViolations.length})`,
+            action: `Pre-existing uncommitted files were changed during this run: ${protectedViolations.slice(0, 10).join(", ")}. Review git diff before committing.`,
+            status: "open"
           });
         }
       }
       const seenInRun = new Set<string>();
       const finishedNow = new Date().toISOString();
       const finishedNowMs = Date.parse(finishedNow);
+      if (protectedViolations.length === 0) {
+        const prevViolation = stateByKey.get("forge.workspace.protected_violation");
+        if (prevViolation && prevViolation.status === "open") {
+          automations.upsertFindingState({
+            ...prevViolation,
+            status: "resolved",
+            snoozedUntil: null,
+            updatedAt: finishedNow
+          });
+          stateByKey.set("forge.workspace.protected_violation", {
+            ...prevViolation,
+            status: "resolved",
+            snoozedUntil: null,
+            updatedAt: finishedNow
+          });
+        }
+      }
       run.result.summary = data.summary;
       totalReportedFindings = data.findings.length;
       run.result.findings = data.findings.filter(f => {
         if (seenInRun.has(f.key)) return false;
         seenInRun.add(f.key);
         const existingState = stateByKey.get(f.key);
+        const reportedResolved = f.status === "resolved";
+        if (reportedResolved) {
+          handledFindingCount += 1;
+          const nextResolvedStatus = existingState?.status === "ignored" ? "ignored" : "resolved";
+          automations.upsertFindingState({
+            automationId: item.id,
+            key: f.key,
+            status: nextResolvedStatus,
+            title: f.title.trim(),
+            action: f.action.trim(),
+            firstSeenAt: existingState?.firstSeenAt ?? finishedNow,
+            lastSeenAt: finishedNow,
+            seenCount: (existingState?.seenCount ?? 0) + 1,
+            snoozedUntil: null,
+            linkedTaskId: existingState?.linkedTaskId ?? null,
+            updatedAt: finishedNow
+          });
+          const latest = latestByKey.get(f.key);
+          const unchanged = Boolean(
+            existingState?.status === "resolved" &&
+            latest &&
+            latest.title === f.title.trim() &&
+            latest.action === f.action.trim()
+          );
+          return !unchanged;
+        }
         const isSnoozed =
           existingState?.status === "snoozed" &&
           Boolean(existingState.snoozedUntil) &&
@@ -1567,6 +1616,20 @@ export function createAutomations(services: Services & ExecutorResolver) {
         }
         return true;
       });
+      for (const resolvedKey of new Set(data.resolvedKeys)) {
+        if (seenInRun.has(resolvedKey)) continue;
+        const existingState = stateByKey.get(resolvedKey);
+        if (!existingState || existingState.status === "ignored" || existingState.status === "resolved") {
+          continue;
+        }
+        automations.upsertFindingState({
+          ...existingState,
+          status: "resolved",
+          lastSeenAt: finishedNow,
+          snoozedUntil: null,
+          updatedAt: finishedNow
+        });
+      }
       run.result.traceCount = run.result.trace?.length ?? 0;
       run.result.usage = summarizeTraceUsage(run.result.trace, run.result.steps);
       run.result.liveOutput = undefined;

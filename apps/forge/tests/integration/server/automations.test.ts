@@ -1455,4 +1455,90 @@ describe("project automations", () => {
       await rm(repoDir, { recursive: true, force: true });
     }
   });
+
+  it("tracks resolved findings and resolvedKeys without keeping fixed issues open, and auto-resolves clean protected violations", async () => {
+    const repoDir = await mkdtemp(join(tmpdir(), "forge-auto-resolved-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repoDir, stdio: "pipe" }).toString().trim();
+      git("init", "-b", "main");
+      git("config", "user.name", "Forge Test");
+      git("config", "user.email", "test@forge.local");
+      await writeFile(join(repoDir, "tracked.txt"), "baseline\n");
+      git("add", "tracked.txt");
+      git("commit", "-m", "init");
+      await writeFile(join(repoDir, "tracked.txt"), "user-dirty\n");
+
+      let callCount = 0;
+      const { repo, send } = await setup(false, async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          await writeFile(join(repoDir, "tracked.txt"), "touched-by-run-1\n");
+          return {
+            stdout: JSON.stringify({
+              status: "succeeded",
+              summary: "Round 1 found two issues and fixed one immediately.",
+              findings: [
+                { key: "bug.open", title: "Open P1", action: "Needs follow-up", status: "open" },
+                { key: "bug.fixed", title: "Fixed P1", action: "Fixed and verified", status: "resolved" }
+              ]
+            }),
+            stderr: "",
+            exitCode: 0,
+            durationMs: 10,
+            command: "codex",
+            args: [],
+            trace: [],
+            sessionId: null
+          };
+        }
+        return {
+          stdout: JSON.stringify({
+            status: "succeeded",
+            summary: "Round 2 verified previous open issue is now resolved.",
+            findings: [],
+            resolvedKeys: ["bug.open"]
+          }),
+          stderr: "",
+          exitCode: 0,
+          durationMs: 10,
+          command: "codex",
+          args: [],
+          trace: [],
+          sessionId: null
+        };
+      }, repoDir);
+
+      const { id } = await (await send({
+        op: "save",
+        authorize: repoDir,
+        config: {
+          ...config,
+          mode: "execute",
+          workspaceMode: "direct",
+          notify: "changes",
+          goal: "Patrol and verify fixes"
+        }
+      })).json();
+
+      expect((await send({ op: "run", id })).status).toBe(202);
+      await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+      const statesAfterRun1 = new Map(repo.listFindingStates(id).map((s) => [s.key, s]));
+      expect(statesAfterRun1.get("bug.open")?.status).toBe("open");
+      expect(statesAfterRun1.get("bug.fixed")?.status).toBe("resolved");
+      expect(statesAfterRun1.get("forge.workspace.protected_violation")?.status).toBe("open");
+      expect(repo.history(id)[0]?.unread).toBe(true);
+
+      // Run 2 does not modify tracked.txt and resolves bug.open via resolvedKeys
+      expect((await send({ op: "run", id })).status).toBe(202);
+      await vi.waitFor(() => expect(repo.history(id).length).toBe(2));
+      await vi.waitFor(() => expect(repo.isRunning(id)).toBe(false));
+      const statesAfterRun2 = new Map(repo.listFindingStates(id).map((s) => [s.key, s]));
+      expect(statesAfterRun2.get("bug.open")?.status).toBe("resolved");
+      expect(statesAfterRun2.get("bug.fixed")?.status).toBe("resolved");
+      expect(statesAfterRun2.get("forge.workspace.protected_violation")?.status).toBe("resolved");
+      expect(repo.history(id)[0]?.unread).toBe(false);
+    } finally {
+      await rm(repoDir, { recursive: true, force: true });
+    }
+  });
 });

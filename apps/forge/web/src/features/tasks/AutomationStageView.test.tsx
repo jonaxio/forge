@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AutomationRun } from "@forge/sdk";
-import { AutomationRunNextSteps, AutomationRunWarnings } from "./AutomationStageView";
+import {
+  AutomationRunNextSteps,
+  AutomationRunWarnings,
+  shouldFetchAutomationRunDetail
+} from "./AutomationStageView";
 
 function makeRun(
   status: AutomationRun["status"],
@@ -165,5 +169,44 @@ describe("AutomationRunWarnings", () => {
     expect(html).not.toContain("<details");
     expect(html).toContain("a.ts");
     expect(html).toContain("b.ts");
+  });
+});
+
+describe("shouldFetchAutomationRunDetail", () => {
+  it("fetches only when trace detail is needed and avoids redundant fetches for completed cached runs", () => {
+    expect(
+      shouldFetchAutomationRunDetail({
+        activeSummaryId: "",
+        activeSummaryStatus: "running",
+        activeNeedsTrace: true
+      })
+    ).toBe(false);
+
+    expect(
+      shouldFetchAutomationRunDetail({
+        activeSummaryId: "5",
+        activeSummaryStatus: "running",
+        activeNeedsTrace: true,
+        cachedDetail: makeRun("running")
+      })
+    ).toBe(true);
+
+    expect(
+      shouldFetchAutomationRunDetail({
+        activeSummaryId: "5",
+        activeSummaryStatus: "succeeded",
+        activeNeedsTrace: true,
+        cachedDetail: makeRun("running")
+      })
+    ).toBe(true);
+
+    expect(
+      shouldFetchAutomationRunDetail({
+        activeSummaryId: "5",
+        activeSummaryStatus: "succeeded",
+        activeNeedsTrace: true,
+        cachedDetail: makeRun("succeeded")
+      })
+    ).toBe(false);
   });
 });

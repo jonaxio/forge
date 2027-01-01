@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { migrateWorkflowTemplates } from "./workspace/workflow-library.js";
 import { createApp } from "./app.js";
 import { loadForgeConfig } from "./config/forge-config.js";
-import { ensurePortAvailable } from "./server/port-guard.js";
+import { checkForgeInstanceBusy, ensurePortAvailable } from "./server/port-guard.js";
 import { resolveReleaseAssetsRoot } from "./server/release-assets.js";
 import { resolveForgeServerSecurity } from "./server/server-security.js";
 import { resolveForgeSqlitePath } from "./config/sqlite-path.js";
@@ -63,7 +63,11 @@ const forgeConfig = loadForgeConfig({
 });
 const releaseAssetsRoot = getReleaseAssetsRoot();
 const webAssetsRoot = getWebAssetsRoot();
-const portResult = await ensurePortAvailable({ host: serverSecurity.host, port });
+const portResult = await ensurePortAvailable({
+  host: serverSecurity.host,
+  port,
+  checkBusyInstance: checkForgeInstanceBusy
+});
 if (!portResult.ready) process.exit(1);
 
 // A nested CLI must not inherit the server's listener or database overrides.

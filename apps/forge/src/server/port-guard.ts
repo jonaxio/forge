@@ -18,8 +18,9 @@ export type ResolvePortConflictOptions = {
   isInteractive?: boolean;
   findOccupants?: (port: number) => PortOccupant[];
   killProcess?: (pid: number, signal: NodeJS.Signals | 0) => void;
-  promptConfirm?: (question: string) => Promise<boolean>;
+  promptConfirm?: (question: string, defaultYes?: boolean) => Promise<boolean>;
   isPortFree?: (port: number, host: string) => Promise<boolean>;
+  checkBusyInstance?: (port: number, host: string) => Promise<boolean>;
   log?: (message: string) => void;
   errorLog?: (message: string) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -141,6 +142,24 @@ export async function checkPortAvailable(
   });
 }
 
+export async function checkForgeInstanceBusy(
+  port: number,
+  host = "127.0.0.1"
+): Promise<boolean> {
+  const probeHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
+  const formattedHost = probeHost.includes(":") ? `[${probeHost}]` : probeHost;
+  try {
+    const response = await fetch(`http://${formattedHost}:${port}/api/instance`, {
+      signal: AbortSignal.timeout(800)
+    });
+    if (!response.ok) return false;
+    const payload = (await response.json()) as { busy?: unknown };
+    return payload?.busy === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensurePortAvailable(
   options: ResolvePortConflictOptions
 ): Promise<ResolvePortConflictResult> {
@@ -181,18 +200,43 @@ export async function ensurePortAvailable(
   }
 
   let shouldKill = false;
+  const allForgeOccupants =
+    occupants.length > 0 &&
+    occupants.every((occupant) => isForgeServerProcess(occupant));
+  const instanceBusy =
+    allForgeOccupants && options.checkBusyInstance
+      ? await options.checkBusyInstance(options.port, host).catch(() => false)
+      : false;
 
   if (mode === "auto") {
+    if (instanceBusy) {
+      errorLog(
+        `警告：端口 ${options.port} 上的 Forge 实例仍有运行中的任务或定时巡检，因显式指定强制释放将继续重启。`
+      );
+    }
     shouldKill = true;
   } else if (isInteractive) {
     log(`端口 ${options.port} 已被以下进程占用：\n${occupantSummary}`);
-    shouldKill = await promptConfirm(
-      `是否关闭占用进程并继续启动 Forge（端口 ${options.port}）？[Y/n] `
-    );
-  } else if (
-    occupants.length > 0 &&
-    occupants.every((occupant) => isForgeServerProcess(occupant))
-  ) {
+    if (instanceBusy) {
+      errorLog(`警告：该 Forge 实例当前有正在运行的任务或定时巡检，重启会中断执行。`);
+      shouldKill = await promptConfirm(
+        `仍要强制关闭并重启 Forge（端口 ${options.port}）？[y/N] `,
+        false
+      );
+    } else {
+      shouldKill = await promptConfirm(
+        `是否关闭占用进程并继续启动 Forge（端口 ${options.port}）？[Y/n] `,
+        true
+      );
+    }
+  } else if (allForgeOccupants) {
+    if (instanceBusy) {
+      errorLog(
+        `端口 ${options.port} 上的 Forge 实例仍有运行中的任务或定时巡检，已取消自动重启以避免误杀：\n${occupantSummary}\n` +
+          `请等待当前任务完成，或显式设置 FORGE_AUTO_KILL_PORT=1 强制重启，或改用 PORT=${options.port + 1} pnpm start。`
+      );
+      return { killedPids: [], ready: false, reason: "instance_busy" };
+    }
     log(
       `检测到旧的 Forge 进程占用端口 ${options.port}，自动重启中：\n${occupantSummary}`
     );
@@ -270,7 +314,7 @@ export async function ensurePortAvailable(
   return { killedPids, ready: false, reason: "still_in_use" };
 }
 
-async function defaultPromptConfirm(question: string): Promise<boolean> {
+async function defaultPromptConfirm(question: string, defaultYes = true): Promise<boolean> {
   const rl = createInterface({
     input: process.stdin,
     output: process.stdout
@@ -278,7 +322,8 @@ async function defaultPromptConfirm(question: string): Promise<boolean> {
 
   try {
     const answer = (await rl.question(question)).trim().toLowerCase();
-    return answer === "" || answer === "y" || answer === "yes";
+    if (answer === "") return defaultYes;
+    return answer === "y" || answer === "yes";
   } finally {
     rl.close();
   }

@@ -123,4 +123,70 @@ describe("port-guard", () => {
     expect(otherResult.ready).toBe(false);
     expect(otherKill).not.toHaveBeenCalled();
   });
+
+  it("refuses to auto-kill a busy Forge instance in non-interactive mode", async () => {
+    const killProcess = vi.fn();
+    const errorLog = vi.fn();
+    const result = await ensurePortAvailable({
+      checkBusyInstance: async () => true,
+      errorLog,
+      findOccupants: () => [
+        { args: "node apps/forge/dist/index.js", command: "node", pid: 6001 }
+      ],
+      isInteractive: false,
+      isPortFree: async () => false,
+      killProcess,
+      mode: "prompt",
+      port: 8666,
+      sleep: async () => {}
+    });
+
+    expect(result).toEqual({ killedPids: [], ready: false, reason: "instance_busy" });
+    expect(killProcess).not.toHaveBeenCalled();
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining("运行中的任务或定时巡检"));
+  });
+
+  it("defaults confirmation to No in interactive mode and warns when forcing auto mode on a busy Forge instance", async () => {
+    const promptConfirm = vi.fn(async () => false);
+    const killInteractive = vi.fn();
+    const interactiveResult = await ensurePortAvailable({
+      checkBusyInstance: async () => true,
+      errorLog: vi.fn(),
+      findOccupants: () => [
+        { args: "node apps/forge/dist/index.js", command: "node", pid: 6002 }
+      ],
+      isInteractive: true,
+      isPortFree: async () => false,
+      killProcess: killInteractive,
+      log: vi.fn(),
+      mode: "prompt",
+      port: 8666,
+      promptConfirm,
+      sleep: async () => {}
+    });
+    expect(interactiveResult.reason).toBe("user_declined");
+    expect(promptConfirm).toHaveBeenCalledWith(expect.stringContaining("[y/N]"), false);
+    expect(killInteractive).not.toHaveBeenCalled();
+
+    let freed = false;
+    const errorLog = vi.fn();
+    const forcedResult = await ensurePortAvailable({
+      checkBusyInstance: async () => true,
+      errorLog,
+      findOccupants: () => [
+        { args: "node apps/forge/dist/index.js", command: "node", pid: 6003 }
+      ],
+      isInteractive: false,
+      isPortFree: async () => freed,
+      killProcess: () => {
+        freed = true;
+      },
+      log: vi.fn(),
+      mode: "auto",
+      port: 8666,
+      sleep: async () => {}
+    });
+    expect(forcedResult).toEqual({ killedPids: [6003], ready: true });
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining("显式指定强制释放"));
+  });
 });

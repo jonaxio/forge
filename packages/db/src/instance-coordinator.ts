@@ -105,6 +105,7 @@ export function createInstanceCoordinator(
     return false;
   });
   function claimScheduler() {
+    if (closed || !db.open) return false;
     return claimSchedulerTx.immediate();
   }
   function release(key: string) {
@@ -142,6 +143,7 @@ export function createInstanceCoordinator(
     return { epoch: epoch.get(), versions: versions.join(",") };
   });
   function listPeers(): PeerInstanceInfo[] {
+    if (closed || !db.open) return [];
     const live: PeerInstanceInfo[] = [];
     for (const row of peersQuery.all(id) as Array<PeerInstanceInfo & { pid: number; heartbeat: number }>) {
       if (alive(row.pid)) {
@@ -160,9 +162,11 @@ export function createInstanceCoordinator(
     peers: listPeers,
     changed() { dirty = true; },
     busy() {
+      if (closed || !db.open) return false;
       return Boolean(db.prepare("SELECT 1 FROM leases WHERE owner=? AND resource <> 'scheduler' LIMIT 1").get(id));
     },
     heartbeat() {
+      if (closed || !db.open) return { changed: false, departed: false };
       const result = beat.immediate();
       dirty = false;
       const departed = result.epoch !== seenEpoch;
@@ -177,8 +181,14 @@ export function createInstanceCoordinator(
       if (!db.open) return;
       try {
         db.prepare("DELETE FROM instances WHERE id=?").run(id);
+      } catch {
+        // Ignore shutdown lock or closed-connection races.
       } finally {
-        db.close();
+        try {
+          if (db.open) db.close();
+        } catch {
+          // Ignore already-closed connection errors.
+        }
       }
     }
   };

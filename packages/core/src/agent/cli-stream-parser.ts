@@ -978,9 +978,15 @@ export class CliStreamAccumulator {
     const directModel = typeof event.model === "string" && event.model.trim() ? event.model.trim() : undefined;
     const model = directModel ?? (models.length === 1 ? models[0]
       : !models.length && this.observedModels.size === 1 ? [...this.observedModels][0] : undefined);
+    const externalCacheRead =
+      typeof usage?.cache_read_input_tokens === "number"
+        ? usage.cache_read_input_tokens
+        : typeof usage?.cache_read_tokens === "number"
+          ? usage.cache_read_tokens
+          : 0;
     const total = typeof usage?.total_tokens === "number" ? usage.total_tokens :
       [usage?.input_tokens, usage?.output_tokens, usage?.cache_creation_input_tokens,
-      usage?.cache_read_input_tokens].reduce<number>((sum, count) =>
+      externalCacheRead].reduce<number>((sum, count) =>
         sum + (typeof count === "number" ? count : 0), 0);
     return this.upsertTraceItem({
       id: "usage", kind: "status", title: "Tokens · " + parts.join(" · "), status: "succeeded",

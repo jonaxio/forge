@@ -101,6 +101,10 @@ it("migrates legacy .instances schema in-place and hands scheduler lease to newe
     expect(() => newerDev.leave("task:late")).not.toThrow();
     expect(newerDev.owner("scheduler")).toBeUndefined();
     expect(newerDev.claim("automation:late")).toBe(false);
+    expect(newerDev.claimScheduler()).toBe(false);
+    expect(newerDev.peers()).toEqual([]);
+    expect(newerDev.busy()).toBe(false);
+    expect(newerDev.heartbeat()).toEqual({ changed: false, departed: false });
     expect(() => newerDev.close()).not.toThrow();
     expect(legacyManaged.claimScheduler()).toBe(true);
     expect(legacyManaged.owner("scheduler")?.port).toBe(18666);

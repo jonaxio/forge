@@ -599,6 +599,23 @@ export function AutomationRunWarnings({
   );
 }
 
+export function shouldFetchAutomationRunDetail(input: {
+  activeSummaryId: string;
+  activeSummaryStatus: AutomationRun["status"] | "";
+  activeNeedsTrace: boolean;
+  cachedDetail?: AutomationRun;
+}): boolean {
+  if (!input.activeSummaryId || !input.activeNeedsTrace) return false;
+  if (
+    input.activeSummaryStatus !== "running" &&
+    input.cachedDetail &&
+    input.cachedDetail.status !== "running"
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function AutomationStageView({
   project,
   automationId,
@@ -627,6 +644,8 @@ export function AutomationStageView({
   const [runFilter, setRunFilter] = useState<RunFilter>("all");
   const [selectedRunId, setSelectedRunId] = useState(() => linkedRun(automationId));
   const [runDetailsById, setRunDetailsById] = useState<Record<string, AutomationRun>>({});
+  const runDetailsRef = useRef(runDetailsById);
+  runDetailsRef.current = runDetailsById;
   const timeline = useRef<HTMLDivElement>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [outdatedPeers, setOutdatedPeers] = useState<OutdatedPeerInstance[]>([]);
@@ -738,11 +757,16 @@ export function AutomationStageView({
         (activeRunSummary.result.traceCount ?? 0) > 0 ||
         Boolean(activeRunSummary.result.steps?.some((step) => !step.trace && (step.traceCount ?? 0) > 0)))
   );
-  const cachedActiveDetail = activeSummaryId ? runDetailsById[activeSummaryId] : undefined;
-
   useEffect(() => {
-    if (!activeSummaryId || !activeNeedsTrace) return;
-    if (activeSummaryStatus !== "running" && cachedActiveDetail && cachedActiveDetail.status !== "running") {
+    const cachedDetail = activeSummaryId ? runDetailsRef.current[activeSummaryId] : undefined;
+    if (
+      !shouldFetchAutomationRunDetail({
+        activeSummaryId,
+        activeSummaryStatus,
+        activeNeedsTrace,
+        cachedDetail
+      })
+    ) {
       return;
     }
     let active = true;
@@ -757,7 +781,7 @@ export function AutomationStageView({
     return () => {
       active = false;
     };
-  }, [project.id, automationId, activeSummaryId, activeSummaryStatus, activeNeedsTrace, cachedActiveDetail, version, revision]);
+  }, [project.id, automationId, activeSummaryId, activeSummaryStatus, activeNeedsTrace, version, revision]);
 
   const findingStateByKey = useMemo(() => {
     const map = new Map<string, AutomationFindingState>();
@@ -1467,20 +1491,32 @@ export function AutomationStageView({
                                     {zh ? `累计 ${persistedState.seenCount} 次` : `Seen ${persistedState.seenCount}x`}
                                   </StatusBadge>
                                 ) : null}
-                                {persistedState && persistedState.status !== "open" ? (
-                                  <StatusBadge
-                                    showBeacon={false}
-                                    tone={persistedState.status === "acknowledged" ? "info" : "neutral"}
-                                  >
-                                    {persistedState.status === "acknowledged"
-                                      ? zh ? "已确认" : "Acknowledged"
-                                      : persistedState.status === "snoozed"
-                                        ? zh ? "已暂缓" : "Snoozed"
-                                        : persistedState.status === "ignored"
-                                          ? zh ? "已忽略" : "Ignored"
-                                          : zh ? "已解决" : "Resolved"}
-                                  </StatusBadge>
-                                ) : null}
+                                {(() => {
+                                  const effectiveStatus =
+                                    persistedState?.status ??
+                                    (finding.status === "resolved" ? "resolved" : "open");
+                                  if (effectiveStatus === "open") return null;
+                                  return (
+                                    <StatusBadge
+                                      showBeacon={false}
+                                      tone={
+                                        effectiveStatus === "resolved"
+                                          ? "success"
+                                          : effectiveStatus === "acknowledged"
+                                            ? "info"
+                                            : "neutral"
+                                      }
+                                    >
+                                      {effectiveStatus === "acknowledged"
+                                        ? zh ? "已确认" : "Acknowledged"
+                                        : effectiveStatus === "snoozed"
+                                          ? zh ? "已暂缓" : "Snoozed"
+                                          : effectiveStatus === "ignored"
+                                            ? zh ? "已忽略" : "Ignored"
+                                            : zh ? "已解决" : "Resolved"}
+                                    </StatusBadge>
+                                  );
+                                })()}
                                 {activeRun.result.mode === "review" && finding.decision ? (
                                   <StatusBadge
                                     showBeacon={false}
