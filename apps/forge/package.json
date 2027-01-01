@@ -34,7 +34,7 @@
     "@forge/db": "workspace:*",
     "@hono/node-server": "2.1.13",
     "ai": "^6.0.351",
-    "hono": "4.13.28",
+    "hono": "5.0.6",
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
