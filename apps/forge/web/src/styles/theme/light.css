@@ -534,13 +534,22 @@
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
 }
 
+:root[data-theme="light"] .codex-chat-bubble.is-assistant.is-running {
+  border-color: color-mix(in srgb, var(--forge-accent) 42%, var(--forge-border-default));
+  box-shadow:
+    0 0 0 1px rgba(255, 107, 26, 0.10),
+    0 4px 16px rgba(28, 25, 21, 0.05);
+  animation: forgeMsgAssistantIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 :root[data-theme="light"] .codex-chat-bubble.is-idle {
   background: rgba(15, 23, 42, 0.02);
 }
 
 :root[data-theme="light"] .codex-chat-copy-btn,
 :root[data-theme="light"] .codex-node-card .codex-chat-copy-btn {
-  background: var(--forge-surface-inset);
+  background: var(--forge-surface-subtle);
+  border-color: var(--forge-border-default);
   color: var(--forge-ink-secondary);
 }
 
@@ -725,33 +734,41 @@
 /* --- Execution Trace, Verification & Markdown --- */
 
 :root[data-theme="light"] .codex-trace-box {
-  background: var(--forge-surface-inset);
+  background: var(--forge-surface-subtle);
   border-color: var(--forge-border-subtle);
 }
 
+:root[data-theme="light"] .codex-trace-box.is-running {
+  border-color: color-mix(in srgb, var(--forge-info-border) 82%, var(--forge-border-subtle));
+}
+
+:root[data-theme="light"] .codex-trace-summary:hover {
+  background: rgba(28, 25, 21, 0.028);
+}
+
 :root[data-theme="light"] .codex-trace-item,
-:root[data-theme="light"] .codex-trace-item.is-reasoning,
+:root[data-theme="light"] .codex-trace-item.is-reasoning {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--forge-border-subtle);
+}
+
 :root[data-theme="light"] .codex-verify-command,
 :root[data-theme="light"] .codex-verify-evaluation {
   background: #ffffff;
 }
 
-:root[data-theme="light"] .codex-trace-kind {
-  background: rgba(15, 23, 42, 0.06);
+:root[data-theme="light"] .codex-trace-reasoning-body.is-indented {
+  background: rgba(28, 25, 21, 0.03);
 }
 
-:root[data-theme="light"] .codex-trace-kind.is-subordinate {
-  background: rgba(15, 23, 42, 0.045);
-}
-
-:root[data-theme="light"] .codex-trace-reasoning-body.is-indented,
 :root[data-theme="light"] .codex-trace-ops-group[open] {
-  background: rgba(15, 23, 42, 0.035);
+  background: #ffffff;
+  border-color: var(--forge-border-subtle);
 }
 
 :root[data-theme="light"] .codex-trace-ops-summary:hover,
 :root[data-theme="light"] .codex-trace-op-summary:hover {
-  background: rgba(15, 23, 42, 0.05);
+  background: rgba(28, 25, 21, 0.04);
 }
 
 :root[data-theme="light"] .codex-trace-output-pre,

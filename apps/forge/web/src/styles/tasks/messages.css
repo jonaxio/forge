@@ -11,26 +11,27 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 6px;
+  border: 1px solid var(--forge-success-border);
   background: var(--forge-success-bg);
   color: var(--forge-success-fg);
   font-size: 10.5px;
   font-weight: 600;
+  line-height: 1.45;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .codex-trace-box {
-  margin: 4px 0 6px;
+  margin: 2px 0 4px;
   border: 1px solid var(--forge-border-subtle);
   border-radius: var(--forge-radius-control);
-  background: color-mix(in srgb, var(--forge-surface-inset) 72%, transparent);
+  background: color-mix(in srgb, var(--forge-surface-inset) 62%, var(--forge-surface-base));
   overflow: hidden;
 }
 
 .codex-trace-box.is-running {
-  border-color: var(--forge-info-border);
-  box-shadow: inset 2px 0 0 var(--forge-info-fg);
+  border-color: color-mix(in srgb, var(--forge-info-border) 72%, var(--forge-border-subtle));
 }
 
 .codex-trace-summary {
@@ -39,14 +40,22 @@
   gap: 8px;
   padding: 8px 12px;
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 560;
   color: var(--forge-ink-secondary);
   cursor: pointer;
   list-style: none;
   user-select: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.codex-trace-summary:hover {
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--forge-ink-primary);
 }
 
 .codex-trace-summary-text {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -55,25 +64,121 @@
 .codex-trace-list {
   list-style: none;
   margin: 0;
-  padding: 6px 10px 10px;
+  padding: 6px 8px 8px;
   border-top: 1px solid var(--forge-border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
+.codex-trace-glyph {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--forge-ink-subtle);
+}
+
+.codex-trace-glyph .workspace-icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.85;
+}
+
+.codex-trace-glyph.kind-reasoning {
+  color: color-mix(in srgb, var(--forge-accent-ink) 74%, var(--forge-ink-muted));
+}
+
+.codex-trace-glyph.kind-command,
+.codex-trace-glyph.kind-file_change,
+.codex-trace-glyph.kind-tool_call {
+  color: var(--forge-ink-muted);
+}
+
+.codex-trace-glyph.is-group {
+  color: var(--forge-ink-subtle);
+}
+
+/* Compact metric-only thinking rows */
+.codex-trace-thinking-entry {
+  list-style: none;
+  min-width: 0;
+}
+
+.codex-trace-thinking-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--forge-ink-muted);
+}
+
+.codex-trace-thinking-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--forge-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-trace-thinking-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--forge-neutral-bg);
+  color: var(--forge-ink-muted);
+  font-family: var(--forge-font-mono);
+  font-size: 10.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  flex-shrink: 0;
+}
+
+.codex-trace-thinking-meta {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-family: var(--forge-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--forge-ink-subtle);
+  white-space: nowrap;
+}
+
+.codex-trace-thinking-row > .codex-trace-state {
+  margin-left: auto;
+}
+
+.codex-trace-thinking-meta + .codex-trace-state {
+  margin-left: 0;
+}
+
+/* Narrative prose reasoning items */
 .codex-trace-item {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 7px 10px;
+  margin: 2px 0;
+  padding: 7px 10px 7px 8px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.025);
 }
 
 .codex-trace-item.is-reasoning {
-  border-left: 2px solid color-mix(in srgb, var(--forge-accent) 42%, var(--forge-border-default));
-  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--forge-accent) 46%, transparent);
+  background: rgba(255, 255, 255, 0.028);
 }
 
 .codex-trace-item-head,
@@ -85,36 +190,15 @@
   font-size: 12.5px;
 }
 
-.codex-trace-kind {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--forge-ink-secondary);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  flex-shrink: 0;
-}
-
-.codex-trace-kind.kind-reasoning {
-  margin-top: 1px;
-  background: color-mix(in srgb, var(--forge-accent-soft) 65%, rgba(255, 255, 255, 0.05));
-  color: var(--forge-ink-primary);
-}
-
-.codex-trace-kind.is-subordinate {
-  padding: 0 5px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--forge-ink-muted);
-  font-size: 10px;
-  font-weight: 550;
+.codex-trace-item-head > .codex-trace-glyph,
+.codex-trace-reasoning-row > .codex-trace-glyph {
+  margin-top: 2px;
 }
 
 .codex-trace-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  font-family: var(--forge-font-mono);
   font-size: 11.5px;
   color: var(--forge-ink-primary);
   overflow: hidden;
@@ -125,7 +209,7 @@
 .codex-trace-item.is-reasoning .codex-trace-title {
   font-family: inherit;
   font-size: 12.5px;
-  line-height: 1.56;
+  line-height: 1.58;
   color: var(--forge-ink-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -138,7 +222,7 @@
   font-size: 12.5px;
   line-height: 1.58;
   color: var(--forge-ink-primary);
-  max-height: 240px;
+  max-height: 220px;
   overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -146,11 +230,11 @@
 }
 
 .codex-trace-reasoning-body.is-indented {
-  margin: 2px 0 0 2px;
-  padding: 6px 10px;
+  margin: 2px 0 0 26px;
+  padding: 5px 10px;
   border-left: 2px solid var(--forge-border-default);
   border-radius: 0 6px 6px 0;
-  background: rgba(0, 0, 0, 0.18);
+  background: rgba(0, 0, 0, 0.16);
   color: var(--forge-ink-secondary);
 }
 
@@ -162,30 +246,45 @@
 }
 
 .codex-trace-ops-group {
-  border-radius: 6px;
-  transition: background-color 140ms ease;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .codex-trace-ops-group[open] {
-  background: rgba(0, 0, 0, 0.18);
-  border: 1px solid var(--forge-border-subtle);
+  margin: 2px 0;
+  background: rgba(0, 0, 0, 0.16);
+  border-color: var(--forge-border-subtle);
 }
 
 .codex-trace-ops-summary {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
+  min-height: 26px;
   padding: 3px 8px;
   border-radius: 6px;
-  font-size: 11.5px;
-  color: var(--forge-ink-muted);
+  font-size: 12px;
+  color: var(--forge-ink-secondary);
   user-select: none;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .codex-trace-ops-summary:hover {
   background: rgba(255, 255, 255, 0.035);
-  color: var(--forge-ink-secondary);
+  color: var(--forge-ink-primary);
+}
+
+.codex-trace-ops-summary::after,
+.codex-trace-op-summary::after {
+  opacity: 0.62;
+  transition: opacity 140ms ease;
+}
+
+.codex-trace-ops-summary:hover::after,
+.codex-trace-op-summary:hover::after {
+  opacity: 1;
 }
 
 .codex-trace-ops-summary-text {
@@ -198,8 +297,8 @@
 
 .codex-trace-ops-failed {
   flex-shrink: 0;
-  padding: 0 5px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
   background: var(--forge-danger-bg);
   color: var(--forge-danger-fg);
   font-size: 10.5px;
@@ -209,9 +308,14 @@
 .codex-trace-ops-hint,
 .codex-trace-output-hint {
   flex-shrink: 0;
-  font-size: 10.5px;
-  color: var(--forge-ink-muted);
-  opacity: 0.78;
+  font-size: 11px;
+  color: var(--forge-ink-subtle);
+  transition: color 140ms ease;
+}
+
+.codex-trace-ops-summary:hover .codex-trace-ops-hint,
+.codex-trace-op-summary:hover .codex-trace-output-hint {
+  color: var(--forge-ink-secondary);
 }
 
 .codex-trace-ops-group .when-open,
@@ -231,23 +335,25 @@
 
 .codex-trace-ops-list {
   list-style: none;
-  margin: 0;
-  padding: 2px 6px 6px 12px;
-  border-top: 1px solid var(--forge-border-subtle);
+  margin: 0 6px 6px 16px;
+  padding: 4px 0 2px 10px;
+  border-left: 1px solid var(--forge-border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .codex-trace-op-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
+  min-height: 26px;
   padding: 3px 8px;
-  border-radius: 5px;
-  font-size: 11.5px;
+  border-radius: 6px;
+  font-size: 12px;
   color: var(--forge-ink-muted);
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .codex-trace-op-summary {
@@ -260,27 +366,43 @@
 }
 
 .codex-trace-op-details[open] > .codex-trace-op-summary {
-  color: var(--forge-ink-secondary);
+  color: var(--forge-ink-primary);
 }
 
 .codex-trace-op-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-family: var(--forge-font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
   color: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.codex-trace-op-verb {
+  color: var(--forge-ink-secondary);
+  font-weight: 560;
+}
+
+.codex-trace-op-arg {
+  color: var(--forge-ink-muted);
+}
+
 .codex-trace-op-entry.status-failed > .codex-trace-op-row,
 .codex-trace-op-details.status-failed > .codex-trace-op-summary {
-  color: var(--forge-ink-secondary);
+  color: var(--forge-ink-primary);
+}
+
+.codex-trace-op-entry.status-failed .codex-trace-glyph,
+.codex-trace-op-details.status-failed .codex-trace-glyph {
+  color: var(--forge-danger-fg);
 }
 
 .codex-trace-state {
   font-size: 10.5px;
+  font-weight: 550;
   line-height: 1.5;
   flex-shrink: 0;
 }
@@ -298,14 +420,14 @@
 }
 
 .codex-trace-output-pre {
-  margin: 2px 6px 6px 14px;
-  padding: 7px 9px;
-  border-radius: 6px;
+  margin: 2px 8px 6px 34px;
+  padding: 8px 10px;
+  border-radius: 7px;
   border: 1px solid var(--forge-border-subtle);
-  background: rgba(0, 0, 0, 0.3);
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  background: rgba(0, 0, 0, 0.28);
+  font-family: var(--forge-font-mono);
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.48;
   color: var(--forge-ink-secondary);
   max-height: 180px;
   overflow: auto;
@@ -316,12 +438,33 @@
 
 .codex-trace-op-duration {
   flex-shrink: 0;
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
+  font-family: var(--forge-font-mono);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--forge-ink-muted);
-  opacity: 0.85;
+  color: var(--forge-ink-subtle);
   white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .codex-trace-list {
+    padding: 5px 4px 6px;
+  }
+
+  .codex-trace-thinking-row,
+  .codex-trace-ops-summary,
+  .codex-trace-op-row {
+    gap: 6px;
+    padding: 3px 5px;
+  }
+
+  .codex-trace-ops-list {
+    margin: 0 4px 5px 10px;
+    padding: 3px 0 2px 6px;
+  }
+
+  .codex-trace-output-pre {
+    margin: 2px 4px 5px 12px;
+  }
 }
 
 .codex-verify-panel {

@@ -310,7 +310,7 @@ export function AutomationTraceBlock({
             </span>
           </ForgeSummary>
           <div className="automation-trace-list">
-            <TraceTimelineList isZh={zh} trace={items} />
+            <TraceTimelineList isRunning={running} isZh={zh} trace={items} />
           </div>
         </ForgeDetails>
       ) : null}

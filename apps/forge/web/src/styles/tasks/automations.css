@@ -1504,6 +1504,12 @@ select.automation-clock-select,
   overflow-y: auto;
 }
 
+.automation-trace-list > .codex-trace-list {
+  border-top: 0;
+  max-height: none;
+  overflow: visible;
+}
+
 .automation-trace-item {
   display: flex;
   flex-direction: column;

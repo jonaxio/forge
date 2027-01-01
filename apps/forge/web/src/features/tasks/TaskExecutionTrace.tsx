@@ -1,6 +1,8 @@
+import { useEffect, useRef } from "react";
 import type { NodeRun, NodeRunTraceItem, Task, WorkflowRunWithNodes } from "@forge/sdk";
 import { ForgeDetails, ForgeSummary, StatusBeacon } from "@forge/ui";
 import { z } from "zod";
+import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 
 export function filterVisibleTrace(
   trace: NodeRunTraceItem[] | null | undefined
@@ -145,6 +147,23 @@ export function formatDuration(
   return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
 }
 
+function getTraceKindIcon(
+  kind: NodeRunTraceItem["kind"]
+): "terminal" | "file" | "spark" | "done" | "plug" {
+  switch (kind) {
+    case "command":
+      return "terminal";
+    case "file_change":
+      return "file";
+    case "reasoning":
+      return "spark";
+    case "status":
+      return "done";
+    default:
+      return "plug";
+  }
+}
+
 function getTraceKindLabel(kind: NodeRunTraceItem["kind"], isZh: boolean): string {
   switch (kind) {
     case "command":
@@ -206,14 +225,104 @@ function simplifyShellCommandTitle(rawTitle: string): string {
   return prefix + unwrapped;
 }
 
+interface ParsedThinkingMetrics {
+  tokens: number | null;
+  seconds: number | null;
+  rawMeta: string | null;
+}
+
+function parseMetricOnlyReasoning(item: NodeRunTraceItem): ParsedThinkingMetrics | null {
+  if (item.kind !== "reasoning") {
+    return null;
+  }
+  if (item.output?.trim() || item.detail?.trim()) {
+    return null;
+  }
+  const title = item.title.trim();
+  if (title === "Thinking" || title === "Reasoning") {
+    return { tokens: null, seconds: null, rawMeta: null };
+  }
+  const match = /^(?:Thinking|Reasoning)\s*·\s*(.+)$/i.exec(title);
+  if (!match) {
+    return null;
+  }
+  const rawMeta = match[1]!.trim();
+  const tokenMatch = /([\d,]+)\s*tokens?\b/i.exec(rawMeta);
+  const secondsMatch = /([\d.]+)\s*s\b/i.exec(rawMeta);
+  const parsedTokens = tokenMatch ? Number(tokenMatch[1]!.replace(/,/g, "")) : null;
+  const parsedSeconds = secondsMatch ? Number(secondsMatch[1]!) : null;
+  return {
+    tokens: typeof parsedTokens === "number" && Number.isFinite(parsedTokens) ? parsedTokens : null,
+    seconds: typeof parsedSeconds === "number" && Number.isFinite(parsedSeconds) ? parsedSeconds : null,
+    rawMeta
+  };
+}
+
+function formatThinkingMetricsSummary(
+  tokens: number | null,
+  seconds: number | null,
+  rawMeta: string | null
+): string | null {
+  const parts: string[] = [];
+  if (typeof tokens === "number" && tokens > 0) {
+    parts.push(`${tokens.toLocaleString()} tokens`);
+  }
+  if (typeof seconds === "number" && seconds > 0) {
+    parts.push(`${seconds.toFixed(1)}s`);
+  }
+  if (parts.length > 0) {
+    return parts.join(" · ");
+  }
+  return rawMeta;
+}
+
 type TraceSegment =
   | { type: "reasoning"; item: NodeRunTraceItem }
+  | {
+      type: "thinking_metrics";
+      id: string;
+      status: NodeRunTraceItem["status"];
+      count: number;
+      tokens: number | null;
+      seconds: number | null;
+      rawMeta: string | null;
+    }
   | { type: "operations"; id: string; items: NodeRunTraceItem[] };
 
 function buildTraceSegments(trace: NodeRunTraceItem[]): TraceSegment[] {
   const segments: TraceSegment[] = [];
   for (const item of trace) {
     if (item.kind === "reasoning") {
+      const metrics = parseMetricOnlyReasoning(item);
+      if (metrics) {
+        const previous = segments.at(-1);
+        const canMerge =
+          item.status === "succeeded" &&
+          previous?.type === "thinking_metrics" &&
+          previous.status === "succeeded" &&
+          (metrics.tokens !== null || metrics.seconds !== null || !metrics.rawMeta) &&
+          (previous.tokens !== null || previous.seconds !== null || !previous.rawMeta);
+        if (canMerge) {
+          previous.count += 1;
+          if (metrics.tokens !== null) {
+            previous.tokens = (previous.tokens ?? 0) + metrics.tokens;
+          }
+          if (metrics.seconds !== null) {
+            previous.seconds = (previous.seconds ?? 0) + metrics.seconds;
+          }
+        } else {
+          segments.push({
+            type: "thinking_metrics",
+            id: item.id,
+            status: item.status,
+            count: 1,
+            tokens: metrics.tokens,
+            seconds: metrics.seconds,
+            rawMeta: metrics.rawMeta
+          });
+        }
+        continue;
+      }
       segments.push({ type: "reasoning", item });
       continue;
     }
@@ -291,6 +400,23 @@ function resolveOperationPayload(
   return null;
 }
 
+function renderOperationTitle(displayTitle: string) {
+  const match = /^([A-Za-z0-9_.-]+:\s+)(.+)$/.exec(displayTitle);
+  if (!match) {
+    return (
+      <span className="codex-trace-op-title" data-forge-hint={displayTitle}>
+        {displayTitle}
+      </span>
+    );
+  }
+  return (
+    <span className="codex-trace-op-title" data-forge-hint={displayTitle}>
+      <span className="codex-trace-op-verb">{match[1]}</span>
+      <span className="codex-trace-op-arg">{match[2]}</span>
+    </span>
+  );
+}
+
 function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
   const displayTitle = traceTitle(item, isZh);
   const payload = resolveOperationPayload(item, displayTitle, isZh);
@@ -301,9 +427,16 @@ function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
   const duration = durationLabel ? (
     <span className="codex-trace-op-duration">{durationLabel}</span>
   ) : null;
-  const kindBadge = (
-    <span className={`codex-trace-kind kind-${item.kind} is-subordinate`}>
-      {getTraceKindLabel(item.kind, isZh)}
+  const glyph = (
+    <span
+      aria-label={getTraceKindLabel(item.kind, isZh)}
+      className={`codex-trace-glyph kind-${item.kind}`}
+    >
+      {item.status === "running" ? (
+        <StatusBeacon pulse size="sm" tone="info" />
+      ) : (
+        <WorkspaceIcon name={getTraceKindIcon(item.kind)} />
+      )}
     </span>
   );
   const stateLabel =
@@ -316,8 +449,8 @@ function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
   if (!payload) {
     return (
       <div className={`codex-trace-op-row status-${item.status}`}>
-        {kindBadge}
-        <span className="codex-trace-op-title">{displayTitle}</span>
+        {glyph}
+        {renderOperationTitle(displayTitle)}
         {duration}
         {stateLabel}
       </div>
@@ -327,8 +460,8 @@ function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
   return (
     <ForgeDetails className={`codex-trace-op-details status-${item.status}`}>
       <ForgeSummary className="codex-trace-op-row codex-trace-op-summary">
-        {kindBadge}
-        <span className="codex-trace-op-title">{displayTitle}</span>
+        {glyph}
+        {renderOperationTitle(displayTitle)}
         {duration}
         {stateLabel}
         <span className="codex-trace-output-hint">
@@ -338,6 +471,60 @@ function renderOperationRow(item: NodeRunTraceItem, isZh: boolean) {
       </ForgeSummary>
       <pre className="codex-trace-output-pre">{payload.text}</pre>
     </ForgeDetails>
+  );
+}
+
+function renderThinkingMetricsRow(
+  segment: Extract<TraceSegment, { type: "thinking_metrics" }>,
+  isZh: boolean
+) {
+  const isRunning = segment.status === "running";
+  const baseLabel = isRunning
+    ? isZh
+      ? "正在深度思考"
+      : "Thinking"
+    : isZh
+      ? "深度思考"
+      : "Thinking";
+  const metaText = formatThinkingMetricsSummary(
+    segment.tokens,
+    segment.seconds,
+    segment.rawMeta
+  );
+  const stateLabel =
+    segment.status !== "succeeded" ? (
+      <span className={`codex-trace-state status-${segment.status}`}>
+        {getTraceStatusLabel(segment.status, isZh)}
+      </span>
+    ) : null;
+
+  return (
+    <li
+      className={`codex-trace-thinking-entry status-${segment.status}`}
+      data-testid="trace-thinking-metrics"
+      key={segment.id}
+    >
+      <div className="codex-trace-thinking-row">
+        <span
+          aria-label={getTraceKindLabel("reasoning", isZh)}
+          className="codex-trace-glyph kind-reasoning"
+        >
+          {isRunning ? (
+            <StatusBeacon pulse size="sm" tone="info" />
+          ) : (
+            <WorkspaceIcon name="spark" />
+          )}
+        </span>
+        <span className="codex-trace-thinking-label">{baseLabel}</span>
+        {segment.count > 1 ? (
+          <span className="codex-trace-thinking-count">×{segment.count}</span>
+        ) : null}
+        {metaText ? (
+          <span className="codex-trace-thinking-meta">{metaText}</span>
+        ) : null}
+        {stateLabel}
+      </div>
+    </li>
   );
 }
 
@@ -356,14 +543,24 @@ function renderReasoningItem(item: NodeRunTraceItem, isZh: boolean) {
         {getTraceStatusLabel(item.status, isZh)}
       </span>
     ) : null;
+  const glyph = (
+    <span
+      aria-label={getTraceKindLabel("reasoning", isZh)}
+      className="codex-trace-glyph kind-reasoning"
+    >
+      {item.status === "running" ? (
+        <StatusBeacon pulse size="sm" tone="info" />
+      ) : (
+        <WorkspaceIcon name="spark" />
+      )}
+    </span>
+  );
 
   if (hasExtendedBody && titleIsRedundant) {
     return (
       <li className={`codex-trace-item status-${item.status} is-reasoning`} key={item.id}>
         <div className="codex-trace-reasoning-row">
-          <span className="codex-trace-kind kind-reasoning">
-            {getTraceKindLabel("reasoning", isZh)}
-          </span>
+          {glyph}
           <div className="codex-trace-reasoning-body" data-testid="trace-reasoning-body">
             {trimmedOutput}
           </div>
@@ -376,9 +573,7 @@ function renderReasoningItem(item: NodeRunTraceItem, isZh: boolean) {
   return (
     <li className={`codex-trace-item status-${item.status} is-reasoning`} key={item.id}>
       <div className="codex-trace-item-head">
-        <span className="codex-trace-kind kind-reasoning">
-          {getTraceKindLabel("reasoning", isZh)}
-        </span>
+        {glyph}
         <span className="codex-trace-title">{trimmedOutput || displayTitle}</span>
         {stateLabel}
       </div>
@@ -393,17 +588,41 @@ function renderReasoningItem(item: NodeRunTraceItem, isZh: boolean) {
 
 export function TraceTimelineList({
   trace,
-  isZh
+  isZh,
+  isRunning = false
 }: {
   trace: NodeRunTraceItem[];
   isZh: boolean;
+  isRunning?: boolean;
 }) {
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const previousCountRef = useRef(0);
   const hasReasoning = trace.some((item) => item.kind === "reasoning");
   const segments = buildTraceSegments(trace);
 
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || !isRunning) {
+      previousCountRef.current = trace.length;
+      return;
+    }
+    const grew = trace.length > previousCountRef.current;
+    previousCountRef.current = trace.length;
+    if (!grew) {
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 80) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [isRunning, trace.length]);
+
   return (
-    <ul className="codex-trace-list">
+    <ul className="codex-trace-list" ref={listRef}>
       {segments.map((segment) => {
+        if (segment.type === "thinking_metrics") {
+          return renderThinkingMetricsRow(segment, isZh);
+        }
         if (segment.type === "reasoning") {
           return renderReasoningItem(segment.item, isZh);
         }
@@ -430,7 +649,13 @@ export function TraceTimelineList({
               data-testid="trace-ops-group"
             >
               <ForgeSummary className="codex-trace-ops-summary">
-                {groupRunning ? <StatusBeacon pulse size="sm" tone="info" /> : null}
+                <span className="codex-trace-glyph is-group">
+                  {groupRunning ? (
+                    <StatusBeacon pulse size="sm" tone="info" />
+                  ) : (
+                    <WorkspaceIcon name="layers" />
+                  )}
+                </span>
                 <span className="codex-trace-ops-summary-text">
                   {summarizeOperationsGroup(items, isZh)}
                 </span>
@@ -525,7 +750,7 @@ export function ExecutionTraceSection({
         />
         <span className="codex-trace-summary-text">{summaryText}</span>
       </ForgeSummary>
-      <TraceTimelineList isZh={isZh} trace={visibleTrace} />
+      <TraceTimelineList isRunning={isRunning} isZh={isZh} trace={visibleTrace} />
     </ForgeDetails>
   );
 }

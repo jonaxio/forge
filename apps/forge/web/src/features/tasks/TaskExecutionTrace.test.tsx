@@ -78,8 +78,30 @@ describe("ExecutionTraceSection", () => {
     );
 
     expect(html).toContain("已执行 2 个步骤（含 1 段思考）");
-    expect(html).toContain("深度思考 · 514 tokens · 6.4s");
+    expect(html).toContain('data-testid="trace-thinking-metrics"');
+    expect(html).toContain("深度思考");
+    expect(html).toContain("514 tokens · 6.4s");
     expect(html).not.toContain('data-testid="trace-reasoning-body"');
+  });
+
+  it("coalesces consecutive completed metric-only thinking steps without merging running ones", () => {
+    const html = renderToStaticMarkup(
+      <ExecutionTraceSection
+        isRunning
+        isZh
+        trace={[
+          { id: "t1", kind: "reasoning", title: "Thinking · 24 tokens · 4.1s", status: "succeeded" },
+          { id: "t2", kind: "reasoning", title: "Thinking · 50 tokens · 7.1s", status: "succeeded" },
+          { id: "op1", kind: "command", title: "run_command: ls -la", status: "succeeded" },
+          { id: "t3", kind: "reasoning", title: "Thinking", status: "running" }
+        ]}
+      />
+    );
+
+    expect(html.match(/data-testid="trace-thinking-metrics"/g)).toHaveLength(2);
+    expect(html).toContain("×2");
+    expect(html).toContain("74 tokens · 11.2s");
+    expect(html).toContain("正在深度思考");
   });
 
   it("keeps reasoning prominent without duplicating truncated titles and collapses contiguous command batches", () => {
@@ -634,7 +656,7 @@ describe("traceTitle shell command cleanup", () => {
         ]}
       />
     );
-    expect(html).toContain("Shell: pnpm test");
+    expect(html).toContain('<span class="codex-trace-op-verb">Shell: </span><span class="codex-trace-op-arg">pnpm test</span>');
     expect(html).toContain('class="codex-trace-op-duration"');
     expect(html).toContain("1.3s");
     expect(html.match(/codex-trace-op-duration/g)).toHaveLength(1);
