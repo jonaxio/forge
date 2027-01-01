@@ -1,4 +1,4 @@
-import { classifyRequest } from "@forge/core";
+import { classifyRequest, resolveModelTier } from "@forge/core";
 import type { ExecutionSettings, LocalCliQuotaMap, Project } from "@forge/sdk";
 import { resolveDefaultExecutorOptionValue, type ExecutorOption } from "../settings";
 
@@ -29,16 +29,22 @@ export function recommendAgent(
     const config = configs.find(item => item.id === option.modelConfigId);
     if (!config || !baseConfig) return [];
     const member = team.find(item => item.modelConfigId === config.id);
+    const recommendation = resolveModelTier(settings?.modelCatalog, {
+      defaultModel: config.kind === "local-cli" ? config.localCliModel : config.modelName, defaultTier: config.tier
+    });
     if (team.length) {
       if (!member || member.access === "read" || member.scope?.length ||
           (member.model && member.model !== (config.localCliModel || config.modelName)) ||
           (member.effort && member.effort !== config.effort) ||
           (member.duty && member.duty !== "execute") || member.condition === "failure" ||
           (member.condition === "risk" && !complex)) return [];
-    } else if (config.modelProvider !== baseConfig.modelProvider || config.modelBaseUrl !== baseConfig.modelBaseUrl ||
-        config.localCliPreset !== baseConfig.localCliPreset || (option !== baseline && !config.effort)) return [];
+    } else if (option !== baseline) {
+      if (config.modelProvider !== baseConfig.modelProvider || config.modelBaseUrl !== baseConfig.modelBaseUrl ||
+          config.localCliPreset !== baseConfig.localCliPreset || config.localCliCommandOverride !== baseConfig.localCliCommandOverride ||
+          config.localCliExtraArgs !== baseConfig.localCliExtraArgs || (!config.tier && !recommendation.evidence.length)) return [];
+    }
     if (config.kind === "local-cli" && config.localCliPermissionMode !== baseConfig.localCliPermissionMode) return [];
-    const tier = member?.tier ?? (config.effort === "high" ? "powerful" : config.effort === "low" ? "fast" : "standard");
+    const tier = member?.tier ?? recommendation.tier;
     return [{ option, tier, explicit: member?.duty === "execute" }];
   });
   const pool = candidates.some(item => item.explicit) ? candidates.filter(item => item.explicit) : candidates;

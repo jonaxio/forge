@@ -64,6 +64,7 @@ describe("ExecutionSettingsRepository", () => {
 
     const first = await repository.createModelConfig({
       kind: "local-cli",
+      tier: "fast",
       localCliPreset: "trae",
       name: "TRAE CLI"
     });
@@ -84,6 +85,7 @@ describe("ExecutionSettingsRepository", () => {
     expect(upserted.executionSettings.modelConfigs).toHaveLength(1);
     expect(upserted.modelConfig).toMatchObject({
       id: first.modelConfig.id,
+      tier: "fast",
       effort: "high",
       localCliExtraArgs: "--verbose",
       localCliModel: "gpt-6.2-sol",
@@ -96,6 +98,9 @@ describe("ExecutionSettingsRepository", () => {
       effort: null
     });
     expect(cleared.modelConfig.effort).toBeUndefined();
+    expect(cleared.modelConfig.tier).toBe("fast");
+    await repository.updateModelConfig({ id: first.modelConfig.id, tier: null });
+    expect((await repository.getExecutionSettings()).modelConfigs[0]?.tier).toBeUndefined();
 
     const codex = await repository.createModelConfig({
       kind: "local-cli",

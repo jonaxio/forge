@@ -117,6 +117,11 @@ export function instanceLifecycle(
       }, 1000).unref());
     }
     if (scheduled) {
+      const refreshCatalog = async () => {
+        if (await services.modelCatalog.refresh(leader)) realtimeEvents.publish({ type: "workspace.updated" });
+      };
+      void refreshCatalog();
+      timers.push(setInterval(refreshCatalog, 3_600_000).unref());
       if (!process.env.VITEST) {
         // Warm slow local CLI version and quota caches asynchronously after boot.
         void services.detectLocalClis().catch(() => undefined);

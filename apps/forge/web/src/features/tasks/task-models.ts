@@ -1,4 +1,4 @@
-import { getLocalCliPreset, supportsReasoningEffort } from "@forge/core";
+import { getLocalCliPreset, resolveModelTier, supportsReasoningEffort } from "@forge/core";
 import { useMemo } from "react";
 import type {
   Task,
@@ -18,6 +18,8 @@ export type ModelChoice = {
   localCliCommandOverride?: string;
   isDefault?: boolean;
   defaultEffort?: ReasoningEffort;
+  defaultTier?: TaskCollaborator["tier"];
+  modelCatalog?: ExecutionSettings["modelCatalog"];
   supportsEffort?: boolean;
   modelProvider?: ExecutionSettings["modelProvider"];
   modelConfigId?: string | null;
@@ -36,6 +38,10 @@ export function getChoiceIdFromTask(task: Task): string {
 export function choiceId(member: TaskCollaborator): string {
   return member.modelConfigId ? `model-config:${member.modelConfigId}` :
     member.executorType === "local-cli" ? `local-cli:${member.localCliPreset || "custom"}` : "model-api";
+}
+
+export function memberRecommendation(member: TaskCollaborator, choice?: ModelChoice) {
+  return resolveModelTier(choice?.modelCatalog, choice ?? {}, member.model);
 }
 
 export function newMember(choice: ModelChoice, members: TaskCollaborator[]): TaskCollaborator {
@@ -81,12 +87,13 @@ export function useTaskModels(
     const cliById = new Map(localClis.map((cli) => [cli.id, cli]));
 
     for (const config of executionSettings?.modelConfigs ?? []) {
+      const defaults = { defaultEffort: config.effort, defaultTier: config.tier, modelCatalog: executionSettings?.modelCatalog };
       if (config.kind === "local-cli") {
         const preset = config.localCliPreset || "custom";
         const cliInfo = cliById.get(preset as DetectedLocalCli["id"]);
         const commandOverride = config.localCliCommandOverride?.trim() || undefined;
         choices.push({
-          defaultEffort: config.effort,
+          ...defaults,
           executorType: "local-cli",
           id: `model-config:${config.id}`,
           isDefault: config.id === executionSettings?.defaultModelConfigId,
@@ -106,7 +113,7 @@ export function useTaskModels(
         });
       } else {
         choices.push({
-          defaultEffort: config.effort,
+          ...defaults,
           executorType: "model-api",
           id: `model-config:${config.id}`,
           isDefault: config.id === executionSettings?.defaultModelConfigId,

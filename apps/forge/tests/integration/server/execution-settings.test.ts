@@ -2,6 +2,26 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../../../src/app.js";
 
 describe("Execution settings API", () => {
+  it("keeps model tier overrides separate from effort and exposes the offline benchmark catalog", async () => {
+    const app = createApp();
+    const path = "/api/execution-settings/models";
+    const config = { kind: "model-api", modelProvider: "openai", name: "Example", modelName: "gpt-5.4", effort: "low" };
+    const create = (tier: string) => app.request(path, { method: "POST", body: JSON.stringify({ ...config, tier }) });
+    expect((await create("high")).status).toBe(400);
+    const { modelConfig, executionSettings } = await (await create("fast")).json();
+    expect(modelConfig).toMatchObject({ tier: "fast", effort: "low" });
+    expect(executionSettings.modelCatalog.pro.scores["gpt-5.4"]).toBeGreaterThan(0);
+    const patch = (tier: string | null) => app.request(path + "/" + modelConfig.id, {
+      method: "PATCH", body: JSON.stringify({ tier })
+    });
+    expect((await patch("auto")).status).toBe(400);
+    expect((await (await patch("powerful")).json()).executionSettings.modelConfigs[0].tier).toBe("powerful");
+    expect((await patch(null)).status).toBe(200);
+    const settings = (await (await app.request("/api/execution-settings")).json()).executionSettings;
+    expect(settings.modelConfigs[0]).not.toHaveProperty("tier");
+    expect(settings.modelConfigs[0].effort).toBe("low");
+  });
+
   it("updates model and local execution settings without returning the API key", async () => {
     const app = createApp();
 

@@ -6,6 +6,18 @@ export type Locale = "en" | "zh";
 
 export type Messages = {
   locale: Locale;
+  modelTier: {
+    label: string;
+    fast: string;
+    standard: string;
+    powerful: string;
+    auto: (tier: string) => string;
+    inherited: (tier: string) => string;
+    unknown: string;
+    configured: string;
+    manual: string;
+    synced: (date: string) => string;
+  };
   delivery: {
     title: string;
     browser: string;

@@ -1,6 +1,6 @@
 import { StatusBadge, ForgeButton, ForgeInput, ForgeSelect } from "@forge/ui";
 import { getLocalCliPreset } from "@forge/core";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { DetectedLocalCli, LocalCliPermissionMode, ModelConfig, ModelProviderKind, ReasoningEffort } from "@forge/sdk";
 import { createEditEditorDraft, getProviderLabel, switchCli, type EditorDraft } from "./model-config";
 import { ModelLogo } from "../../shared/components/ModelLogo";
@@ -18,13 +18,14 @@ const cliGuides: Partial<Record<DetectedLocalCli["id"], string>> = {
 };
 
 type FieldProps = {
+  tierField: ReactNode;
   editorDraft: EditorDraft;
   setEditorDraft: Dispatch<SetStateAction<EditorDraft | null>>;
   isZh: boolean;
 };
 
 export function LocalCliFields({
-  busy, cliScanFailed, lastTest, activeDefaultId = "", existingConfigs = [],
+  busy, cliScanFailed, lastTest, activeDefaultId = "", existingConfigs = [], tierField,
   editorDraft, setEditorDraft, isZh, effectiveLocalClis, detectingLocalClis, onRefreshLocalClis
 }: FieldProps & {
   activeDefaultId?: string;
@@ -280,6 +281,7 @@ export function LocalCliFields({
               </ForgeSelect>
             </label>
           ) : null}
+          {tierField}
           <label>
             {editorDraft.localCliPreset === "custom"
               ? isZh
@@ -333,7 +335,7 @@ export function LocalCliFields({
   );
 }
 
-export function ModelApiFields({ editorDraft, setEditorDraft, isZh }: FieldProps) {
+export function ModelApiFields({ editorDraft, setEditorDraft, isZh, tierField }: FieldProps) {
   return (
     <div
       className="model-config-api-fields settings-model-api-panel"
@@ -353,6 +355,7 @@ export function ModelApiFields({ editorDraft, setEditorDraft, isZh }: FieldProps
                   ? {
                       ...current,
                       effort: nextProvider === "openai" ? current.effort : "",
+                      tier: undefined,
                       modelBaseUrl: nextDefaults.modelBaseUrl,
                       modelName: nextDefaults.modelName,
                       modelProvider: nextDefaults.modelProvider,
@@ -417,6 +420,7 @@ export function ModelApiFields({ editorDraft, setEditorDraft, isZh }: FieldProps
             </ForgeSelect>
           </label>
         ) : null}
+        {tierField}
         <label>
           {isZh ? "模型 Base URL" : "Model base URL"}
           <ForgeInput

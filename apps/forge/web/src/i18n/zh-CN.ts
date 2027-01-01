@@ -2,6 +2,18 @@ import type { Messages } from "./messages";
 
 export const zh: Messages = {
   locale: "zh",
+  modelTier: {
+    label: "能力档位",
+    fast: "轻量",
+    standard: "标准",
+    powerful: "强力",
+    auto: tier => `自动（${tier}）`,
+    inherited: tier => `默认（${tier}）`,
+    unknown: "未匹配到模型评测，按标准档分配。",
+    configured: "沿用模型配置中指定的档位。",
+    manual: "已手动指定，榜单更新不会改变此档位。",
+    synced: date => `更新于 ${date}`
+  },
   delivery: {
     title: "交付验收报告",
     browser: "浏览器验收 · CSS 或每行一步（click:、visible:、hidden:、text:）",
@@ -56,7 +68,7 @@ export const zh: Messages = {
     development: "每位成员在独立目录修改指定文件，合并后统一验证。",
     smart: "根据任务难度和成员分工选择执行模型，按需安排规划或评审。",
     objective: "选择分配模型时优先考虑的因素。实际选择取决于可用成员和任务难度。",
-    tier: "告诉 Forge 哪些模型适合简单或复杂任务。调整档位只影响分配，不会更换模型。",
+    tier: "按任务难度分配成员。档位不会改变模型或推理强度。",
     effort: "默认使用 CLI 或 API 的推理设置。调高后可能需要更多时间和 Token。",
     access: "按任务要求时，分析、规划和评审只读，执行时可修改文件。可写范围仍受本机工具限制。",
     duty: "指定成员负责规划、执行或评审。规划和评审成员只读。",
@@ -704,8 +716,8 @@ export const zh: Messages = {
     launchAgent: "执行 Agent",
     autoAgent: "自动选择",
     agentReason: {
-      default: "沿用默认配置", standard: "平衡速度与质量", fast: "优先快速处理",
-      powerful: "优先深度推理", team: "来自项目智能团队", quota: "默认 Agent 额度已用尽，已切换",
+      default: "沿用默认配置", standard: "优先标准档", fast: "优先轻量档",
+      powerful: "优先强力档", team: "来自项目智能团队", quota: "默认 Agent 额度已用尽，已切换",
       exhausted: "额度已用尽，请切换 Agent 或等待重置", manual: "已手动指定",
       unavailable: "没有符合条件的 Agent，请手动选择或先保存草稿。"
     },

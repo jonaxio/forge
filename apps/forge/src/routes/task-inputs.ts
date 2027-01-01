@@ -1,3 +1,4 @@
+import { modelTiers } from "@forge/core";
 import { executorTypes, taskCollaborationModes } from "@forge/db";
 import { z } from "zod";
 import { browserSteps, isLocalPreview } from "../workspace/task-preview.js";
@@ -17,7 +18,7 @@ export const taskCollaboratorSchema = z.object({
   model: z.string().trim().min(1).max(256).regex(/^[^\s-]\S*$/).optional(),
   effort: z.enum(["low", "medium", "high"]).optional(),
   access: z.enum(["read", "write"]).optional(),
-  tier: z.enum(["fast", "standard", "powerful"]).optional(),
+  tier: z.enum(modelTiers).optional(),
   scope: z.array(z.string().trim().min(1).max(1024)).max(64).optional(),
   objective: z.enum(["cost", "balanced", "speed", "quality"]).optional(),
   tokenBudget: z.number().int().positive().optional(),

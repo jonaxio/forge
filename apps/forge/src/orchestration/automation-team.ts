@@ -60,7 +60,8 @@ export async function resolveAutomationTeam(
       settings,
       config.collaborators,
       config,
-      project
+      project,
+      config.collaborationMode
     );
     const strategy = config.mode === "execute" ? "quick" : "analysis";
     const collaborationMode = resolveTeamMode(config.collaborationMode, members, strategy);

@@ -1,3 +1,4 @@
+import type { ModelTier } from "@forge/core";
 import type { ExecutorType } from "./settings.js";
 
 export type TaskEnvironment = {
@@ -22,7 +23,7 @@ export type TaskCollaborator = {
   model?: string;
   effort?: "low" | "medium" | "high";
   access?: "read" | "write";
-  tier?: "fast" | "standard" | "powerful";
+  tier?: ModelTier;
   scope?: string[];
   objective?: "cost" | "balanced" | "speed" | "quality";
   tokenBudget?: number;

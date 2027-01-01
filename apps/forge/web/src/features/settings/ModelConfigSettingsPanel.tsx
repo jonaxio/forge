@@ -652,6 +652,7 @@ export function ModelConfigSettingsPanel({
         </ForgeDialog>
       )}
       <ModelConfigEditor
+        catalog={executionSettings?.modelCatalog}
         cliScanFailed={cliScanFailed}
         editor={editor}
         isZh={isZh}

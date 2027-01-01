@@ -50,7 +50,8 @@ export function fixedHandoff(members: Member[]): ReturnType<typeof routeSmartTea
 }
 
 function rank(member: Member) {
-  return member.collaborator.tier === "fast" ? 0 : member.collaborator.tier === "powerful" ? 2 : 1;
+  const tier = member.collaborator.tier ?? member.executor.tier;
+  return tier === "fast" ? 0 : tier === "powerful" ? 2 : 1;
 }
 
 export function routeSmartTeam(members: Member[], request: string, readOnly: boolean, history?: RoutingHistory) {

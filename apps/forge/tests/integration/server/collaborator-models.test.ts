@@ -59,6 +59,45 @@ describe("Collaborator model selection", () => {
   });
 
   const agent = { executorType: "local-cli", localCliPreset: "codex" };
+  it("routes by model, then respects configuration and task overrides without freezing automatic tiers", async ({ onTestFinished }) => {
+    const workspacePath = await mkdtemp(join(tmpdir(), "forge-tier-"));
+    onTestFinished(() => rm(workspacePath, { recursive: true, force: true }));
+    const app = createApp({ taskWorkflowNodeExecutor: async () => "Done" });
+    const post = async (path: string, data: unknown) => {
+      const response = await app.request("/api/" + path, { method: "POST", body: JSON.stringify(data) });
+      expect(response.status).toBe(201);
+      return response.json();
+    };
+    const project = await post("projects", { name: "TEST-测试项目", workspacePath });
+    const { modelConfig } = await post("execution-settings/models", {
+      kind: "local-cli", localCliPreset: "codex", name: "Codex", localCliModel: "gpt-5.4"
+    });
+    const member = { ...agent, modelConfigId: modelConfig.id };
+    async function run(tier?: string) {
+      const { task } = await post("tasks", {
+        title: "Typo", body: "Fix a typo", projectId: project.id, collaborationMode: "smart",
+        collaborators: [{ ...member, effort: "low", tier }, { ...member, effort: "high", model: "gpt-5-mini" }]
+      });
+      expect(task.collaborators[0].tier).toBe(tier);
+      expect(task.collaborators[1]).not.toHaveProperty("tier");
+      await post("tasks/" + task.id + "/run", {});
+      return vi.waitFor(async () => {
+        const response = await app.request("/api/tasks/" + task.id + "/workflow-runs");
+        const { workflowRuns: [{ workflowRun }] } = await response.json();
+        expect(workflowRun.status).toBe("succeeded");
+        return workflowRun.executorAssignments;
+      });
+    }
+    const auto = await run();
+    expect(auto.execute).toMatchObject({ model: "gpt-5-mini", effort: "high", tier: "fast" });
+    expect(auto["upgrade-1"]).toMatchObject({ tier: "powerful", effort: "low" });
+    await app.request("/api/execution-settings/models/" + modelConfig.id, {
+      method: "PATCH", body: JSON.stringify({ tier: "fast" })
+    });
+    expect((await run()).execute).toMatchObject({ tier: "fast", effort: "low" });
+    expect((await run("standard")).execute).toMatchObject({ model: "gpt-5-mini", tier: "fast" });
+  });
+
   const members = [
     { ...agent, label: "Draft", model: "mini", effort: "low", access: "read" },
     { ...agent, label: "Revise", model: "large", effort: "high", access: "write" }

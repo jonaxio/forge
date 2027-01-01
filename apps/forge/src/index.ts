@@ -82,6 +82,7 @@ const workflowStorageRoot = process.env.FORGE_WORKFLOWS_ROOT
   : resolve(homedir(), ".forge", "workflows");
 await migrateWorkflowTemplates(sqlitePath, workflowFileRepository, projectRepository, workflowStorageRoot);
 const app = createApp({
+  modelCatalogPath: process.env.FORGE_MODEL_CATALOG_UPDATES === "0" ? undefined : sqlitePath + "-model-catalog.json",
   coordinator: createInstanceCoordinator(sqlitePath, port, {
     buildTime: entryBuildTime,
     codeRevision: revision

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { DetectedLocalCli, ExecutionSettings, ModelConfig } from "@forge/sdk";
-import { findModelChoice, useTaskModels, type ModelChoice } from "./task-models";
+import { findModelChoice, newMember, useTaskModels, type ModelChoice } from "./task-models";
+import { AgentTeam } from "./AgentTeam";
 
 const now = "2026-12-26T00:00:00.000Z";
 
@@ -58,6 +59,25 @@ function evaluateTaskModels(
 }
 
 describe("useTaskModels", () => {
+  it("shows inherited tiers under role settings and leaves new collaborators automatic", () => {
+    const { modelChoices } = evaluateTaskModels(makeSettings([{
+      apiKeyConfigured: false, configured: true, createdAt: now, updatedAt: now,
+      id: "example", name: "Example", kind: "local-cli", localCliPreset: "codex",
+      localCliModel: "configured-model", tier: "powerful", effort: "low"
+    }]), [makeCli("codex", "Codex CLI")]);
+    const choice = modelChoices[0]!;
+    const first = newMember(choice, []);
+    const second = { ...newMember(choice, [first]), model: "another-model" };
+    expect(first.tier).toBeUndefined();
+    expect(second.tier).toBeUndefined();
+    const html = renderToStaticMarkup(<AgentTeam choices={modelChoices} members={[first, second]}
+      mode="smart" isZh pair={false} onChange={() => {}} />);
+    expect(html).toContain("默认（强力）");
+    expect(html).toContain("自动（标准）");
+    expect(html).toContain("默认（低）");
+    expect(html.indexOf("能力档位")).toBeGreaterThan(html.indexOf("分工与权限"));
+  });
+
   it("returns only configured modelConfigs and excludes unconfigured local CLIs and fallback Model API", () => {
     const localClis = [
       makeCli("codex", "Codex CLI"),

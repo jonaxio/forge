@@ -1,4 +1,4 @@
-import type { LocalCliPermissionMode, LocalCliPresetId, ReasoningEffort } from "@forge/core";
+import type { LocalCliPermissionMode, LocalCliPresetId, ModelCatalog, ModelTier, ReasoningEffort } from "@forge/core";
 
 export type { LocalCliPermissionMode, LocalCliPresetId, ReasoningEffort };
 
@@ -58,6 +58,7 @@ export type ModelConfig = {
   id: string;
   name: string;
   kind: ExecutorType;
+  tier?: ModelTier;
   effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
@@ -76,6 +77,7 @@ export type ModelConfig = {
 export type CreateModelConfigRequest = {
   name: string;
   kind: ExecutorType;
+  tier?: ModelTier;
   effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
@@ -92,6 +94,7 @@ export type CreateModelConfigRequest = {
 
 export type UpdateModelConfigRequest = {
   name?: string;
+  tier?: ModelTier | null;
   effort?: ReasoningEffort | null;
   localCliPreset?: string;
   localCliCommandOverride?: string;
@@ -107,6 +110,7 @@ export type UpdateModelConfigRequest = {
 };
 
 export type ExecutionSettings = {
+  modelCatalog?: ModelCatalog;
   defaultExecutorType: ExecutorType;
   defaultModelConfigId?: string;
   modelConfigs?: ModelConfig[];

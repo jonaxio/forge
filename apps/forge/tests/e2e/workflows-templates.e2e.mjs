@@ -579,16 +579,16 @@ test("a single goal selects an agent for planning and execution and honors manua
     },
     exitEvaluator: async () => ({ passed: true, summary: "ok", feedback: "", failedCriteria: [] })
   });
-  async function addAgent(name, effort) {
+  async function addAgent(name, modelName, effort) {
     const response = await context.request.post("/api/execution-settings/models", { data: {
-      kind: "model-api", name, modelName: name, modelProvider: "openai", modelApiKey: "test-key",
-      effort, setAsDefault: effort === "low"
+      kind: "model-api", name, modelName, modelProvider: "openai", modelApiKey: "test-key",
+      effort, setAsDefault: name === "Swift"
     } });
     assert.equal(response.status(), 201);
     return (await response.json()).modelConfig.id;
   }
-  const fast = await addAgent("Swift", "low");
-  const strong = await addAgent("Deep", "high");
+  const fast = await addAgent("Swift", "gpt-5-mini", "high");
+  const strong = await addAgent("Deep", "gpt-5.4", "low");
   const page = await open("/requirements", 1400);
   for (const manual of [false, true]) {
     await page.getByRole("button", { name: "New Requirement", exact: true }).click();

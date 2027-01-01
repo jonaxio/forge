@@ -1,10 +1,13 @@
+import { resolveModelTier, type ModelCatalog } from "@forge/core";
 import { StatusBadge, ForgeButton, ForgeCheckbox, ForgeDialog, ForgeForm, ForgeInput } from "@forge/ui";
 import type { DetectedLocalCli, ModelConfig } from "@forge/sdk";
 import { getCliPresetLabel, getProviderLabel } from "./model-config";
 import type { useModelEditor } from "./use-model-editor";
 import { LocalCliFields, ModelApiFields } from "./ModelConfigFields";
+import { ModelTierField } from "../../shared/components/ModelTierField";
 
 type ModelConfigEditorProps = {
+  catalog?: ModelCatalog;
   editor: ReturnType<typeof useModelEditor>;
   isZh: boolean;
   activeDefaultId?: string;
@@ -16,7 +19,7 @@ type ModelConfigEditorProps = {
 };
 
 export function ModelConfigEditor({
-  editor, isZh, activeDefaultId = "", existingConfigs = [], effectiveLocalClis, detectingLocalClis, onRefreshLocalClis, cliScanFailed
+  editor, isZh, catalog, activeDefaultId = "", existingConfigs = [], effectiveLocalClis, detectingLocalClis, onRefreshLocalClis, cliScanFailed
 }: ModelConfigEditorProps) {
   const {
     editorDraft, setEditorDraft, editorAlert, setEditorAlert, editorBusy,
@@ -25,6 +28,10 @@ export function ModelConfigEditor({
   if (!editorDraft) return null;
 
   const formId = "model-config-editor-form";
+  const defaultModel = editorDraft.kind === "local-cli" ? editorDraft.localCliModel : editorDraft.modelName;
+  const tierField = <ModelTierField isZh={isZh} disabled={Boolean(editorBusy)} value={editorDraft.tier}
+    recommendation={resolveModelTier(catalog, { defaultModel })}
+    onChange={tier => setEditorDraft(current => current && { ...current, tier })} />;
 
   return (
     <ForgeDialog
@@ -121,6 +128,7 @@ export function ModelConfigEditor({
                     return {
                       ...current,
                       kind: "local-cli",
+                      tier: undefined,
                       name: current.nameManuallyEdited
                         ? current.name
                         : getCliPresetLabel(
@@ -155,6 +163,7 @@ export function ModelConfigEditor({
                     return {
                       ...current,
                       kind: "model-api",
+                      tier: undefined,
                       name: current.nameManuallyEdited
                         ? current.name
                         : `${getProviderLabel(current.modelProvider)} · ${current.modelName}`
@@ -216,6 +225,7 @@ export function ModelConfigEditor({
 
           {editorDraft.kind === "local-cli" ? (
             <LocalCliFields
+              tierField={tierField}
               busy={Boolean(editorBusy)}
               cliScanFailed={cliScanFailed}
               lastTest={editor.lastTest}
@@ -229,7 +239,7 @@ export function ModelConfigEditor({
               onRefreshLocalClis={onRefreshLocalClis}
             />
           ) : (
-            <ModelApiFields editorDraft={editorDraft} setEditorDraft={setEditorDraft} isZh={isZh} />
+            <ModelApiFields editorDraft={editorDraft} setEditorDraft={setEditorDraft} isZh={isZh} tierField={tierField} />
           )}
 
           <label className="model-config-default-checkbox">

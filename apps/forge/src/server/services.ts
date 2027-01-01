@@ -2,6 +2,7 @@ import { createWorkflowLibrary } from "../workspace/workflow-library.js";
 import { listAvailableSkills, resolveEffectiveSkills } from "../workspace/skill-library.js";
 import { projectContext } from "../execution/project-memory.js";
 import { createProjectPublisher } from "../integrations/project-publisher.js";
+import { createModelCatalog } from "../integrations/model-catalog.js";
 import {
   createSqliteAutomationRepository,
   createInMemoryDecompositionResultRepository,
@@ -63,6 +64,7 @@ export type AppDependencies = {
   localCliExecutor?: LocalCliPromptExecutor;
   localCliQuotaReader?: LocalCliQuotaReader;
   modelApiTester?: ModelApiTester;
+  modelCatalogPath?: string;
   projectRepository?: ProjectRepository;
   publishFetcher?: PublishFetcher;
   publisherRepository?: PublisherRepository;
@@ -97,6 +99,7 @@ export function createServices({
   localCliExecutor,
   localCliQuotaReader,
   modelApiTester,
+  modelCatalogPath,
   projectRepository,
   publishFetcher,
   publisherRepository,
@@ -262,6 +265,7 @@ export function createServices({
   const skillSourceFetcher = fetchSkillSource ?? fetch;
   return {
     coordinator,
+    modelCatalog: createModelCatalog(modelCatalogPath),
     automations: automationRepository ?? createSqliteAutomationRepository(),
     dispatchProjectPublishers: createProjectPublisher(projects, publishers, publishFetcher),
     verifyCommandRunner,

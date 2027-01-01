@@ -353,6 +353,7 @@ export type ModelConfig = {
   id: string;
   name: string;
   kind: ExecutorType;
+  tier?: TaskCollaborator["tier"];
   effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
@@ -370,6 +371,7 @@ export type ModelConfig = {
 export type CreateModelConfigInput = {
   name: string;
   kind: ExecutorType;
+  tier?: TaskCollaborator["tier"];
   effort?: ReasoningEffort;
   localCliPreset?: string;
   localCliCommandOverride?: string;
@@ -386,6 +388,7 @@ export type CreateModelConfigInput = {
 export type UpdateModelConfigInput = {
   id: string;
   name?: string;
+  tier?: TaskCollaborator["tier"] | null;
   effort?: ReasoningEffort | null;
   localCliPreset?: string;
   localCliCommandOverride?: string;

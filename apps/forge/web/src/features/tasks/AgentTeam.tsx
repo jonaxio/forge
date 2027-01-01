@@ -1,12 +1,13 @@
 import { useId } from "react";
 import { ModelLogo } from "../../shared/components/ModelLogo";
+import { ModelTierField } from "../../shared/components/ModelTierField";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import { getMessages } from "../../i18n";
 import { getLocalCliPreset } from "@forge/core";
 import { ForgeButton, ForgeDetails, ForgeInput, ForgeSelect, ForgeSummary } from "@forge/ui";
 import type { TaskCollaborationMode, TaskCollaborator } from "@forge/sdk";
 import { getProviderLabel } from "../settings";
-import { choiceId, type ModelChoice } from "./task-models";
+import { choiceId, memberRecommendation, type ModelChoice } from "./task-models";
 
 type TeamProps = {
   members: TaskCollaborator[];
@@ -104,7 +105,7 @@ export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChan
           next.splice(index + direction, 0, member);
           onChange(next);
         };
-        function select<K extends "effort" | "access" | "tier" | "condition" | "duty">(
+        function select<K extends "effort" | "access" | "condition" | "duty">(
           key: K, label: string, options: (readonly [NonNullable<TaskCollaborator[K]> | "", string])[]
         ) {
           return <label data-forge-hint={hints[key]}>{label}
@@ -177,9 +178,6 @@ export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChan
                     ["high", t("高", "High")]
                   ]
                 )}
-              {smart && members.length > 1 &&
-                select("tier", t("能力档位", "Tier"), [["standard", t("标准", "Standard")],
-                  ["fast", t("轻量", "Fast")], ["powerful", t("强力", "Powerful")]])}
             </div>
             {(smart || access) && <ForgeDetails className="agent-options">
               <ForgeSummary>{smart ? t("分工与权限", "Role and access") : t("执行权限", "Access")}
@@ -189,6 +187,8 @@ export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChan
               </ForgeSummary>
               <div className="agent-fields">
                 {smart && focus}
+                {smart && members.length > 1 && <ModelTierField isZh={isZh} value={member.tier}
+                  recommendation={memberRecommendation(member, choice)} onChange={tier => patch({ tier })} />}
                 {access &&
                   select("access", t("权限", "Access"), [["", t("按任务要求", "Task rules")],
                     ["read", t("只读", "Read only")], ["write", t("可写", "Write")]])}

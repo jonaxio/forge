@@ -144,6 +144,7 @@ export function useModelEditor({
     try {
       if (editorDraft.editingId) {
         const result = await updateModelConfig(editorDraft.editingId, {
+          tier: editorDraft.tier ?? null,
           effort: editorDraft.effort || null,
           name: trimmedName,
           projectId: selectedProject?.id,
@@ -172,6 +173,7 @@ export function useModelEditor({
         });
       } else {
         const result = await createModelConfig({
+          tier: editorDraft.tier,
           ...(editorDraft.effort ? { effort: editorDraft.effort } : {}),
           kind: editorDraft.kind,
           name: trimmedName,

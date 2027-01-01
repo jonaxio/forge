@@ -1,6 +1,7 @@
 export * from "./task-images.js";
 export * from "./task-intent.js";
 export * from "./task-dependencies.js";
+export * from "./agent/model-tier.js";
 
 export function createHealthPayload() {
   return {

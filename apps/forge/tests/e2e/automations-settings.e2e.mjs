@@ -521,6 +521,52 @@ test("settings isolates workflow failures and recovers from unavailable model se
   assert.deepEqual(errors, []);
 });
 
+test("model tiers support automatic scores, configuration defaults and task overrides", async t => {
+  const { open, errors, context } = await setupWorkspace(t, ["codex", "claude"]);
+  const page = await open("/settings?section=model", 1400);
+  const edit = page.locator(".model-config-card-actions").first().getByText("Edit", { exact: true });
+  const editor = page.getByRole("dialog");
+  await assertStableHover(edit);
+  await edit.click();
+  const tier = editor.getByLabel("Capability tier");
+  assert.equal(await tier.locator("option:checked").innerText(), "Auto (Standard)");
+  await editor.getByLabel("Optional model override").fill("gpt-5.4");
+  assert.equal(await tier.locator("option:checked").innerText(), "Auto (Powerful)");
+  await editor.getByText(/SWE-Bench Pro/).getByText(/Updated/).waitFor();
+  await tier.selectOption("fast");
+  await editor.getByRole("button", { name: "Save configuration" }).click();
+  await editor.waitFor({ state: "detached" });
+  await edit.click();
+  assert.equal(await tier.inputValue(), "fast");
+  await page.keyboard.press("Escape");
+  await editor.waitFor({ state: "detached" });
+  assert.ok(await edit.evaluate(el => el === document.activeElement));
+  const tasks = await open("/tasks", 320);
+  await tasks.getByTestId("agent-picker").click();
+  await tasks.getByLabel("Add role").selectOption({ label: "codex" });
+  const member = tasks.locator(".agent-member").last();
+  await member.locator("summary").click();
+  const selection = member.getByLabel("Capability tier");
+  assert.equal(await selection.locator("option:checked").innerText(), "Default (Lightweight)");
+  await member.getByLabel("Model", { exact: true }).fill("claude-opus-4-6");
+  assert.equal(await selection.locator("option:checked").innerText(), "Auto (Powerful)");
+  await selection.selectOption("standard");
+  assert.ok(await tasks.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.evaluate(() => localStorage.setItem("forge.locale", "zh"));
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.reload();
+  await page.locator(".model-config-card-actions").first().getByText("编辑").click();
+  const zh = editor.getByLabel("能力档位");
+  await zh.selectOption("");
+  assert.equal(await zh.locator("option:checked").innerText(), "自动（强力）");
+  assert.ok(await editor.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await editor.getByRole("button", { name: "保存配置" }).click();
+  await editor.waitFor({ state: "detached" });
+  const { executionSettings } = await (await context.request.get("/api/execution-settings")).json();
+  assert.equal(executionSettings.modelConfigs[0].tier, undefined);
+  assert.deepEqual(errors, []);
+});
+
 test("dynamic strategy is opt-in, persists and respects manual choices", async t => {
   const { open, errors } = await setupWorkspace(t, ["dsh"]);
   const page = await open("/settings?section=model", 320);

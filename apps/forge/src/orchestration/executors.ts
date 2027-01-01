@@ -2,12 +2,13 @@ import {
   getLocalCliPreset,
   isLocalCliPresetId,
   planWorkflowDag,
+  resolveModelTier,
   type LocalCliPresetId,
   type WorkflowFile
 } from "@forge/core";
-import { type ExecutionSettings, type Task, type TaskCollaborator, type WorkflowRun } from "@forge/db";
+import { type ExecutionSettings, type Task, type TaskCollaborationMode, type TaskCollaborator, type WorkflowRun } from "@forge/db";
 import { readExecutorAssignments, type ExecutorAssignment } from "./task-workflow-runner.js";
-import { resolveSettingsForExecutor } from "../execution/providers.js";
+import { findModelConfigForExecutor, resolveSettingsForExecutor } from "../execution/providers.js";
 import { type Services } from "../server/services.js";
 
 export type ExecutorSelection = {
@@ -26,7 +27,7 @@ function shortExecutorLabel(executor: ExecutorAssignment) {
   return executor.executorLabel.replace(/^Model API\s*·\s*/, "") || "Model API";
 }
 
-export function createExecutorResolver({ projects }: Services) {
+export function createExecutorResolver({ projects, modelCatalog }: Services) {
   async function getExecutorAssignment(
     settings: ExecutionSettings,
     requested?: ExecutorSelection,
@@ -127,7 +128,8 @@ export function createExecutorResolver({ projects }: Services) {
     projectDefaults: {
       defaultExecutorType: "model-api" | "local-cli";
       defaultLocalCliPreset?: string | null;
-    } | null
+    } | null,
+    mode?: TaskCollaborationMode
   ): Promise<
     Array<{
       collaborator: TaskCollaborator;
@@ -178,6 +180,17 @@ export function createExecutorResolver({ projects }: Services) {
       }
       const executor = { ...assignment, ...options };
       const effective = resolveSettingsForExecutor(settings, executor);
+      if (mode === "smart" && !executor.tier) {
+        const config = findModelConfigForExecutor(settings, executor) ?? (executor.executorType === "model-api"
+          ? settings.modelConfigs.find(item => item.id === settings.defaultModelConfigId && item.kind === "model-api")
+          : undefined);
+        const cli = executor.executorType === "local-cli";
+        // Snapshot the assignment only. An automatic collaborator must stay automatic on the next run.
+        executor.tier = resolveModelTier(modelCatalog.current, {
+          defaultModel: cli ? config?.localCliModel ?? effective.localCliModel : config?.modelName ?? effective.modelName,
+          defaultTier: config?.tier
+        }, item.model).tier;
+      }
       if (executor.executorType === "local-cli") {
         const preset = getLocalCliPreset(executor.localCliPreset);
         if (item.model && !preset?.supportsModelFlag) throw new Error("This CLI cannot select a model.");

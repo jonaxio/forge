@@ -7,7 +7,7 @@ import { ForgeAlert, ForgeButton, ForgeDetails, ForgeDialog, ForgeInput, ForgeSe
 import { getMessages } from "../../i18n";
 import { AgentTeam } from "./AgentTeam";
 import { TaskModelIcon } from "./TaskModelIcon";
-import { choiceId, newMember, type ModelChoice } from "./task-models";
+import { choiceId, memberRecommendation, newMember, type ModelChoice } from "./task-models";
 import { readLocal, saveLocal } from "./task-drafts";
 
 export type Selection = {
@@ -96,8 +96,7 @@ export function ComposerModelsDialog({
   const choices = modelChoices.filter(choice => !dev || choice.executorType === "local-cli");
 
   function addMember(choice: ModelChoice) {
-    const tier = members.length === 1 ? "powerful" : members.length ? "fast" : "standard";
-    setMembers([...members, { ...newMember(choice, members), tier }]);
+    setMembers([...members, newMember(choice, members)]);
   }
 
   function switchMode(next: TaskCollaborationMode) {
@@ -121,7 +120,7 @@ export function ComposerModelsDialog({
     ...member, model: member.model?.trim() || undefined,
     role: pair || solo ? null : member.role?.trim() || null,
     scope: dev ? member.scope?.map(s => s.trim().replace(/\/+$/, "")).filter(Boolean) : undefined,
-    tier: smart ? member.tier ?? "standard" : undefined,
+    tier: smart ? member.tier : undefined,
     duty: smart || sequential ? member.duty : undefined,
     condition: smart ? member.condition : undefined,
     access: dev ? "write" : mode === "parallel" || pair && index === 1 ||
@@ -221,9 +220,11 @@ export function ComposerModelsDialog({
       ? t("为每位成员指定互不重叠的相对路径，不支持通配符", "Assign distinct relative paths without overlap or wildcards")
     : null;
   const disabled = !!error || !members.length || busy || planningScopes;
+  const tiers = routing && new Set(members.map(member => member.tier ??
+    memberRecommendation(member, choices.find(choice => choice.id === choiceId(member))).tier));
   const hint = smart ? !routing ? views.smartSingleHint
-    : members.every(member => (member.tier ?? "standard") === (members[0]?.tier ?? "standard"))
-      ? t("成员档位相同。设置不同的能力档位，方便按任务难度选择模型。", "All agents share a tier. Choose different tiers to route by difficulty.")
+    : tiers && tiers.size === 1
+      ? t("成员档位相同，可在「分工与权限」中调整。", "All agents share a tier. Adjust it under Role and access.")
     : objective === "quality" ? t("优先用强力模型执行，有合适的成员时再独立评审。", "Prefer a powerful model and an independent review when available.")
     : objective === "speed" ? t("跳过自动规划，普通任务优先轻量模型。开启动态执行策略后，可在验证通过率不降低时选择历史耗时更短的模型。", "Skip automatic planning and favor lightweight models for routine work. Dynamic strategy can use faster verified runs without lowering pass rates.")
     : objective === "cost" ? t("普通任务优先用轻量模型，复杂任务按需规划。", "Favor fast models for routine work and plan complex tasks as needed.")

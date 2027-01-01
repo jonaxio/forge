@@ -2,6 +2,18 @@ import type { Messages } from "./messages";
 
 export const en: Messages = {
   locale: "en",
+  modelTier: {
+    label: "Capability tier",
+    fast: "Lightweight",
+    standard: "Standard",
+    powerful: "Powerful",
+    auto: tier => `Auto (${tier})`,
+    inherited: tier => `Default (${tier})`,
+    unknown: "No matching benchmark. Routing uses the standard tier.",
+    configured: "Uses the tier set in model settings.",
+    manual: "Manual selection stays fixed when benchmarks change.",
+    synced: date => `Updated ${date}`
+  },
   delivery: {
     title: "Delivery review",
     browser: "Browser checks · CSS or one step per line (click:, visible:, hidden:, text:)",
@@ -56,7 +68,7 @@ export const en: Messages = {
     development: "Each agent edits assigned files in a separate directory. Checks run after merging.",
     smart: "Choose a model by difficulty and role, adding planning or review when needed.",
     objective: "Set a priority for model selection. Available agents and task difficulty also affect the choice.",
-    tier: "Tell Forge which models suit simple or complex tasks. This changes routing, not the model itself.",
+    tier: "Route by task difficulty. The model and reasoning effort stay unchanged.",
     effort: "Uses the CLI or API reasoning settings by default. Higher effort can take longer and use more tokens.",
     access: "Task rules keep analysis, planning and review read-only. Execution can edit files within the local tool’s permissions.",
     duty: "Assign planning, execution or review. Planners and reviewers have read-only access.",
@@ -666,8 +678,8 @@ export const en: Messages = {
     launchAgent: "Execution agent",
     autoAgent: "Auto-select",
     agentReason: {
-      default: "Using default settings", standard: "Balance speed and quality", fast: "Prioritize speed",
-      powerful: "Prioritize deeper reasoning", team: "From the project’s smart team", quota: "Switched because the default agent is out of quota",
+      default: "Using default settings", standard: "Prefer standard models", fast: "Prefer lightweight models",
+      powerful: "Prefer powerful models", team: "From the project’s smart team", quota: "Switched because the default agent is out of quota",
       exhausted: "Quota exhausted. Switch agents or wait for the reset.", manual: "Selected manually",
       unavailable: "No matching agent is available. Select one manually or save a draft."
     },

@@ -133,14 +133,14 @@ export type InlineAlert = {
   text: string;
 };
 
-type CliOptions = Pick<EditorDraft, "effort" | "localCliCommandOverride" | "localCliExtraArgs" | "localCliModel" | "localCliPermissionMode">;
+type CliOptions = Pick<EditorDraft, "tier" | "effort" | "localCliCommandOverride" | "localCliExtraArgs" | "localCliModel" | "localCliPermissionMode">;
 
 export function switchCli(draft: EditorDraft, cli: DetectedLocalCli): EditorDraft {
   if (draft.localCliPreset === cli.id) return draft;
-  const { effort, localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode } = draft;
+  const { tier, effort, localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode } = draft;
   const cliOptions = {
     ...draft.cliOptions,
-    [draft.localCliPreset]: { effort, localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode }
+    [draft.localCliPreset]: { tier, effort, localCliCommandOverride, localCliExtraArgs, localCliModel, localCliPermissionMode }
   };
   const saved = draft.cliOptions?.[cli.id];
   const canEffort = supportsReasoningEffort({ executorType: "local-cli", localCliPreset: cli.id });
@@ -150,6 +150,7 @@ export function switchCli(draft: EditorDraft, cli: DetectedLocalCli): EditorDraf
     ...(saved
       ? { ...saved, effort: canEffort ? saved.effort : "" }
       : {
+          tier: undefined,
           effort: "" as const,
           localCliCommandOverride: "", localCliExtraArgs: "", localCliModel: "",
           localCliPermissionMode: cli.supportsAutoApprove === false ? ("default" as const) : ("auto-approve" as const)
@@ -160,6 +161,7 @@ export function switchCli(draft: EditorDraft, cli: DetectedLocalCli): EditorDraf
 export type EditorDraft = {
   cliOptions?: Partial<Record<LocalCliPresetId, CliOptions>>;
   editingId: string | null;
+  tier?: ModelConfig["tier"];
   effort: ReasoningEffort | "";
   kind: ExecutorType;
   name: string;
@@ -241,6 +243,7 @@ export function createEditEditorDraft(
 
   return {
     editingId: config.id,
+    tier: config.tier,
     effort: config.effort ?? "",
     hasStoredApiKey: config.apiKeyConfigured,
     isReplacingApiKey: false,

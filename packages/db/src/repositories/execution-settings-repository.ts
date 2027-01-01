@@ -404,6 +404,7 @@ export function createExecutionSettingsRepository(
         });
         modelConfig = {
           createdAt: existing?.createdAt ?? now,
+          tier: input.tier ?? existing?.tier,
           ...(effort ? { effort } : {}),
           id: existing?.id ?? `mc_${randomUUID()}`,
           kind: "local-cli",
@@ -445,6 +446,7 @@ export function createExecutionSettingsRepository(
         });
         modelConfig = {
           createdAt: now,
+          tier: input.tier,
           ...(effort ? { effort } : {}),
           id: `mc_${randomUUID()}`,
           kind: "model-api",
@@ -609,6 +611,9 @@ export function createExecutionSettingsRepository(
           delete updatedConfig.effort;
         }
       }
+
+      if (input.tier === null) delete updatedConfig.tier;
+      else if (input.tier) updatedConfig.tier = input.tier;
 
       const nextConfigs = current.modelConfigs.map((item) =>
         item.id === updatedConfig.id ? updatedConfig : item

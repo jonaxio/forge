@@ -1,6 +1,7 @@
 import {
   localCliPermissionModes,
   localCliPresetIds,
+  modelTiers,
   reasoningEfforts,
   supportsReasoningEffort,
   type LocalCliPresetId
@@ -44,6 +45,7 @@ const testModelApiSchema = updateExecutionSettingsSchema.extend({
 });
 
 const createModelConfigSchema = z.object({
+  tier: z.enum(modelTiers).optional(),
   effort: z.enum(reasoningEfforts).optional(),
   kind: z.enum(executorTypes),
   localCliCommandOverride: z.string().trim().optional(),
@@ -61,6 +63,7 @@ const createModelConfigSchema = z.object({
 });
 
 const updateModelConfigSchema = z.object({
+  tier: z.enum(modelTiers).nullable().optional(),
   effort: z.enum(reasoningEfforts).nullable().optional(),
   localCliCommandOverride: z.string().trim().optional(),
   localCliExtraArgs: z.string().trim().optional(),
@@ -104,6 +107,7 @@ function serializeModelConfig(config: ModelConfig) {
     apiKeyConfigured: Boolean(config.modelApiKey?.trim()),
     configured: isModelConfigReady(config),
     createdAt: config.createdAt,
+    ...(config.tier ? { tier: config.tier } : {}),
     ...(config.effort ? { effort: config.effort } : {}),
     id: config.id,
     kind: config.kind,
@@ -125,7 +129,7 @@ function serializeModelConfig(config: ModelConfig) {
   };
 }
 
-function serializeExecutionSettings(settings: ExecutionSettings) {
+function publicExecutionSettings(settings: ExecutionSettings) {
   const hasModelConfigs = settings.modelConfigs.length > 0;
   return {
     defaultExecutorType: settings.defaultExecutorType,
@@ -197,7 +201,11 @@ function validateCliReply(result: { stdout: string; exitCode: number }) {
   }
 }
 
-export function registerSettingsRoutes(api: Hono, { executionSettings, projects, detectLocalClis, readLocalCliQuotas, runLocalCliPrompt, testModelApi }: Services) {
+export function registerSettingsRoutes(api: Hono, { executionSettings, modelCatalog, projects, detectLocalClis, readLocalCliQuotas, runLocalCliPrompt, testModelApi }: Services) {
+  const serializeExecutionSettings = (settings: ExecutionSettings) => ({
+    ...publicExecutionSettings(settings), modelCatalog: modelCatalog.current
+  });
+
   api.get("/local-clis", async (c) => {
     const query = scanCliSchema.safeParse(c.req.query());
     if (!query.success) return c.json({ error: "Invalid CLI scan options" }, 400);

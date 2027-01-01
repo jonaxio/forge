@@ -418,7 +418,8 @@ export function registerDirectTaskRoutes(api: Hono, {
               ? payload.data.localCliPreset
               : task.localCliPreset
         },
-        projectDefaults
+        projectDefaults,
+        payload.data.collaborationMode ?? task.collaborationMode
       );
 
       if (
