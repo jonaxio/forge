@@ -7,7 +7,6 @@ import { MotionShell } from "./shared/components/Motion";
 import { MascotCue } from "./shared/components/Feedback";
 import { ProjectArtifacts } from "./features/artifacts/ProjectArtifacts";
 import { AppNavigation } from "./app/AppNavigation";
-import { getNextTheme } from "./app/preferences";
 import { useWorkbench, type AppProps } from "./app/useWorkbench";
 import { renderPlanningDialogs } from "./app/renderPlanningDialogs";
 import { renderRunDialogs } from "./app/renderRunDialogs";
@@ -114,7 +113,7 @@ export function App(props: AppProps = {}) {
         onSelectProject={handleSelectProject}
         onProjectAction={setActiveWorkbenchAction}
         onModelSettings={() => handleNavigatePage("settings", undefined, "model")}
-        onToggleTheme={() => handleChangeTheme(getNextTheme(theme))}
+        onChangeTheme={handleChangeTheme}
       />
 
       <header className="studio-hero" ref={pageRef}>

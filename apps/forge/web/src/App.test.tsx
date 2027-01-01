@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import {
   defaultTheme,
-  getNextTheme,
   readStoredTaskBoardRequirementId,
   readStoredTaskWorkflowSelections,
   readStoredTheme,
@@ -563,33 +562,22 @@ describe("App workbench layout", () => {
     expect(readStoredTaskBoardRequirementId(storage)).toBe("req_second");
   });
 
-  it("renders the top-right finish switcher and persists Obsidian, Titanium, and Alabaster finishes", () => {
+  it("offers all three finishes in the top bar and Settings", () => {
     const defaultMarkup = renderToStaticMarkup(<App />);
-    const titaniumMarkup = renderToStaticMarkup(<App initialTheme="titanium" />);
-    const lightMarkup = renderToStaticMarkup(<App initialTheme="light" />);
     const settingsMarkup = renderToStaticMarkup(<App initialPage="settings" initialTheme="titanium" />);
 
-    expect(defaultMarkup).toContain('data-testid="theme-toggle-button"');
-    expect(defaultMarkup).toContain('aria-label="Switch to Titanium finish"');
-    expect(defaultMarkup).toContain('aria-pressed="false"');
-
-    expect(titaniumMarkup).toContain('data-testid="theme-toggle-button"');
-    expect(titaniumMarkup).toContain('aria-label="Switch to Alabaster light finish"');
-    expect(titaniumMarkup).toContain('aria-pressed="true"');
-
-    expect(lightMarkup).toContain('data-testid="theme-toggle-button"');
-    expect(lightMarkup).toContain('aria-label="Switch to Obsidian dark finish"');
-    expect(lightMarkup).toContain('aria-pressed="true"');
+    expect(defaultMarkup).toContain('aria-label="Surface Finish"');
+    for (const finish of ["Obsidian", "Titanium", "Alabaster"]) {
+      expect(defaultMarkup).toContain(`>${finish}</span>`);
+    }
 
     expect(settingsMarkup).toContain('data-testid="theme-finish-picker"');
     expect(settingsMarkup).toContain('data-testid="theme-finish-dark"');
     expect(settingsMarkup).toContain('data-testid="theme-finish-titanium"');
     expect(settingsMarkup).toContain('data-testid="theme-finish-light"');
+  });
 
-    expect(getNextTheme("dark")).toBe("titanium");
-    expect(getNextTheme("titanium")).toBe("light");
-    expect(getNextTheme("light")).toBe("dark");
-
+  it("persists the selected finish for this browser", () => {
     const values = new Map<string, string>();
     const storage = {
       getItem: (key: string) => values.get(key) ?? null,

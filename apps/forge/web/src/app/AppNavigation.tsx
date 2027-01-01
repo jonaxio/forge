@@ -5,7 +5,7 @@ import type { getMessages } from "../i18n";
 import { getModelLogo } from "../shared/components/ModelLogo";
 import { useTabIndicator } from "../shared/components/Motion";
 import { WorkspaceIcon } from "../shared/components/WorkspaceIcon";
-import type { Theme } from "./preferences";
+import { getThemeOptions, type Theme } from "./preferences";
 import { getPageMode, getPathForPage, type ActivePage } from "./routes";
 
 function SettingsGearIcon() {
@@ -36,15 +36,15 @@ function SettingsGearIcon() {
 
 export function AppNavigation({
   attentionCount = 0,
-  t, projects, selectedProjectId, activePage, theme = "dark", executor,
-  onNavigate, onProjectAction, onSelectProject, onModelSettings, onToggleTheme
+  t, projects, selectedProjectId, activePage, theme, executor,
+  onNavigate, onProjectAction, onSelectProject, onModelSettings, onChangeTheme
 }: {
   attentionCount?: number;
   t: ReturnType<typeof getMessages>;
   projects: Project[];
   selectedProjectId: string;
   activePage: ActivePage;
-  theme?: Theme;
+  theme: Theme;
   executor: {
     defaultExecutorType: ExecutorType;
     defaultLocalCliPreset: string;
@@ -56,7 +56,7 @@ export function AppNavigation({
   onProjectAction: (action: "projects") => void;
   onSelectProject: (projectId: string) => void;
   onModelSettings: () => void;
-  onToggleTheme?: () => void;
+  onChangeTheme: (theme: Theme) => void;
 }) {
   const locale = t.locale;
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
@@ -234,33 +234,13 @@ export function AppNavigation({
           data-forge-hint={`${activeExecutorChipLabel}${activeQuotaSummary ? ` · ${activeQuotaSummary}` : ""} · ${locale === "zh" ? "管理模型配置" : "Manage model settings"}`}
         />
         <div className="nav-utility-actions">
-          <IconButton
-            size="md"
-            aria-label={
-              theme === "dark"
-                ? t.nav.switchToTitaniumTheme
-                : theme === "titanium"
-                  ? t.nav.switchToLightTheme
-                  : t.nav.switchToDarkTheme
-            }
-            aria-pressed={theme !== "dark"}
-            className="theme-toggle-button"
-            data-theme-mode={theme}
-            data-testid="theme-toggle-button"
-            onClick={onToggleTheme}
-            data-forge-hint={
-              theme === "dark"
-                ? t.nav.switchToTitaniumTheme
-                : theme === "titanium"
-                  ? t.nav.switchToLightTheme
-                  : t.nav.switchToDarkTheme
-            }
-            type="button"
-          >
-            <WorkspaceIcon
-              name={theme === "dark" ? "titanium" : theme === "titanium" ? "sun" : "moon"}
-            />
-          </IconButton>
+          <SegmentedControl
+            aria-label={t.settings.finishLabel}
+            className="theme-segmented-control"
+            options={getThemeOptions(t)}
+            value={theme}
+            onChange={onChangeTheme}
+          />
           <IconButton size="md"
             aria-current={activePage === "settings" ? "page" : undefined}
             aria-label={t.nav.settings}

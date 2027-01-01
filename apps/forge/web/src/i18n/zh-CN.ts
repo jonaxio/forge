@@ -241,9 +241,6 @@ export const zh: Messages = {
     workflowPages: "工作流导航",
     requirements: "需求",
     settings: "设置",
-    switchToTitaniumTheme: "切换到工业钛灰饰面",
-    switchToLightTheme: "切换到暖石白饰面",
-    switchToDarkTheme: "切换到阳极黑饰面",
     workflowTemplates: "模板",
     statusLabel: "Forge 状态",
     brandAlt: "Forge 品牌标识"

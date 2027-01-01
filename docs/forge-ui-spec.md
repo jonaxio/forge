@@ -43,7 +43,7 @@ Forge exposes **two first-class operating modes** from the persistent top froste
 
 ### 3.1 Precision Atelier Finishes & Surface Hierarchy
 
-Forge ships three curated material finishes (`dark` **Obsidian**, `titanium` **Titanium**, `light` **Alabaster**), cycled via the top-bar finish keycap or selected directly in Settings (`Basic -> Surface Finish`). All three share a single International Ember Orange (`#ff6b1a`) accent and subtle anodized surface grain.
+Forge ships three material finishes (`dark` **Obsidian**, `titanium` **Titanium**, `light` **Alabaster**). Select a finish directly from the top-right segmented control or in Settings (`Basic -> Surface Finish`). Both controls show the current browser's selection. All three share a single International Ember Orange (`#ff6b1a`) accent and subtle anodized surface grain.
 
 | Token | Obsidian (`dark`) | Titanium (`titanium`) | Alabaster (`light`) | Role |
 | :--- | :--- | :--- | :--- | :--- |

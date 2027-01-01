@@ -1,14 +1,18 @@
+import type { getMessages } from "../i18n";
+
 type ProjectSelectionStorage = Pick<Storage, "getItem" | "removeItem" | "setItem">;
 
 export type Theme = "dark" | "titanium" | "light";
 
-export const supportedThemes: readonly Theme[] = ["dark", "titanium", "light"];
 export const defaultTheme: Theme = "dark";
 export const themeStorageKey = "forge:theme";
 
-export function getNextTheme(theme: Theme): Theme {
-  const index = supportedThemes.indexOf(theme);
-  return supportedThemes[(index + 1) % supportedThemes.length] ?? defaultTheme;
+export function getThemeOptions({ settings }: ReturnType<typeof getMessages>) {
+  return [
+    { value: "dark", label: settings.finishDark, hint: settings.finishDarkHint },
+    { value: "titanium", label: settings.finishTitanium, hint: settings.finishTitaniumHint },
+    { value: "light", label: settings.finishLight, hint: settings.finishLightHint }
+  ] as const;
 }
 
 const selectedProjectStorageKey = "forge:selected-project-id";

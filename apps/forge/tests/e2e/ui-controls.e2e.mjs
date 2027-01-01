@@ -309,27 +309,27 @@ test("workbench pages preserve edits across dialog dismissal and navigation", as
   assert.deepEqual(errors, []);
 });
 
-test("top-right finish switcher cycles Obsidian, Titanium, and Alabaster finishes cleanly", async (t) => {
+test("top-right finish tabs select any finish directly and stay in sync with Settings", async (t) => {
   const { open, errors } = await setupWorkspace(t);
   const page = await open("/tasks", 1400);
-  const themeButton = page.getByTestId("theme-toggle-button");
+  const finishes = page.locator(".studio-nav").getByRole("group", { name: "Surface Finish" });
+  const selected = finishes.getByRole("button", { pressed: true });
+  const titanium = finishes.getByRole("button", { name: "Titanium" });
+  const light = finishes.getByRole("button", { name: "Alabaster" });
   const settingsButton = page.locator(".settings-icon-button");
 
-  assert.equal(await themeButton.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(await finishes.getByRole("button").allTextContents(), ["Obsidian", "Titanium", "Alabaster"]);
+  assert.equal(await selected.innerText(), "Obsidian");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ""), "");
 
-  const darkThemeBox = await themeButton.boundingBox();
-  const darkSettingsBox = await settingsButton.boundingBox();
-  assert.equal(Math.round(darkThemeBox.width), 36);
-  assert.equal(Math.round(darkThemeBox.height), 36);
-  assert.equal(Math.round(darkSettingsBox.width), 36);
-  assert.equal(Math.round(darkSettingsBox.height), 36);
-  assert.ok(Math.abs(darkThemeBox.y - darkSettingsBox.y) < 1);
-  await assertStableHover(themeButton);
-
-  // Obsidian -> Titanium
-  await themeButton.click();
-  assert.equal(await themeButton.getAttribute("aria-pressed"), "true");
+  await assertStableHover(light);
+  await light.click();
+  assert.equal(await selected.innerText(), "Alabaster");
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await titanium.evaluate(el => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none"));
+  await page.keyboard.press("Enter");
+  assert.equal(await selected.innerText(), "Titanium");
+  assert.ok(await titanium.evaluate(el => el === document.activeElement));
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "titanium");
 
   const titaniumStyles = await page.evaluate(() => {
@@ -344,9 +344,8 @@ test("top-right finish switcher cycles Obsidian, Titanium, and Alabaster finishe
   assert.equal(titaniumStyles.accent, "#ff6b1a");
   assert.equal(titaniumStyles.surfaceBase, "#222428");
 
-  // Titanium -> Alabaster (light)
-  await themeButton.click();
-  assert.equal(await themeButton.getAttribute("aria-pressed"), "true");
+  await light.click();
+  assert.equal(await selected.innerText(), "Alabaster");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
 
   const lightStyles = await page.evaluate(() => {
@@ -367,34 +366,40 @@ test("top-right finish switcher cycles Obsidian, Titanium, and Alabaster finishe
   assert.equal(lightStyles.shellSurfaceBase, "#fcfbf8");
   assert.match(lightStyles.sidebarBg, /rgba?\(252,\s*251,\s*248/);
 
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
-  await themeButton.waitFor();
-  assert.equal(await themeButton.getAttribute("aria-pressed"), "true");
+  assert.equal(await selected.innerText(), "Alabaster");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
 
-  for (const route of ["/tasks", "/main", "/settings"]) {
-    await page.goto(new URL(route, page.url()).toString());
-    await themeButton.waitFor();
-    for (const width of [1400, 320]) {
-      await page.setViewportSize({ width, height: 850 });
+  for (const width of [1400, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    for (const route of ["/tasks", "/main", "/settings"]) {
+      await page.goto(new URL(route, page.url()).toString());
+      await finishes.waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      const box = await themeButton.boundingBox();
-      assert.equal(Math.round(box.width), 36);
+      const box = await finishes.boundingBox();
+      const settings = await settingsButton.boundingBox();
       assert.equal(Math.round(box.height), 36);
-      assert.ok(box.x >= 0 && box.x + box.width <= width);
+      assert.equal(Math.round(settings.width), 36);
+      assert.equal(Math.round(settings.height), 36);
+      assert.ok(Math.abs(box.y - settings.y) < 1);
+      assert.ok(box.x >= 0 && box.x + box.width <= settings.x && settings.x + settings.width <= width);
+      assert.ok(await finishes.getByRole("button").evaluateAll(buttons =>
+        buttons.every(button => button.scrollWidth <= button.clientWidth)
+      ));
     }
   }
 
-  // Verify direct selection from Settings finish picker
-  await page.setViewportSize({ width: 1400, height: 850 });
+  await finishes.getByRole("button", { name: "Obsidian" }).click();
+  assert.equal(await page.getByTestId("theme-finish-dark").getAttribute("aria-pressed"), "true");
   await page.getByTestId("theme-finish-titanium").click();
+  assert.equal(await selected.innerText(), "Titanium");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "titanium");
 
   await page.getByTestId("theme-finish-dark").click();
-  assert.equal(await themeButton.getAttribute("aria-pressed"), "false");
+  assert.equal(await selected.innerText(), "Obsidian");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ""), "");
   await page.reload();
-  await themeButton.waitFor();
-  assert.equal(await themeButton.getAttribute("aria-pressed"), "false");
+  assert.equal(await selected.innerText(), "Obsidian");
   assert.deepEqual(errors, []);
 });

@@ -241,9 +241,6 @@ export const en: Messages = {
     workflowPages: "Workflow pages",
     requirements: "Requirements",
     settings: "Settings",
-    switchToTitaniumTheme: "Switch to Titanium finish",
-    switchToLightTheme: "Switch to Alabaster light finish",
-    switchToDarkTheme: "Switch to Obsidian dark finish",
     workflowTemplates: "Templates",
     statusLabel: "Forge status",
     brandAlt: "Forge brand mark"

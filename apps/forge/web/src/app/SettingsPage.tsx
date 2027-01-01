@@ -9,7 +9,7 @@ import { ForgeAlert, ForgeButton, ForgeForm, ForgeInput, ForgeSelect } from "@fo
 import { AnalyticsPanel } from "../features/settings/AnalyticsPanel";
 import { SkillLibrary } from "../features/settings/SkillLibrary";
 import { supportedLocales, type Locale } from "../i18n";
-import type { Theme } from "./preferences";
+import { getThemeOptions } from "./preferences";
 import type { Workbench } from "./useWorkbench";
 
 export function SettingsPage({ workbench }: { workbench: Workbench }) {
@@ -178,31 +178,15 @@ export function SettingsPage({ workbench }: { workbench: Workbench }) {
                   aria-labelledby="settings-finish-label"
                   data-testid="theme-finish-picker"
                 >
-                  {([
-                    {
-                      id: "dark" as Theme,
-                      name: t.settings.finishDark,
-                      hint: t.settings.finishDarkHint
-                    },
-                    {
-                      id: "titanium" as Theme,
-                      name: t.settings.finishTitanium,
-                      hint: t.settings.finishTitaniumHint
-                    },
-                    {
-                      id: "light" as Theme,
-                      name: t.settings.finishLight,
-                      hint: t.settings.finishLightHint
-                    }
-                  ]).map((finish) => (
+                  {getThemeOptions(t).map(({ value, label, hint }) => (
                     <ForgeButton
-                      key={finish.id}
+                      key={value}
                       variant="custom"
                       type="button"
-                      className={`theme-finish-card theme-finish-card--${finish.id}${theme === finish.id ? " is-selected" : ""}`}
-                      aria-pressed={theme === finish.id}
-                      data-testid={`theme-finish-${finish.id}`}
-                      onClick={() => handleChangeTheme(finish.id)}
+                      className={`theme-finish-card theme-finish-card--${value}${theme === value ? " is-selected" : ""}`}
+                      aria-pressed={theme === value}
+                      data-testid={`theme-finish-${value}`}
+                      onClick={() => handleChangeTheme(value)}
                     >
                       <span className="theme-finish-swatch" aria-hidden="true">
                         <span className="theme-finish-swatch__bar" />
@@ -214,8 +198,8 @@ export function SettingsPage({ workbench }: { workbench: Workbench }) {
                         </span>
                       </span>
                       <span className="theme-finish-meta">
-                        <strong>{finish.name}</strong>
-                        <small>{finish.hint}</small>
+                        <strong>{label}</strong>
+                        <small>{hint}</small>
                       </span>
                     </ForgeButton>
                   ))}

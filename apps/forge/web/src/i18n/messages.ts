@@ -239,9 +239,6 @@ export type Messages = {
     workflowPages: string;
     requirements: string;
     settings: string;
-    switchToTitaniumTheme: string;
-    switchToLightTheme: string;
-    switchToDarkTheme: string;
     workflowTemplates: string;
     statusLabel: string;
     brandAlt: string;

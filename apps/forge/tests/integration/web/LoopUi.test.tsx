@@ -25,6 +25,7 @@ describe("P0 & P2 Web UI components", () => {
     const html = renderToStaticMarkup(
       <AppNavigation
         t={getMessages("zh")} projects={[]} selectedProjectId="" activePage="tasks"
+        theme="titanium" onChangeTheme={vi.fn()}
         executor={{
           defaultExecutorType: "local-cli", defaultLocalCliPreset: "claude", localClis: [],
           executionSettings: {
@@ -45,6 +46,10 @@ describe("P0 & P2 Web UI components", () => {
     expect(html).toContain('aria-label="DeepSeek · deepseek-chat"');
     expect(html).toContain('class="forge-executor-badge__label">deepseek-chat</span>');
     expect(html).toContain('<span class="task-mode-label">任务模式</span>');
+    expect(html).toContain('aria-label="外观饰面"');
+    for (const finish of ["阳极黑", "工业钛灰", "暖石白"]) {
+      expect(html).toContain(`>${finish}</span>`);
+    }
     expect(html).not.toContain('workflow-mode-icon');
   });
 

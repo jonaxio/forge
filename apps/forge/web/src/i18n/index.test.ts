@@ -22,9 +22,6 @@ describe("i18n configuration", () => {
       const messages = getMessages(code as Locale);
 
       expect(messages.nav.settings).toBeTruthy();
-      expect(messages.nav.switchToTitaniumTheme).toBeTruthy();
-      expect(messages.nav.switchToLightTheme).toBeTruthy();
-      expect(messages.nav.switchToDarkTheme).toBeTruthy();
       expect(messages.settings.finishLabel).toBeTruthy();
       expect(messages.settings.finishDark).toBeTruthy();
       expect(messages.settings.finishTitanium).toBeTruthy();
