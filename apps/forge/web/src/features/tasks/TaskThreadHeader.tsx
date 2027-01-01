@@ -7,6 +7,7 @@ import { getStatusTone, getTaskProtocolKind, renderTaskModelSummary } from "./ta
 
 type TaskThreadHeaderProps = {
   selectedTask: Task;
+  hasTeamGoal?: boolean;
   busy: boolean;
   mergePhase?: MergeProgressPhase;
   isZh: boolean;
@@ -18,7 +19,7 @@ type TaskThreadHeaderProps = {
 };
 
 export function TaskThreadHeader({
-  selectedTask, busy, mergePhase, isZh, openTaskModelDialog, handleAcceptTask, onApplyChanges, handleRunTask, handleDeleteTask
+  selectedTask, hasTeamGoal, busy, mergePhase, isZh, openTaskModelDialog, handleAcceptTask, onApplyChanges, handleRunTask, handleDeleteTask
 }: TaskThreadHeaderProps) {
   const { taskHints, taskStatus, taskViews } = getMessages(isZh ? "zh" : "en");
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
@@ -71,7 +72,9 @@ export function TaskThreadHeader({
   return (
     <header className={unapplied ? "codex-thread-header has-isolated-changes" : "codex-thread-header"}>
       <div className="codex-thread-header-left">
-        <h3>{selectedTask.title}</h3>
+        {hasTeamGoal && selectedTask.taskNumber && selectedTask.title === selectedTask.body
+          ? <h3 data-forge-hint={selectedTask.title}>{isZh ? "任务" : "Task"} #{selectedTask.taskNumber}</h3>
+          : <h3>{selectedTask.title}</h3>}
         <div className="codex-thread-header-pills">
           <StatusBadge tone={getStatusTone(selectedTask.status)}>
             {selectedTask.status === "init" ? taskViews.summary.init : taskStatus[selectedTask.status]}

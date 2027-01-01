@@ -376,7 +376,10 @@ export function registerDirectTaskRoutes(api: Hono, {
         return c.json({ error: "Too many images in one message" }, 400);
       }
       if (task.status === "running") {
-        if (!payload.data.feedback || task.mode !== "direct") return c.json({ error: "Already running" }, 409);
+        // Queued feedback stores only text and cannot retain an explicit recipient.
+        if (!payload.data.feedback || task.mode !== "direct" || payload.data.collaborators) {
+          return c.json({ error: "Already running" }, 409);
+        }
         const queued = await tasks.updateTask({ id: task.id, execution: {
           ...execution, pending: [...execution.pending, payload.data.feedback]
         } });

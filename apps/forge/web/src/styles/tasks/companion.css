@@ -8,20 +8,6 @@
   justify-content: safe center;
 }
 
-.codex-composer-ambient {
-  position: absolute;
-  top: max(12px, 16vh);
-  left: 50%;
-  width: min(860px, 86%);
-  height: 320px;
-  transform: translateX(-50%);
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at 50% 42%, rgba(255, 107, 26, 0.11), rgba(255, 107, 26, 0.025) 56%, transparent 80%);
-  filter: blur(26px);
-  animation: forgeAmbientBreathe 8.5s ease-in-out infinite;
-}
-
 .codex-composer-intro,
 .codex-composer-dock {
   position: relative;
@@ -230,17 +216,6 @@
 @keyframes forgeCatNod {
   35% { transform: scaleY(.94) rotate(-7deg); }
   70% { transform: translateY(-4px) rotate(2deg); }
-}
-
-@keyframes forgeAmbientBreathe {
-  0%, 100% {
-    opacity: 0.72;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.06);
-  }
 }
 
 @keyframes forgeBorderSweep {

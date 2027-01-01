@@ -180,7 +180,9 @@ export const en: Messages = {
     cancel: "Cancel",
     invalidPreview: "Enter an HTTP or HTTPS URL on localhost, 127.0.0.1 or [::1].",
     attention: "Needs attention", running: "Running", history: "History",
-    solo: "Solo", overview: "Overview", synthesis: "Synthesis", outputs: "Agent results"
+    solo: "Solo", overview: "Overview", synthesis: "Synthesis", outputs: "Agent results",
+    buildTeam: "Set up team", assignments: "Team assignments", evidence: "Outputs & checks",
+    recipient: "Send this turn to", wholeTeam: "Whole team", finalResult: "Final result"
   },
   validation: {
     required: "Fill in this field.",

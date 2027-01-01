@@ -457,6 +457,10 @@ describe("Direct task execution", () => {
     } });
     const task = await setup(app);
     expect((await task.run()).status).toBe(201);
+    expect((await task.run({
+      feedback: "private follow-up", collaborationMode: "single",
+      collaborators: [{ executorType: "local-cli", localCliPreset: "codex" }]
+    })).status).toBe(409);
     const queued = await Promise.all(["alpha", "beta"].map(feedback => task.run({ feedback })));
     expect(queued.map(r => r.status)).toEqual([202, 202]);
     expect((await queued[1]!.json()).task.execution.pending).toEqual(["alpha", "beta"]);

@@ -1,4 +1,6 @@
 import { useId } from "react";
+import { ModelLogo } from "../../shared/components/ModelLogo";
+import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import { getMessages } from "../../i18n";
 import { getLocalCliPreset } from "@forge/core";
 import { ForgeButton, ForgeDetails, ForgeInput, ForgeSelect, ForgeSummary } from "@forge/ui";
@@ -6,13 +8,68 @@ import type { TaskCollaborationMode, TaskCollaborator } from "@forge/sdk";
 import { getProviderLabel } from "../settings";
 import { choiceId, type ModelChoice } from "./task-models";
 
-export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChange }: {
+type TeamProps = {
   members: TaskCollaborator[];
   choices: ModelChoice[];
   mode: TaskCollaborationMode;
   pair: boolean;
   readOnly?: boolean;
   isZh: boolean;
+};
+
+function memberDuty(mode: TaskCollaborationMode, pair: boolean, member: TaskCollaborator, index: number, count: number, zh: boolean) {
+  if (pair) return index ? (zh ? "评审" : "Review") : (zh ? "执行" : "Execute");
+  if (mode === "parallel") return index ? (zh ? "提案" : "Propose") : (zh ? "提案并汇总" : "Propose & synthesize");
+  if (mode === "development") return zh ? "并行开发" : "Develop";
+  if (member.duty === "plan") return zh ? "规划" : "Plan";
+  if (member.duty === "review") return zh ? "评审" : "Review";
+  if (member.duty === "execute") return zh ? "执行" : "Execute";
+  if (mode !== "sequential") return "";
+  if (index === 0) return zh ? "执行" : "Execute";
+  return index === count - 1 ? (zh ? "交付" : "Deliver") : (zh ? "完善" : "Refine");
+}
+
+export function TeamPlan({ members, choices, mode, pair, readOnly, isZh }: TeamProps) {
+  const smart = mode === "smart" && !pair;
+  const handoff = mode === "sequential" || pair;
+  const lead = members[0]!;
+  const title = smart ? (isZh ? "候选成员 · 按任务选用" : "Candidates · routed per task")
+    : mode === "parallel" ? (isZh ? `并行提案 → ${lead.model || lead.label} 汇总` : `Parallel proposals → ${lead.model || lead.label} synthesizes`)
+    : mode === "development" ? (isZh ? "并行开发 → 合并与验证" : "Parallel work → merge & verify")
+    : pair ? (isZh ? "执行 → 只读评审" : "Execute → read-only review")
+    : (isZh ? "依次交接" : "Sequential handoff");
+  return (
+    <section className="team-plan" aria-label={getMessages(isZh ? "zh" : "en").taskViews.assignments}>
+      <strong>{title}</strong>
+      <ol>
+        {members.map((member, index) => {
+          const choice = choices.find(item => item.id === choiceId(member));
+          const duty = memberDuty(mode, pair, member, index, members.length, isZh);
+          const focus = !pair && member.role?.trim();
+          const scope = mode === "development" && (member.scope?.join(", ") || (isZh ? "自动分配文件范围" : "Auto-assign paths"));
+          const read = readOnly || member.access === "read" || (pair && index === 1) ||
+            member.duty === "review" || member.duty === "plan" || (mode === "parallel" && index > 0);
+          const condition = smart && (member.condition === "failure" ? (isZh ? "失败时" : "On failure")
+            : member.condition === "risk" ? (isZh ? "有风险时" : "On risk") : null);
+          const detail = [focus && duty, scope, condition, read && (isZh ? "只读" : "Read only")].filter(Boolean).join(" · ");
+          return (
+            <li key={member.id}>
+              <span>
+                {handoff && <b>{String(index + 1).padStart(2, "0")}</b>}
+                <ModelLogo brand={member.localCliPreset ?? choice?.modelProvider} fallback={<WorkspaceIcon name="tasks" />} />
+                {member.model || member.label}
+              </span>
+              <strong>{focus || duty || (isZh ? "自动分工" : "Auto-assign")}</strong>
+              {detail && <small>{detail}</small>}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChange }: TeamProps & {
   onChange: (members: TaskCollaborator[]) => void;
 }) {
   const t = (cn: string, en: string) => isZh ? cn : en;
@@ -68,11 +125,7 @@ export function AgentTeam({ members, choices, mode, pair, readOnly, isZh, onChan
           onChange={event => patch({ role: event.target.value })} />
         </label>;
         const access = cli && supportsRead && !dev && !parallel && !read && !readOnly;
-        const role = pair ? (index ? t("评审", "Review") : t("执行", "Execute"))
-          : parallel ? (index ? t("提案", "Propose") : t("提案并汇总", "Propose & synthesize"))
-          : mode === "sequential" && !duty ? (index === 0 ? t("执行", "Execute") : index === members.length - 1 ? t("交付", "Deliver") : t("完善", "Refine"))
-          : duty === "plan" ? t("规划", "Plan") : duty === "review" ? t("评审", "Review")
-          : duty === "execute" ? t("执行", "Execute") : "";
+        const role = memberDuty(mode, pair, member, index, members.length, isZh);
         return (
           <section className="agent-member" key={member.id}>
             <strong>{members.length > 1 && `${index + 1}. `}{member.label}

@@ -228,6 +228,14 @@
   font-size: 12px;
 }
 .thread-harness .workspace-icon { width: 16px; height: 16px; }
+.thread-harness { gap: 0; }
+.thread-harness > :is(img, svg) + :is(img, svg) {
+  margin-inline-start: -4px;
+  background: var(--forge-surface-base);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--forge-surface-base);
+}
+.thread-harness small { margin-inline-start: 3px; font-variant-numeric: tabular-nums; }
 .thread-row .thread-delete {
   position: absolute;
   right: 2px;
@@ -348,46 +356,9 @@
 .codex-stage .codex-composer-intro h2 { margin: 0; font-size: clamp(18px, 3.5cqw, 24px); text-wrap: balance; }
 .codex-stage .codex-composer-dock { container-type: inline-size; }
 @media (min-width: 961px) {
-  .codex-composer-stage:has(.agent-team) .codex-composer-intro {
-    margin-top: max(48px, 50cqh - 290px);
+  .codex-composer-stage:has(.team-plan) .codex-composer-intro {
+    margin-top: max(24px, 50cqh - 254px);
   }
-  .codex-composer-stage:has(.agent-team) .composer-code-wave {
-    height: max(0px, 50cqh - 310px);
-  }
-}
-.composer-code-wave {
-  position: absolute;
-  bottom: calc(100% + 22px);
-  left: 0;
-  width: 100%;
-  height: min(17cqw, 50cqh - 165px, 180px);
-  pointer-events: none;
-  color: var(--forge-accent);
-  opacity: .56;
-  mask-image: linear-gradient(90deg, transparent, black 20% 80%, transparent);
-}
-.composer-code-wave g { fill: none; stroke: currentColor; }
-.composer-code-wave text { font: 12.5px var(--forge-font-mono); fill: rgba(174, 174, 182, 0.42); stroke: none; }
-.composer-code-wave tspan { fill: rgba(255, 154, 92, 0.62); }
-.composer-code-sparks {
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-dasharray: 2 8 22 276;
-  filter: drop-shadow(0 0 4px currentColor);
-}
-.codex-composer-stage:focus-within .composer-code-wave { opacity: .95; }
-.codex-composer-stage .composer-code-wave[data-writing="true"] { opacity: .34; }
-@media (prefers-reduced-motion: no-preference) {
-  .composer-code-wave { transition: opacity 450ms ease; }
-  .composer-code-wave g { animation: forge-code-drift 9s ease-in-out infinite alternate; }
-  .composer-code-sparks { animation: forge-code-flow 6s linear infinite; }
-}
-@keyframes forge-code-drift {
-  from { transform: translate(-18px, -4px); }
-  to { transform: translate(18px, 5px); }
-}
-@keyframes forge-code-flow {
-  to { stroke-dashoffset: -308; }
 }
 .codex-stage .codex-composer-intro, .codex-stage .codex-composer-dock {
   width: min(100%, 840px);
@@ -400,39 +371,17 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.055) 0%, transparent 48%),
-    color-mix(in srgb, var(--forge-surface-raised) 88%, var(--forge-bg-canvas));
-  backdrop-filter: blur(28px) saturate(140%);
-  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  background: var(--forge-surface-raised);
   border: 1px solid var(--forge-border-default);
   border-radius: 20px;
   max-width: none;
   padding: 20px var(--composer-inset) 13px;
   gap: 12px;
-  box-shadow:
-    var(--forge-specular-top),
-    0 24px 60px rgba(0, 0, 0, 0.38);
+  box-shadow: var(--forge-shadow-card);
   transform: none;
   transition:
     border-color var(--forge-duration-base) var(--forge-ease),
     box-shadow var(--forge-duration-base) var(--forge-ease);
-}
-.codex-composer-dock .codex-composer-card::after {
-  content: "";
-  position: absolute;
-  top: -1px;
-  left: 16%;
-  right: 16%;
-  height: 1.5px;
-  border-radius: 999px;
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 138, 66, 0.85) 50%, transparent);
-  transition: opacity var(--forge-duration-base) var(--forge-ease);
-}
-.codex-composer-dock .codex-composer-card:focus-within::after {
-  opacity: 1;
 }
 .codex-composer-dock .codex-composer-footer {
   padding-top: 10px;
@@ -467,6 +416,12 @@
   color: #ff9c61;
   font-variant-numeric: tabular-nums;
 }
+.codex-chat-composer-left .team-recipient {
+  max-width: min(100%, 27ch);
+  width: auto;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
 .codex-chat-composer-left {
   display: inline-flex;
   align-items: center;
@@ -476,7 +431,7 @@
 .codex-composer-card::before { display: none; }
 .codex-composer-dock .codex-composer-card:focus-within {
   border-color: var(--forge-accent-border);
-  box-shadow: var(--forge-specular-top), 0 0 0 3px var(--forge-accent-ring), 0 20px 50px #0003;
+  box-shadow: 0 0 0 2px var(--forge-accent-ring);
 }
 .codex-composer-card .codex-composer-input-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; text-align: left; background: none; padding: 0; border: 0; }
 .codex-composer-card .codex-prompt-textarea,
@@ -662,7 +617,6 @@
   }
   .codex-stage .codex-composer-stage { padding: 22px 14px; container-type: inline-size; }
   .codex-stage .codex-composer-intro { margin-top: 78px; }
-  .composer-code-wave { height: 74px; }
 }
 @media (max-width: 780px) {
   .studio-nav .forge-executor-badge.executor-status-chip .forge-executor-badge__label {
@@ -682,7 +636,6 @@
   .rail-heading, .codex-composer-actions kbd { display: none; }
   .codex-stage .codex-composer-stage { --composer-inset: 12px; gap: 14px; }
   .codex-stage .codex-composer-intro { margin-top: 0; }
-  .composer-code-wave { display: none; }
   .codex-composer-dock .codex-composer-card { padding: var(--composer-inset); gap: 12px; }
   .task-strategy, .preview-compare { grid-template-columns: minmax(0,1fr); }
   .codex-composer-card .codex-composer-actions { width: 100%; justify-content: flex-end; }

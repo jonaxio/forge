@@ -40,12 +40,13 @@ function personalPreset() {
 }
 
 export function ComposerModelsDialog({
-  initial, locale, modelChoices, onApply, onClose, onOpenSettings, editing, busy, goal, checks = "",
+  initial, startMode, locale, modelChoices, onApply, onClose, onOpenSettings, editing, busy, goal, checks = "",
   projectId, allowDevelopment = true, allowUnrestrictedReadOnly = false, requireWritableCli = false, dialogTitle
 }: {
   checks?: string;
   goal: string;
   initial: Selection;
+  startMode?: "parallel" | "sequential";
   locale: "zh" | "en";
   modelChoices: ModelChoice[];
   onApply: (value: Selection) => void;
@@ -63,10 +64,12 @@ export function ComposerModelsDialog({
   const t = (cn: string, en: string) => isZh ? cn : en;
   const { taskViews: views, taskHints: hints } = getMessages(locale);
   const pair = initial.strategy === "pair";
-  const [mode, setMode] = useState(initial.collaborationMode);
+  const [mode, setMode] = useState(startMode ?? initial.collaborationMode);
   const [strategy, setStrategy] = useState(initial.strategy);
   const [members, setMembers] = useState(() => pair
-    ? ensurePair(initial.members, modelChoices).slice(0, 2) : initial.members);
+    ? ensurePair(initial.members, modelChoices).slice(0, 2)
+    : startMode ? ensurePair(initial.members.map(member => ({ ...member, duty: undefined, condition: undefined })), modelChoices)
+    : initial.members);
   const [objective, setObjective] = useState(initial.members[0]?.objective ?? "balanced");
   const [budget, setBudget] = useState(String(initial.members[0]?.tokenBudget ?? ""));
   const [upgrades, setUpgrades] = useState(initial.members[0]?.maxUpgrades ?? 1);

@@ -346,6 +346,78 @@ test("failed task recovery distinguishes stopped handoffs and preserves text fol
   assert.deepEqual(errors, []);
 });
 
+test("parallel work shows the actual handoff, then addresses a single proposal author for one turn", async t => {
+  const proposals = Promise.withResolvers();
+  const synthesis = Promise.withResolvers();
+  const calls = [];
+  const { context, project, open, errors } = await setupWorkspace(t, ["codex", "claude"], undefined, async input => {
+    calls.push(input);
+    if (calls.length <= 2) {
+      await proposals.promise;
+      return { stdout: "Proposal from " + input.presetId };
+    }
+    if (calls.length === 3) {
+      await synthesis.promise;
+      return { stdout: "Unified plan" };
+    }
+    return { stdout: "Follow-up from " + input.presetId };
+  });
+  t.after(() => { proposals.resolve(); synthesis.resolve(); });
+  const workspacePath = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  assert.ok((await context.request.patch("/api/projects/" + project.id, {
+    data: { workspacePath, defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex" }
+  })).ok());
+  const page = await open("/tasks", 1440);
+  const button = name => page.getByRole("button", { name, exact: true });
+  await page.getByLabel("Task prompt").fill("Inspect the search behavior");
+  const handoff = button("Agent handoff");
+  await handoff.click();
+  const dialog = page.getByRole("dialog", { name: "Models and collaboration" });
+  await dialog.getByRole("button", { name: "Handoff", pressed: true }).waitFor();
+  await page.keyboard.press("Escape");
+  assert.ok(await handoff.evaluate(el => el === document.activeElement));
+  await button("Parallel proposals").click();
+  await dialog.getByLabel("Focus for codex").fill("Trace race");
+  await dialog.getByLabel("Focus for claude").fill("Plan regression test");
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  const plan = page.getByRole("region", { name: "Team assignments" });
+  await plan.getByText(/codex synthesizes/).waitFor();
+  assert.match(await plan.innerText(), /Plan regression test/);
+  await page.getByLabel("Task prompt").press("Control+Enter");
+  const grid = page.locator(".codex-parallel-grid");
+  await grid.getByText("Trace race").waitFor();
+  await grid.getByText("Plan regression test").waitFor();
+  const recipient = page.getByLabel("Send this turn to");
+  assert.equal(await recipient.count(), 0);
+  proposals.resolve();
+  await page.getByText("codex is synthesizing").waitFor();
+  await page.getByText("2/2 proposals ready").waitFor();
+  synthesis.resolve();
+  await page.getByText("Final result").waitFor();
+  await page.getByText("Unified plan", { exact: true }).waitFor();
+  assert.equal(await grid.count(), 0);
+  assert.equal(await recipient.inputValue(), "");
+  await page.getByRole("group", { name: "Agent results" }).getByRole("button", { name: /claude/ }).click();
+  await page.getByText("Proposal from claude").waitFor();
+  assert.equal(await recipient.inputValue(), "");
+  await recipient.selectOption({ index: 2 });
+  await page.setViewportSize({ width: 320, height: 850 });
+  const chat = page.getByLabel("Send message");
+  await chat.fill("Clarify the test");
+  assert.ok(await page.getByTestId("task-chat-composer").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await chat.press("Enter");
+  await page.getByText("Follow-up from claude", { exact: true }).waitFor();
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].presetId, "claude");
+  assert.match(calls[3].prompt, /Clarify the test/);
+  assert.match(calls[3].extraArgs, /Read/);
+  assert.equal(await recipient.inputValue(), "");
+  assert.equal(await recipient.locator("option").count(), 3);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.deepEqual(errors, []);
+});
+
 test("threads group by status and agent results can be inspected without losing the overview", async t => {
   const { context, project, open, errors } = await setupWorkspace(t);
   const timestamp = "2026-12-18T10:00:00.000Z";
@@ -399,15 +471,31 @@ test("threads group by status and agent results can be inspected without losing 
   const results = turns.first().getByRole("group", { name: "Agent results" });
   const cards = turns.first().locator(".codex-node-card");
   await results.waitFor();
+  assert.equal(await cards.count(), 1);
+  assert.match(await cards.innerText(), /Combined result/);
+  await results.getByRole("button", { name: "Overview" }).click();
   assert.equal(await cards.count(), 3);
   await results.getByRole("button", { name: /Beta/ }).click();
   assert.equal(await cards.count(), 1);
   assert.match(await cards.innerText(), /Second proposal/);
+  assert.equal(await turns.last().locator(".codex-node-card").count(), 1);
+  assert.match(await turns.last().locator(".codex-node-card").innerText(), /Reviewed draft/);
+  await turns.last().getByRole("button", { name: "Overview" }).click();
   assert.equal(await turns.last().locator(".codex-node-card").count(), 2);
   await turns.last().getByRole("button", { name: /Delta/ }).click();
   assert.match(await turns.last().locator(".codex-node-card").innerText(), /Reviewed draft/);
   assert.match(await cards.innerText(), /Second proposal/);
   await page.setViewportSize({ width: 320, height: 850 });
+  const details = turns.first().getByRole("button", { name: "Outputs & checks" });
+  await details.click();
+  const panel = page.getByRole("complementary", { name: "Outputs & checks" });
+  await panel.getByText("No automated checks recorded for this run").waitFor();
+  await panel.getByText("View output").first().click();
+  await panel.getByText("First proposal").waitFor();
+  assert.equal(await panel.getByText("Reviewed draft").count(), 0);
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+  assert.ok(await details.evaluate(el => el === document.activeElement));
   await results.getByRole("button", { name: /Synthesis/ }).click();
   assert.match(await cards.innerText(), /Combined result/);
   await results.getByRole("button", { name: "Overview" }).click();

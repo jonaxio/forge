@@ -184,6 +184,12 @@ export type Messages = {
     overview: string;
     synthesis: string;
     outputs: string;
+    buildTeam: string;
+    assignments: string;
+    evidence: string;
+    recipient: string;
+    wholeTeam: string;
+    finalResult: string;
   };
   validation: { required: string; url: string; number: string; range: string };
   analytics: {

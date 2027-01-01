@@ -333,6 +333,7 @@ test("smart collaboration reuses a CLI across tiers and restores the personal pr
   await dialog.getByRole("button", { name: "Load preset" }).click();
   await dialog.getByRole("button", { name: "Apply" }).click();
   assert.match(await picker.innerText(), /Smart · 2/);
+  await page.getByText("Candidates · routed per task").waitFor();
   assert.match(await picker.getAttribute("data-forge-hint"), /example-mini · example-full/);
   await picker.click();
   assert.equal(await agents.count(), 2);
@@ -429,6 +430,10 @@ test("agent focus follows the agent when reordering and incomplete teams cannot 
   assert.ok(await apply.isDisabled());
   await dialog.locator(".codex-model-pill").filter({ hasText: "claude" }).click();
   await apply.click();
+  const plan = composer.getByRole("region", { name: "Team assignments" });
+  await plan.getByText("Sequential handoff").waitFor();
+  assert.match(await plan.getByRole("listitem").first().innerText(), /Check latency/);
+  assert.ok(await composer.evaluate(el => el.scrollWidth <= el.clientWidth));
   await picker.click();
   assert.equal(await dialog.getByLabel("Focus for codex").inputValue(), "Check latency");
   await page.keyboard.press("Escape");

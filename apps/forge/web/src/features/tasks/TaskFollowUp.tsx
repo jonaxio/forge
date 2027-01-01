@@ -2,8 +2,8 @@ import { getMessages } from "../../i18n";
 import { TaskImages, TaskImageTrigger, type useTaskImages } from "./TaskImages";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import type { RunDirectTaskRequest, Task, WorkflowRunWithNodes } from "@forge/sdk";
-import { ExecutorBadge, ForgeButton, ForgeDialog, ForgeForm, ForgeTextarea } from "@forge/ui";
+import type { RunDirectTaskRequest, Task, TaskCollaborator, WorkflowRunWithNodes } from "@forge/sdk";
+import { ExecutorBadge, ForgeButton, ForgeDialog, ForgeForm, ForgeSelect, ForgeTextarea } from "@forge/ui";
 import { TaskWorklist } from "./TaskWorklist";
 import type { ModelChoice } from "./task-models";
 import { suggestsImplementation } from "@forge/core";
@@ -31,6 +31,27 @@ export function TaskFollowUp({
 }: TaskFollowUpProps) {
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [confirmRun, setConfirmRun] = useState<string>();
+  const [recipientId, setRecipientId] = useState("");
+  const views = getMessages(isZh ? "zh" : "en").taskViews;
+  const members = selectedTask.collaborators ?? [];
+  const execution = selectedTask.execution;
+  const canAddress = selectedTask.mode === "direct" && selectedTask.status !== "running" &&
+    Boolean(latestRun) && !execution?.pending.length && execution?.strategy !== "pair" &&
+    (selectedTask.collaborationMode === "parallel" || selectedTask.collaborationMode === "sequential") &&
+    members.length > 1 && members.every(member => !member.duty);
+  const recipient = canAddress && members.find(member => member.id === recipientId);
+  const readOnly = execution?.strategy === "plan" || execution?.strategy === "analysis";
+  const recipientLabel = recipient ? recipient.model || recipient.label
+    : canAddress ? views.wholeTeam : renderTaskModelSummary(selectedTask);
+
+  function isReadOnly(member: TaskCollaborator) {
+    return readOnly || member.access === "read" ||
+      (selectedTask.collaborationMode === "parallel" && member !== members[0]);
+  }
+
+  useEffect(() => {
+    setRecipientId("");
+  }, [latestRun?.workflowRun.id]);
 
   useEffect(() => {
     const el = chatInputRef.current;
@@ -45,7 +66,17 @@ export function TaskFollowUp({
   function submitFeedback() {
     if (ready && !busy &&
         (selectedTask.status !== "running" || selectedTask.mode === "direct")) {
-      const execution = selectedTask.execution;
+      if (recipient) {
+        void handleRunTask(selectedTask, followUpFeedback, {
+          collaborationMode: "single",
+          collaborators: [{
+            ...recipient,
+            tokenBudget: members[0]?.tokenBudget ?? recipient.tokenBudget,
+            access: isReadOnly(recipient) ? "read" : recipient.access
+          }]
+        });
+        return;
+      }
       if (execution && ["analysis", "plan"].includes(execution.strategy) && !execution.pending.length &&
           selectedTask.status !== "running" && latestRun?.workflowRun.status === "succeeded" &&
           !execution.workspace?.applied && suggestsImplementation(followUpFeedback)) {
@@ -100,11 +131,7 @@ export function TaskFollowUp({
           disabled={selectedTask.status === "running" && selectedTask.mode !== "direct"}
           onChange={(event) => setFollowUpFeedback(event.target.value)}
           onKeyDown={handleChatInputKeyDown}
-          placeholder={
-            isZh
-              ? `给 ${renderTaskModelSummary(selectedTask)} 发消息…`
-              : `Message ${renderTaskModelSummary(selectedTask)}…`
-          }
+          placeholder={isZh ? `给 ${recipientLabel} 发消息…` : `Message ${recipientLabel}…`}
           ref={chatInputRef}
           rows={1}
           value={followUpFeedback}
@@ -112,22 +139,38 @@ export function TaskFollowUp({
         <TaskImages draft={images} disabled={busy || (selectedTask.status === "running" && selectedTask.mode !== "direct")} isZh={isZh} showTrigger={false} />
         <div className="codex-chat-composer-bar">
           <div className="codex-chat-composer-left">
-            <ExecutorBadge
-              active={isEditingTaskModels}
-              aria-haspopup="dialog"
-              className="codex-chat-model-trigger"
-              data-testid="chat-model-switcher-trigger"
-              disabled={
-                selectedTask.status === "running" ||
-                busy
-              }
-              kind={getTaskProtocolKind(selectedTask)}
-              label={renderTaskModelSummary(selectedTask)}
-              onClick={() => openTaskModelDialog(selectedTask)}
-              running={selectedTask.status === "running"}
-              showChevron
-              size="sm"
-            />
+            {canAddress && (
+              <ForgeSelect className="team-recipient" aria-label={views.recipient} value={recipient ? recipient.id : ""}
+                disabled={busy} onChange={event => setRecipientId(event.target.value)}>
+                <option value="">{views.wholeTeam}</option>
+                {members.map((member, index) => {
+                  const read = isReadOnly(member);
+                  return (
+                    <option key={member.id} value={member.id}>
+                      {[`${index + 1}. ${member.model || member.label}`, member.role, read && (isZh ? "只读" : "Read only")].filter(Boolean).join(" · ")}
+                    </option>
+                  );
+                })}
+              </ForgeSelect>
+            )}
+            {!canAddress && (
+              <ExecutorBadge
+                active={isEditingTaskModels}
+                aria-haspopup="dialog"
+                className="codex-chat-model-trigger"
+                data-testid="chat-model-switcher-trigger"
+                disabled={
+                  selectedTask.status === "running" ||
+                  busy
+                }
+                kind={getTaskProtocolKind(selectedTask)}
+                label={recipientLabel}
+                onClick={() => openTaskModelDialog(selectedTask)}
+                running={selectedTask.status === "running"}
+                showChevron
+                size="sm"
+              />
+            )}
             <TaskImageTrigger
               compact
               draft={images}

@@ -256,6 +256,7 @@ export function TaskList({
               const model = choices.get(primary ? choiceId(primary) : getChoiceIdFromTask(task));
               const brand = task.localCliPreset || primary?.localCliPreset || model?.localCliPreset || model?.modelProvider;
               const summary = renderTaskModelSummary(task);
+              const team = task.collaborators ?? [];
               return (
                 <div className="thread-row" key={task.id}>
                   <ForgeListItem
@@ -265,6 +266,11 @@ export function TaskList({
                     leading={
                       <span className="thread-harness" role="img" aria-label={summary}>
                         <ModelLogo brand={brand} fallback={<WorkspaceIcon name={task.executorType === "local-cli" ? "terminal" : "globe"} />} />
+                        {team.slice(1, 3).map(member => (
+                          <ModelLogo key={member.id} brand={member.localCliPreset ?? choices.get(choiceId(member))?.modelProvider}
+                            fallback={<WorkspaceIcon name={member.executorType === "local-cli" ? "terminal" : "globe"} />} />
+                        ))}
+                        {team.length > 3 && <small>+{team.length - 3}</small>}
                       </span>
                     }
                     title={task.title}

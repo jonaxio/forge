@@ -6,7 +6,6 @@ import {
   ForgeButton,
   ForgeDetails,
   ForgeHint,
-  ForgeProgress,
   ForgeSummary,
   SegmentedControl,
   StatusBadge,
@@ -14,15 +13,18 @@ import {
 } from "@forge/ui";
 import { getMessages } from "../../i18n";
 import { userError } from "../../shared/user-error";
+import { ModelLogo } from "../../shared/components/ModelLogo";
+import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
 import {
+  readNodeAssignment,
   readNodeExecutorLabel,
   formatNodeRoleLabel,
   formatChatTime,
   formatDuration,
   ExecutionTraceSection,
   VerificationOutputSection,
-  resolveNodeCustomRole
+  nodeRole
 } from "./TaskExecutionTrace";
 import { getStatusText, getStatusTone, renderTaskModelSummary } from "./task-presentation";
 import { readLocal, saveLocal } from "./task-drafts";
@@ -37,6 +39,7 @@ export type OptimisticConversationTurn = {
   id: string;
   text: string;
   imageCount?: number;
+  recipient?: string;
   createdAt: string;
   queued?: boolean;
 };
@@ -64,7 +67,7 @@ export function buildUserMessagePreview(text: string): string {
 
 export function TaskConversation({
   scope, locale, selectedTask, selectedRuns, optimisticTurn = null, isBusy, onRetry, onSubmitDecision,
-  onFillDecision, onWithdraw, onClearQueue, onResumeQueue, children
+  onFillDecision, onWithdraw, onClearQueue, onResumeQueue, evidenceRunId, onToggleEvidence, children
 }: {
   scope: string;
   locale: "zh" | "en";
@@ -78,6 +81,8 @@ export function TaskConversation({
   onWithdraw?: (index: number) => Promise<boolean>;
   onClearQueue?: () => Promise<boolean>;
   onResumeQueue?: () => void;
+  evidenceRunId?: string;
+  onToggleEvidence?: (runId: string, trigger: HTMLButtonElement) => void;
   children: ReactNode;
 }) {
   const isZh = locale === "zh";
@@ -127,6 +132,26 @@ export function TaskConversation({
     return node.status === "queued" && (run.status === "failed" || run.status === "cancelled");
   }
 
+  function renderEvidenceButton(runId: string) {
+    return onToggleEvidence && (
+      <ForgeButton variant="ghost" type="button" size="sm" aria-pressed={evidenceRunId === runId}
+        onClick={event => onToggleEvidence(runId, event.currentTarget)}>
+        <WorkspaceIcon name="checklist" />{views.evidence}
+      </ForgeButton>
+    );
+  }
+
+  function renderReviewer(run: WorkflowRunWithNodes["workflowRun"]) {
+    const reviewer = readNodeAssignment(run, "reviewer");
+    return reviewer?.executorLabel && (
+      <span className="team-reviewer">
+        <span aria-hidden="true">→</span>
+        <ModelLogo brand={reviewer.localCliPreset ?? reviewer.modelProvider} />
+        {reviewer.executorLabel.replace(/^Local CLI\s*·\s*/, "")} · {isZh ? "评审" : "Reviewer"}
+      </span>
+    );
+  }
+
   function renderNodeRunCard(
     nodeRun: NodeRun,
     workflowRun: WorkflowRunWithNodes["workflowRun"],
@@ -134,8 +159,8 @@ export function TaskConversation({
     total: number
   ) {
     const modelLabel = readNodeExecutorLabel(workflowRun, nodeRun);
-    const customRole = resolveNodeCustomRole(selectedTask.collaborators, nodeRun.nodeId);
-    const roleLabel = formatNodeRoleLabel(nodeRun.nodeId, total, index, isZh, customRole);
+    const assignment = readNodeAssignment(workflowRun, nodeRun.nodeId);
+    const roleLabel = nodeRole(workflowRun, nodeRun, selectedTask, index, total, isZh);
     const isRunning = nodeRun.status === "running";
     const isCopied = copiedMessageId === nodeRun.id;
     const durationLabel = formatDuration(
@@ -146,24 +171,15 @@ export function TaskConversation({
 
     return (
       <article
-        className={`codex-node-card status-${nodeRun.status}${
-          nodeRun.nodeId === "synthesize"
-            ? " is-synthesize"
-            : nodeRun.nodeId === "merge"
-              ? " is-merge"
-              : ""
-        }`}
+        className={`codex-node-card status-${nodeRun.status}`}
         key={nodeRun.id}
       >
         <header className="codex-node-card-header">
           <div className="codex-node-card-title">
-            <StatusBeacon
-              pulse={isRunning}
-              size="sm"
-              tone={getStatusTone(nodeRun.status)}
-            />
-            <strong>{modelLabel}</strong>
-            <span className="codex-node-role-tag">{roleLabel}</span>
+            <ModelLogo brand={assignment?.localCliPreset ?? assignment?.modelProvider}
+              fallback={<WorkspaceIcon name={nodeRun.nodeId === "merge" ? "fork" : "tasks"} />} />
+            <span>{modelLabel}</span>
+            {index === total - 1 && nodeRun.nodeId === "execute" && renderReviewer(workflowRun)}
           </div>
           <div className="codex-node-card-meta">
             {durationLabel ? (
@@ -191,11 +207,13 @@ export function TaskConversation({
                     : "Copy"}
               </ForgeButton>
             ) : null}
-            <StatusBadge tone={getStatusTone(nodeRun.status)}>
+            <span className="team-node-state">
+              <StatusBeacon size="sm" tone={getStatusTone(nodeRun.status)} pulse={isRunning} />
               {didNotRun(nodeRun, workflowRun) ? views.notRun : getStatusText(nodeRun.status, isZh)}
-            </StatusBadge>
+            </span>
           </div>
         </header>
+        <strong className="team-node-role">{roleLabel}</strong>
 
         {nodeRun.errorMessage ? (
           <DiagnosticCallout
@@ -224,22 +242,14 @@ export function TaskConversation({
               locale={locale}
             />
           ) : (
-            <div className="orca-terminal-block">
-              <pre>
-                {isRunning
-                  ? isZh
-                    ? `${modelLabel} 正在执行中，输出将自动流式刷新...`
-                    : `${modelLabel} is running...`
-                  : didNotRun(nodeRun, workflowRun) ? views.stoppedRun
-                  : nodeRun.status === "queued"
-                    ? isZh
-                      ? "等待前置模型完成后自动接力..."
-                      : "Waiting for upstream models to complete..."
-                    : isZh
-                      ? "暂无输出"
-                      : "No output"}
-              </pre>
-            </div>
+            <span className="team-node-placeholder">
+              {isRunning
+                ? isZh ? "正在准备输出…" : "Preparing output…"
+                : didNotRun(nodeRun, workflowRun) ? views.stoppedRun
+                : nodeRun.status === "queued"
+                  ? isZh ? "等待开始" : "Waiting to start"
+                  : isZh ? "暂无输出" : "No output"}
+            </span>
           )}
         </div>
       </article>
@@ -333,6 +343,7 @@ export function TaskConversation({
                 tone={reportTone ?? getStatusTone(nodeRun.status)}
               />
               <strong>{modelLabel}</strong>
+              {renderReviewer(workflowRun)}
               {nodeRun.sessionId && !resumeCommand ? (
                 <ForgeHint
                   className="codex-session-pill"
@@ -391,6 +402,10 @@ export function TaskConversation({
               ) : null}
             </div>
           </div>
+
+          {readNodeAssignment(workflowRun, "reviewer")?.executorLabel && onToggleEvidence ? (
+            <div>{renderEvidenceButton(workflowRun.id)}</div>
+          ) : null}
 
           {resumeCommand ? (
             <div className="codex-resume-action">
@@ -528,7 +543,8 @@ export function TaskConversation({
     timestamp: string | null | undefined,
     verifyCommands?: string[],
     key?: string,
-    queuedIndex?: number
+    queuedIndex?: number,
+    teamGoal = false
   ) {
     const message = parseTaskImages(text);
     const timeLabel = formatChatTime(timestamp);
@@ -540,10 +556,10 @@ export function TaskConversation({
       : buildUserMessagePreview(message.text);
     return (
       <div className="codex-chat-row is-user" key={key}>
-        <div className="codex-chat-bubble is-user">
+        <div className={teamGoal ? "team-goal" : "codex-chat-bubble is-user"}>
           <div className="codex-chat-meta">
             <div className="codex-chat-sender">
-              <strong>{isZh ? "我" : "You"}</strong>
+              <strong>{teamGoal ? (isZh ? "任务目标" : "Goal") : (isZh ? "我" : "You")}</strong>
             </div>
             {queuedIndex !== undefined ? (
               <div className="codex-chat-meta-right">
@@ -569,7 +585,9 @@ export function TaskConversation({
               className={`codex-user-message${collapsible && !isExpanded ? " is-collapsed" : ""}`}
               data-collapsed={collapsible && !isExpanded ? "true" : undefined}
             >
-              <MarkdownMessage content={displayedText} locale={locale} />
+              {teamGoal && displayedText === selectedTask.title
+                ? <h2>{displayedText}</h2>
+                : <MarkdownMessage content={displayedText} locale={locale} />}
             </div>
             {collapsible ? (
               <div className="codex-user-message-toggle">
@@ -644,50 +662,37 @@ export function TaskConversation({
     const aggregateNode = orderedNodes.find(
       (n) => n.nodeId === "synthesize" || n.nodeId === "merge"
     );
-    const runningNodes = orderedNodes.filter((node) => node.status === "running");
     const completed = orderedNodes.filter(node => node.status === "succeeded").length;
     const isDevelopmentRun = parallelBranches.some((node) =>
       node.nodeId.startsWith("worker-")
     );
-    function nodeStepLabel(node: NodeRun) {
-      const model = readNodeExecutorLabel(run.workflowRun, node);
-      const index = orderedNodes.indexOf(node);
-      const role = formatNodeRoleLabel(
-        node.nodeId,
-        orderedNodes.length,
-        index,
-        isZh,
-        resolveNodeCustomRole(task.collaborators, node.nodeId)
-      );
-      return role && role !== node.nodeId ? `${model} · ${role}` : model;
-    }
-    const progress = orderedNodes.length > 1 && (
-      <div
-        className={`agent-progress${runningNodes.length ? " is-running" : ""}`}
-        aria-live={isLatestTurn ? "polite" : "off"}
-      >
-        <strong>{parallelBranches.length
+    const runId = run.workflowRun.id;
+    const finalNode = aggregateNode ?? orderedNodes.at(-1);
+    const result = run.workflowRun.status === "succeeded" && finalNode?.status === "succeeded" && finalNode.output?.trim()
+      ? finalNode : undefined;
+    const focused = viewByRun[runId] === undefined
+      ? result : orderedNodes.find(node => node.id === viewByRun[runId]);
+    const completedBranches = parallelBranches.filter(node => node.status === "succeeded").length;
+    const lead = aggregateNode && readNodeExecutorLabel(run.workflowRun, aggregateNode);
+    const phase = result && focused === result ? views.finalResult
+      : aggregateNode?.status === "running"
+        ? isDevelopmentRun ? (isZh ? "正在合并与验证" : "Merging & verifying")
+          : (isZh ? `${lead} 正在汇总` : `${lead} is synthesizing`)
+        : parallelBranches.length
           ? isDevelopmentRun
             ? (isZh ? "并行开发与合并" : "Parallel development & merge")
             : (isZh ? "并行提案与汇总" : "Parallel proposals & synthesis")
-          : (isZh ? "接力协作" : "Agent handoff")}</strong>
-        <ForgeProgress value={completed} max={orderedNodes.length} aria-label={isZh ? "协作进度" : "Team progress"} />
-        <span>{completed}/{orderedNodes.length} {isZh ? "步完成" : "steps complete"}</span>
-        {runningNodes.length > 0 ? (
-          <span className="agent-progress-current" data-testid="agent-progress-current">
-            <StatusBeacon pulse size="sm" tone="info" />
-            <span>
-              {isZh
-                ? `正在执行：${runningNodes.map(nodeStepLabel).join(" / ")}`
-                : `Running: ${runningNodes.map(nodeStepLabel).join(" / ")}`}
-            </span>
-          </span>
-        ) : null}
+          : (isZh ? "接力协作" : "Agent handoff");
+    const progress = (
+      <div className="team-run-header">
+        <div className="agent-progress" aria-live={isLatestTurn ? "polite" : "off"}>
+          <strong>{phase}</strong>
+          <span>{completed}/{orderedNodes.length} {isZh ? "步完成" : "steps complete"}</span>
+        </div>
+        {renderEvidenceButton(runId)}
       </div>
     );
 
-    const runId = run.workflowRun.id;
-    const focused = orderedNodes.find(node => node.id === viewByRun[runId]);
     const modelCounts = new Map<string, number>();
     for (const node of orderedNodes) {
       if (node.nodeId === "synthesize" || node.nodeId === "merge") continue;
@@ -695,14 +700,7 @@ export function TaskConversation({
       modelCounts.set(model, (modelCounts.get(model) ?? 0) + 1);
     }
     function shortRoleLabel(node: NodeRun, index: number) {
-      const customRole = resolveNodeCustomRole(task.collaborators, node.nodeId);
-      const full = formatNodeRoleLabel(
-        node.nodeId,
-        orderedNodes.length,
-        index,
-        isZh,
-        customRole
-      );
+      const full = nodeRole(run.workflowRun, node, task, index, orderedNodes.length, isZh);
       const stripped = full
         .replace(isZh ? /^第\s*\d+\s*步\s*·\s*/ : /^Step\s*\d+\s*·\s*/i, "")
         .trim();
@@ -729,15 +727,12 @@ export function TaskConversation({
                   : duplicateModel
                     ? `${index + 1}. ${model} · ${shortRoleLabel(node, index)}`
                     : `${index + 1}. ${model}`;
+            const assignment = readNodeAssignment(run.workflowRun, node.nodeId);
             return {
-              value: node.id,
-              label,
-              icon: <StatusBeacon size="sm" pulse={node.status === "running"} tone={getStatusTone(node.status)} />,
-              badge: node.status === "succeeded" ? undefined : (
-                <span className="agent-result-status">
-                  {didNotRun(node, run.workflowRun) ? views.notRun : getStatusText(node.status, isZh)}
-                </span>
-              )
+              value: node.id, label,
+              hint: nodeRole(run.workflowRun, node, task, index, orderedNodes.length, isZh),
+              icon: node === aggregateNode ? <WorkspaceIcon name={isDevelopmentRun ? "fork" : "layers"} /> :
+                <ModelLogo brand={assignment?.localCliPreset ?? assignment?.modelProvider} />
             };
           })
         ]}
@@ -762,12 +757,15 @@ export function TaskConversation({
             </div>
             {aggregateNode && !didNotRun(aggregateNode, run.workflowRun) ? (
               <>
-                <div className="codex-handoff-connector" aria-hidden="true">
-                  ↓ {aggregateNode.nodeId === "merge"
-                    ? isZh ? "合并改动并验证" : "Merge changes & verify"
-                    : isZh ? "汇总对比并生成最终结果" : "Synthesize final deliverable"}
+                <div className="codex-handoff-connector" data-status={aggregateNode.status}>
+                  <span>{completedBranches}/{parallelBranches.length} {isDevelopmentRun
+                    ? isZh ? "份改动就绪" : "changes ready"
+                    : isZh ? "份提案就绪" : "proposals ready"}</span>
+                  <span aria-hidden="true">→</span>
+                  <span>{isDevelopmentRun ? (isZh ? "合并与验证" : "Merge & verify")
+                    : isZh ? `${lead} 汇总` : `Synthesis by ${lead}`}</span>
                 </div>
-                {renderNodeRunCard(
+                {aggregateNode.status !== "queued" && renderNodeRunCard(
                   aggregateNode,
                   run.workflowRun,
                   orderedNodes.indexOf(aggregateNode),
@@ -781,8 +779,11 @@ export function TaskConversation({
       return orderedNodes.map((nodeRun, idx) => (
         <div className="codex-sequential-step" key={nodeRun.id}>
           {idx > 0 && !didNotRun(nodeRun, run.workflowRun) ? (
-            <div className="codex-handoff-connector" aria-hidden="true">
-              ↓ {isZh ? "将上一步结果交接给下一个模型" : "Handoff to next model"}
+            <div className="codex-handoff-connector" data-status={nodeRun.status}>
+              <span>{readNodeExecutorLabel(run.workflowRun, orderedNodes[idx - 1]!)}</span>
+              <span aria-hidden="true">→</span>
+              <span>{readNodeExecutorLabel(run.workflowRun, nodeRun)}</span>
+              {nodeRun.status === "queued" && (isZh ? "等待交接" : "Waiting for handoff")}
             </div>
           ) : null}
           {renderNodeRunCard(nodeRun, run.workflowRun, idx, orderedNodes.length)}
@@ -882,7 +883,9 @@ export function TaskConversation({
                       : selectedTask.body,
                     run.workflowRun.createdAt,
                     selectedTask.verifyCommands,
-                    `user-turn-${run.workflowRun.id}`
+                    `user-turn-${run.workflowRun.id}`,
+                    undefined,
+                    sortedNodes.length > 1
                   )
                 ) : turnFeedback ? (
                   renderUserMessageBubble(
@@ -997,8 +1000,8 @@ export function TaskConversation({
                         ? "正在加入待追加指令队列..."
                         : "Queueing follow-up instruction..."
                       : isZh
-                        ? `${renderTaskModelSummary(selectedTask)} 正在准备执行...`
-                        : `Starting ${renderTaskModelSummary(selectedTask)}...`}
+                        ? `${optimisticTurn.recipient || renderTaskModelSummary(selectedTask)} 正在准备执行...`
+                        : `Starting ${optimisticTurn.recipient || renderTaskModelSummary(selectedTask)}...`}
                   </span>
                 </div>
               </div>

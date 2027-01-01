@@ -18,15 +18,22 @@ export function filterVisibleTrace(
   );
 }
 
+const assignmentSchema = z.object({
+  executorLabel: z.string().nullish(),
+  localCliPreset: z.string().nullish(),
+  modelProvider: z.string().nullish(),
+  role: z.string().nullish()
+});
+
+export function readNodeAssignment(run: WorkflowRunWithNodes["workflowRun"], id: string) {
+  return assignmentSchema.safeParse(run.executorAssignments?.[id]).data;
+}
+
 export function readNodeExecutorLabel(
   workflowRun: WorkflowRunWithNodes["workflowRun"],
   nodeRun: NodeRun
 ): string {
-  const assignments = workflowRun.executorAssignments as Record<
-    string,
-    { executorLabel?: string; localCliPreset?: string | null } | undefined
-  >;
-  const assigned = assignments?.[nodeRun.nodeId];
+  const assigned = readNodeAssignment(workflowRun, nodeRun.nodeId);
   if (assigned?.executorLabel) {
     return assigned.executorLabel.replace(/^Local CLI\s*·\s*/, "");
   }
@@ -51,6 +58,13 @@ export function resolveNodeCustomRole(
     return role || null;
   }
   return null;
+}
+
+export function nodeRole(run: WorkflowRunWithNodes["workflowRun"], node: NodeRun, task: Task, index: number, total: number, zh: boolean) {
+  const assignment = readNodeAssignment(run, node.nodeId);
+  const custom = node.nodeId === "merge" || node.nodeId === "synthesize" ? null
+    : assignment && "role" in assignment ? assignment.role : resolveNodeCustomRole(task.collaborators, node.nodeId);
+  return formatNodeRoleLabel(node.nodeId, total, index, zh, custom);
 }
 
 export function formatNodeRoleLabel(

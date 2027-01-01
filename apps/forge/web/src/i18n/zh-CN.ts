@@ -180,7 +180,9 @@ export const zh: Messages = {
     cancel: "取消",
     invalidPreview: "请输入 localhost、127.0.0.1 或 [::1] 的 HTTP 或 HTTPS 地址。",
     attention: "待处理", running: "运行中", history: "历史",
-    solo: "单模型", overview: "总览", synthesis: "汇总", outputs: "Agent 执行结果"
+    solo: "单模型", overview: "总览", synthesis: "汇总", outputs: "Agent 执行结果",
+    buildTeam: "组建团队", assignments: "成员分工", evidence: "产出与验证",
+    recipient: "本轮发送给", wholeTeam: "整个团队", finalResult: "最终成果"
   },
   validation: {
     required: "请填写此项。",

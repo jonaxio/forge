@@ -259,14 +259,52 @@
   font-variant-numeric: tabular-nums;
 }
 
-.agent-warning, .agent-progress {
+.team-launch, .team-launch .team-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.team-launch { padding: 12px var(--composer-inset) 0; }
+.team-launch .team-setup { margin-inline-end: auto; }
+.team-launch .workspace-icon { width: 16px; height: 16px; }
+@container (width < 480px) {
+  .team-launch { padding-inline: 0; gap: 4px; }
+  .team-launch .team-setup { flex: 1 0 100%; justify-content: flex-start; }
+}
+
+.team-plan {
+  display: grid;
+  gap: 14px;
+  padding: 14px 4px 6px;
+  border-block-start: 1px solid var(--forge-border-subtle);
+  color: var(--forge-ink-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.team-plan ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-plan li { min-width: 0; display: grid; align-content: start; gap: 5px; }
+@container (width >= 480px) {
+  .team-plan li + li { padding-inline-start: 16px; border-inline-start: 1px solid var(--forge-border-default); }
+}
+.team-plan li span { display: flex; align-items: center; gap: 7px; }
+.team-plan li b { font: 12px var(--forge-font-mono); color: var(--forge-accent-ink); }
+.team-plan li strong { font-size: 16px; line-height: 1.4; color: var(--forge-ink-heading); }
+.team-plan li small { font-size: 12px; color: var(--forge-ink-muted); }
+.team-plan :is(.model-logo, .workspace-icon) { width: 18px; height: 18px; flex: none; }
+
+.agent-warning {
   display: flex;
   gap: 10px;
   align-items: center;
   flex-wrap: wrap;
-  font-size: 13px;
-}
-.agent-warning {
   padding: 8px 12px;
   border-radius: var(--forge-radius-control);
   border: 1px solid var(--forge-warning-border);
@@ -275,13 +313,12 @@
   font-size: 12.5px;
   line-height: 1.5;
 }
-.agent-summary, .agent-team, .agent-progress {
+.agent-summary, .agent-team {
   color: var(--forge-ink-muted);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.agent-progress strong, .agent-member strong { color: var(--forge-ink-primary); }
-.agent-progress progress { flex: 1 1 60px; min-width: 50px; height: 6px; accent-color: var(--forge-accent); }
+.agent-member strong { color: var(--forge-ink-primary); }
 .agent-team { display: grid; gap: 8px; min-width: 0; container-type: inline-size; }
 .agent-team p { margin: 0; }
 .agent-member {

@@ -13,45 +13,18 @@ import {
 } from "@forge/ui";
 import { TaskSettingsDialog } from "./TaskSettingsDialog";
 import { AnchoredPanel } from "../../shared/components/AnchoredPanel";
+import { TeamPlan } from "./AgentTeam";
 import { ComposerModelsDialog } from "./ComposerModelsDialog";
 import { handoffOf, handoffSummary } from "./handoff";
 import { classifyRequest, getLocalCliPreset, isCheckedAdjustment } from "@forge/core";
 import { ModelLogo } from "../../shared/components/ModelLogo";
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { getMessages } from "../../i18n";
 import { userError } from "../../shared/user-error";
 import { ForgeCatCompanion } from "../../shared/components/ForgeCatCompanion";
 import { WorkspaceIcon } from "../../shared/components/WorkspaceIcon";
 import { readLocal, saveLocal, useDraft } from "./task-drafts";
 import { choiceId, findModelChoice, type ModelChoice, type useTaskModels } from "./task-models";
-
-function CodeWave({ hasPrompt }: { hasPrompt: boolean }) {
-  const id = useId();
-  return (
-    <svg className="composer-code-wave" data-writing={hasPrompt} viewBox="0 0 960 160"
-      preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-      <g>
-        {Array.from({ length: 13 }, (_, i) => (
-          <path key={i} d={`M-60 ${55 + i * 7} C240 ${215 - i * 14} 350 ${-125 + i * 23} 590 ${85 + i * 3} S890 ${-10 + i * 16} 1040 65`}
-            opacity={0.06 + i * 0.009} />
-        ))}
-        <defs>
-          <path id={id} d="M-60 92 C240 142 350 -20 590 92 S890 18 1040 65" />
-        </defs>
-        <use href={`#${id}`} opacity=".3" />
-        <use href={`#${id}`} className="composer-code-sparks" />
-        <text dy="-9">
-          <textPath href={`#${id}`} startOffset="16%">
-            {"const task = "}<tspan>{"{"}</tspan>{" prompt, context "}<tspan>{"}"}</tspan>
-            <tspan dx="88">{"</>"}</tspan>
-            <tspan dx="64">await</tspan>{" forge.run(task)"}
-            <tspan dx="78">{"() =>"}</tspan>{" result"}
-          </textPath>
-        </text>
-      </g>
-    </svg>
-  );
-}
 
 function deriveTaskTitle(prompt: string, customTitle: string): string {
   const trimmedCustom = customTitle.trim();
@@ -205,10 +178,13 @@ export function TaskComposer({
   const automatic = canAuto && (automaticOverride ?? !project.taskDefaults);
   const strategy = automatic ? goalStrategy(prompt || customTitle, verifyCommandInput) : selectedStrategy;
   const [isPromptFocused, setIsPromptFocused] = useState(false);
-  const [panel, setPanel] = useState<"strategy" | "workspace" | "models" | "pair" | "effort" | null>(null);
+  const [panel, setPanel] = useState<"strategy" | "workspace" | "models" | "parallel" | "sequential" | "pair" | "effort" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const activeStrategy = strategies.find(([value]) => value === strategy) ?? strategies[0];
   const strategyRef = useRef<HTMLButtonElement>(null);
+  const pickerRef = useRef<HTMLButtonElement>(null);
+  const readyModels = modelChoices.filter(choice => choice.ready);
+  const startMode = panel === "parallel" || panel === "sequential" ? panel : undefined;
   const workspaceRef = useRef<HTMLButtonElement>(null);
   const effortRef = useRef<HTMLButtonElement>(null);
 
@@ -443,9 +419,7 @@ export function TaskComposer({
 
   return (
     <div className="codex-composer-stage">
-      <div className="codex-composer-ambient" aria-hidden="true" />
       <div className="codex-composer-intro">
-        <CodeWave hasPrompt={prompt.length > 0} />
         <h2>{workspaceCopy.taskComposerHeading}</h2>
         {!hasInput && !fixed && collaborationMode !== "development" && (
           <div className="composer-quick-chips" role="group" aria-label={isZh ? "快捷意图" : "Quick starters"}>
@@ -506,15 +480,20 @@ export function TaskComposer({
             <TaskImages draft={images} disabled={isSubmitting} isZh={isZh} showTrigger={false} />
           </div>
 
+          {collaborators.length > 1 && (
+            <TeamPlan members={collaborators} choices={modelChoices} mode={collaborationMode}
+              pair={strategy === "pair"} readOnly={readOnly} isZh={isZh} />
+          )}
+
           <div className="codex-composer-footer">
             <div className="composer-pickers">
-              <ForgeButton variant="custom" type="button" aria-haspopup="dialog" disabled={isSubmitting} aria-expanded={panel === "models" || panel === "pair"} data-testid="agent-picker"
+              <ForgeButton variant="custom" type="button" aria-haspopup="dialog" disabled={isSubmitting} aria-expanded={panel === "models" || panel === "pair"} data-testid="agent-picker" ref={pickerRef}
                 data-forge-hint={pickerHint || undefined}
                 onClick={event => { event.currentTarget.focus(); setPanel("models"); }}>
                 <ModelLogo brand={primaryModel?.localCliPreset ?? primaryModel?.modelProvider}
                   fallback={<WorkspaceIcon name="tasks" />} />
                 {selectedModels.length > 1 ? (
-                  <span>{modeLabel} · {selectedModels.length}</span>
+                  <span>{modeLabel} · {selectedModels.length} · {views.assignments}</span>
                 ) : (
                   <>
                     <span>{primaryModel?.label ?? (isZh ? "选择模型" : "Select model")}</span>
@@ -620,8 +599,31 @@ export function TaskComposer({
           </label>}
           {teamError && <div className="agent-warning">{teamError}</div>}
         </ForgeForm>
-        {(panel === "models" || panel === "pair") && (
-          <ComposerModelsDialog locale={locale} modelChoices={modelChoices} projectId={project?.id ?? null} goal={prompt || customTitle} checks={verifyCommandInput}
+        {collaborators.length === 1 && primaryModel?.ready && strategy !== "pair" && (
+          <div className="team-launch" role="group" aria-label={views.buildTeam}>
+            <ForgeButton type="button" className="team-setup" variant="ghost" size="sm"
+              aria-haspopup="dialog" disabled={isSubmitting} aria-expanded={panel === "models"}
+              data-forge-hint={readyModels.map(choice => choice.label).join(" · ")}
+              onClick={event => { event.currentTarget.focus(); setPanel("models"); }}>
+              {views.buildTeam}
+              {readyModels.slice(0, 3).map(choice => (
+                <ModelLogo key={choice.id} brand={choice.localCliPreset ?? choice.modelProvider}
+                  fallback={<WorkspaceIcon name="tasks" />} />
+              ))}
+              {readyModels.length > 3 && `+${readyModels.length - 3}`}
+            </ForgeButton>
+            {(["parallel", "sequential"] as const).map(mode => (
+              <ForgeButton variant="ghost" size="sm" type="button" key={mode} aria-haspopup="dialog"
+                aria-expanded={panel === mode} data-forge-hint={taskHints[mode]} disabled={isSubmitting}
+                onClick={event => { event.currentTarget.focus(); setPanel(mode); }}>
+                <WorkspaceIcon name={mode === "parallel" ? "workflow" : "pair"} />
+                {mode === "parallel" ? (isZh ? "并行提案" : "Parallel proposals") : (isZh ? "接力协作" : "Agent handoff")}
+              </ForgeButton>
+            ))}
+          </div>
+        )}
+        {(panel === "models" || panel === "pair" || startMode) && (
+          <ComposerModelsDialog startMode={startMode} locale={locale} modelChoices={modelChoices} projectId={project?.id ?? null} goal={prompt || customTitle} checks={verifyCommandInput}
             initial={{ members: collaborators, strategy: panel === "pair" ? "pair" : strategy,
               collaborationMode: panel === "pair" ? "sequential" : collaborationMode }}
             onClose={() => setPanel(null)}
@@ -637,6 +639,9 @@ export function TaskComposer({
               }
               setCollaborationMode(next.collaborationMode);
               setPanel(null);
+              if (startMode || next.members.length !== collaborators.length) {
+                requestAnimationFrame(() => pickerRef.current?.focus());
+              }
             }} />
         )}
         {panel === "effort" && canQuickPickEffort && (
@@ -788,7 +793,6 @@ export function TaskComposer({
           {automatic && strategy === "quick" && isCheckedAdjustment(prompt || customTitle, verifyCommandInput) &&
             <small>{getMessages(locale).workspace.conditionalReviewHint}</small>}
           {readOnly && !teamError && <small>{isZh ? "只读模式不运行验证命令。" : "Checks are disabled in read-only mode."}</small>}
-          {strategy === "pair" && <small>{isZh ? "第一位实现，第二位评审" : "First implements, second reviews"}</small>}
           {useWorktree && setupCommand && <small>{isZh ? "初始化" : "Setup"} · {setupCommand}</small>}
           {!readOnly && verifyCommandInput.trim() && <small>{isZh ? "自动验证" : "Verify"} · {verifyCommandInput}</small>}
         </div>

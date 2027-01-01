@@ -373,6 +373,29 @@ describe("TaskConversation readability", () => {
     expect(html).not.toContain("验证命令记录");
   });
 
+  it("shows the assigned reviewer without inventing another completed node or approval", () => {
+    const task = makeConversationTask({ execution: { strategy: "pair", pending: [], isolated: false } });
+    const run: WorkflowRunWithNodes = {
+      workflowRun: {
+        id: "wfr_read", taskId: task.id, workflowFileId: "direct-task",
+        executorAssignments: {
+          execute: { executorLabel: "Codex CLI" },
+          reviewer: { executorLabel: "Local CLI · Claude Code", localCliPreset: "claude" }
+        },
+        status: "running", createdAt: task.createdAt, updatedAt: task.updatedAt
+      },
+      nodeRuns: [makeNodeRun("ndr_1", "execute", 0, { status: "running", finishedAt: null })]
+    };
+    const html = renderToStaticMarkup(
+      <TaskConversation isBusy locale="en" onRetry={() => {}} onToggleEvidence={() => {}}
+        scope="test" selectedRuns={[run]} selectedTask={task}>{null}</TaskConversation>
+    );
+    expect(html).toContain("Claude Code · Reviewer");
+    expect(html).toContain("Outputs &amp; checks");
+    expect(html).not.toContain("steps complete");
+    expect(html).not.toContain("Verification passed");
+  });
+
   it("shows parallel development roles, same-model disambiguation, copy buttons and live progress", () => {
     const verificationOutput = JSON.stringify({
       verifyCommands: [
@@ -461,12 +484,14 @@ describe("TaskConversation readability", () => {
     );
     expect(html).toContain("并行开发与合并");
     expect(html).toContain("1/3 步完成");
-    expect(html).toContain('data-testid="agent-progress-current"');
-    expect(html).toContain("正在执行：Codex CLI · 实现解析器");
+    expect(html).toContain('src="/brand/models/codex.svg"');
+    expect(html).toContain('class="team-node-role">实现解析器');
+    expect(html).toContain('data-status="queued"');
+    expect(html).toContain('份改动就绪');
     expect(html).toContain("1. Codex CLI · 实现解析器");
     expect(html).toContain("2. Codex CLI · 补充单元测试");
     expect(html).toContain("合并与验证");
-    expect(html).toContain("合并改动并验证");
+    expect(html).not.toContain("等待前置模型");
     expect(html).toContain("codex-node-copy-btn");
     expect(html).toContain("自动验证通过 · 1/1");
     expect(html).not.toContain("verifyCommands");

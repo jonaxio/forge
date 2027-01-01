@@ -386,18 +386,6 @@
   color: var(--forge-accent-ink);
 }
 
-:root[data-theme="light"] .composer-code-wave {
-  opacity: 0.42;
-}
-
-:root[data-theme="light"] .composer-code-wave text {
-  fill: rgba(92, 98, 112, 0.42);
-}
-
-:root[data-theme="light"] .composer-code-wave tspan {
-  fill: rgba(217, 78, 6, 0.62);
-}
-
 :root[data-theme="light"] .composer-image-trigger:hover:not(:disabled) {
   background: rgba(15, 23, 42, 0.06);
   color: var(--forge-ink-heading);
@@ -565,9 +553,7 @@
   color: var(--forge-success-fg);
 }
 
-:root[data-theme="light"] .codex-chat-mini-tag,
-:root[data-theme="light"] .codex-node-role-tag,
-:root[data-theme="light"] .codex-handoff-connector {
+:root[data-theme="light"] .codex-chat-mini-tag {
   background: rgba(15, 23, 42, 0.055);
 }
 
@@ -588,14 +574,6 @@
 
 :root[data-theme="light"] .codex-superseded-run {
   background: rgba(15, 23, 42, 0.02);
-}
-
-:root[data-theme="light"] .codex-node-card.is-synthesize,
-:root[data-theme="light"] .codex-node-card.is-merge {
-  border-color: var(--forge-accent-border);
-  background:
-    linear-gradient(180deg, rgba(255, 107, 26, 0.08) 0%, #ffffff 42%),
-    #ffffff;
 }
 
 :root[data-theme="light"] .codex-more-popover {

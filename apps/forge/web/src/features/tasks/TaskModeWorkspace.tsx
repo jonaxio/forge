@@ -23,6 +23,7 @@ import { TaskWorklist } from "./TaskWorklist";
 import { GitChangesPanel, renderColorizedDiff, WorkspaceFilesPanel } from "../workspace";
 import { TaskThreadHeader } from "./TaskThreadHeader";
 import { TaskModelSwitcher, useTaskModelSwitcher } from "./TaskModelSwitcher";
+import { TaskEvidencePanel } from "./TaskEvidencePanel";
 import { TaskWorkspaceBar } from "./TaskWorkspaceBar";
 import { useTaskImages } from "./TaskImages";
 import { TaskFollowUp } from "./TaskFollowUp";
@@ -225,7 +226,8 @@ export function TaskModeWorkspace({
   // Workspace directory, Files & Git Changes state
   const [gitStatus, setGitStatus] = useState<ProjectGitStatus | null>(null);
   const [isLoadingGitStatus, setIsLoadingGitStatus] = useState(false);
-  const [activeRightPanel, setActiveRightPanel] = useState<"git" | "files" | null>(null);
+  const [activeRightPanel, setActiveRightPanel] = useState<"git" | "files" | { runId: string } | null>(null);
+  const evidenceTrigger = useRef<HTMLButtonElement | null>(null);
   const [isEditingWorkspacePath, setIsEditingWorkspacePath] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() =>
     readLocal<boolean>("forge:tasks:sidebar-collapsed", false)
@@ -348,6 +350,11 @@ export function TaskModeWorkspace({
     );
   }, [selectedTask, workflowRunsByTaskId]);
   const latestRun = selectedRuns.at(-1) ?? null;
+  const evidenceRun = !selectedAutomationId && activeRightPanel && typeof activeRightPanel === "object"
+    ? selectedRuns.find(run => run.workflowRun.id === activeRightPanel.runId) : undefined;
+  useEffect(() => {
+    if (activeRightPanel && typeof activeRightPanel === "object" && !evidenceRun) setActiveRightPanel(null);
+  }, [activeRightPanel, evidenceRun]);
 
   const gitRequest = useRef(0);
   const refreshGitStatus = (projectId: string) => {
@@ -514,6 +521,7 @@ export function TaskModeWorkspace({
           [task.id]: {
             id: optimisticId,
             text: optimisticText,
+            recipient: transition?.collaborators?.[0]?.model || transition?.collaborators?.[0]?.label,
             imageCount: capturedFiles.length,
             createdAt: new Date().toISOString(),
             queued: task.status === "running",
@@ -1005,7 +1013,7 @@ export function TaskModeWorkspace({
           onToggleSidebar={toggleSidebar}
           isEditingWorkspacePath={isEditingWorkspacePath}
           setIsEditingWorkspacePath={setIsEditingWorkspacePath}
-          activeRightPanel={activeRightPanel}
+          activeRightPanel={typeof activeRightPanel === "string" ? activeRightPanel : null}
           setActiveRightPanel={setActiveRightPanel}
           refreshGitStatus={refreshGitStatus}
           onProjectUpdated={onProjectUpdated}
@@ -1065,6 +1073,7 @@ export function TaskModeWorkspace({
                 <div className="codex-thread-ambient" aria-hidden="true" />
                 <TaskThreadHeader
                   key={selectedTask.id}
+                  hasTeamGoal={(selectedRuns[0]?.nodeRuns.length ?? 0) > 1}
                   selectedTask={selectedTask}
                   busy={busyTaskIds.has(selectedTask.id)}
                   mergePhase={mergeProgressByTaskId[selectedTask.id]?.phase}
@@ -1171,6 +1180,11 @@ export function TaskModeWorkspace({
                     return selectedRuns.length <= entry.baseRunCount ? entry : null;
                   })()}
                   isBusy={busyTaskIds.has(selectedTask.id)}
+                  evidenceRunId={evidenceRun?.workflowRun.id}
+                  onToggleEvidence={(runId, trigger) => {
+                    evidenceTrigger.current = trigger;
+                    setActiveRightPanel(runId === evidenceRun?.workflowRun.id ? null : { runId });
+                  }}
                   onRetry={handleRunTask}
                   onWithdraw={index => removeFollowUps(selectedTask, index)}
                   onClearQueue={() => removeFollowUps(selectedTask)}
@@ -1197,6 +1211,7 @@ export function TaskModeWorkspace({
                 </TaskConversation>
 
                 <TaskFollowUp
+                  key={`follow-up-${selectedTask.id}`}
                   models={modelChoices}
                   images={followUpImages}
                   selectedTask={selectedTask}
@@ -1213,7 +1228,14 @@ export function TaskModeWorkspace({
               </div>
             )}
           </div>
-          {activeRightPanel === "git" ? (
+          {evidenceRun && selectedTask ? (
+            <TaskEvidencePanel key={evidenceRun.workflowRun.id} run={evidenceRun}
+              task={selectedTask} latest={evidenceRun === latestRun} locale={locale}
+              onClose={() => {
+                setActiveRightPanel(null);
+                evidenceTrigger.current?.focus();
+              }} />
+          ) : activeRightPanel === "git" ? (
             <GitChangesPanel
               activeTaskTitle={
                 selectedTask?.title ?? (draft.title || null)
