@@ -5,6 +5,7 @@ import type { Task, TaskCollaborationMode, TaskCollaborator } from "@forge/db";
 import type { ExecutorAssignment } from "./task-workflow-runner.js";
 import type { routeSmartTeam } from "./collaboration.js";
 import { contextChars, excerpt } from "../execution/context-budget.js";
+import { formatCollabPromptHint } from "../workspace/collab-dir.js";
 import { workContext } from "./task-findings.js";
 
 function taskRevision(task: Task, directory?: string | null) {
@@ -16,9 +17,12 @@ function taskRevision(task: Task, directory?: string | null) {
 }
 
 export function saveDirectPlan(task: Task, workflow: WorkflowFile, directory?: string | null) {
-  if (workflow.nodes.length < 2 || workflow.nodes.some((node, index) =>
-    node.type.startsWith("development-") || (index > 0 &&
-      (node.dependsOn.length !== 1 || node.dependsOn[0] !== workflow.nodes[index - 1]?.id)))) return;
+  if (workflow.nodes.length < 2) return;
+  const isLinear = workflow.nodes.every((node, index) =>
+    index === 0 || (node.dependsOn.length === 1 && node.dependsOn[0] === workflow.nodes[index - 1]?.id));
+  const isDevelopment = workflow.nodes.some(node => node.type === "development-worker") &&
+    workflow.nodes.at(-1)?.type === "development-merge";
+  if (!isLinear && !isDevelopment) return;
   return JSON.stringify({ revision: taskRevision(task, directory), workflow });
 }
 
@@ -196,8 +200,10 @@ export function buildDirectTaskWorkflowPlan(input: {
         description: (development ? "Develop · " : "Parallel proposal by ") + entry.collaborator.label,
         exit: {
           criteria: [],
-          maxRetries: 0,
-          retryInstruction: "",
+          maxRetries: development ? Math.min(1, Math.max(0, input.maxRetries)) : 0,
+          retryInstruction: development
+            ? "Fix the reported error while staying strictly within your assigned paths."
+            : "",
           review: "none",
           verifyCommands: []
         },
@@ -205,8 +211,12 @@ export function buildDirectTaskWorkflowPlan(input: {
         inputs: ["task"],
         instruction: {
           text: development
-            ? [basePrompt, entry.collaborator.role, "Implement only within these paths: " +
-              JSON.stringify(entry.collaborator.scope) + ". Do not commit. Report changes and checks."].filter(Boolean).join("\n")
+            ? [
+                basePrompt,
+                entry.collaborator.role,
+                "Implement only within these paths: " + JSON.stringify(entry.collaborator.scope) + ". Do not commit. Report changes and checks.",
+                formatCollabPromptHint(nodeId)
+              ].filter(Boolean).join("\n")
             : [basePrompt, entry.collaborator.role, "Provide a concise independent proposal with evidence and risks. Do not edit files."].filter(Boolean).join("\n")
         },
         outputs: [{ artifact: `proposal_${idx + 1}` }],
@@ -229,10 +239,16 @@ export function buildDirectTaskWorkflowPlan(input: {
       return branch;
     });
 
-    const lead = input.collaborators[analysis?.synthesis ?? 0]!;
+    const rankTier = (entry: (typeof input.collaborators)[number]) => {
+      const tier = entry.collaborator.tier ?? entry.executor.tier;
+      return tier === "powerful" ? 2 : tier === "fast" ? 0 : 1;
+    };
+    const integrator = development
+      ? [...input.collaborators].sort((a, b) => rankTier(b) - rankTier(a))[0]!
+      : input.collaborators[analysis?.synthesis ?? 0]!;
+    const lead = integrator;
     const finalId = development ? "merge" : "synthesize";
-    executorAssignments[finalId] = development
-      ? { executorType: "local-cli", executorLabel: "Git merge" } : { ...lead.executor, tokenBudget: budget };
+    executorAssignments[finalId] = { ...lead.executor, tokenBudget: budget };
     const synthesizeNode: WorkflowFile["nodes"][number] = {
       dependsOn: branchNodeIds,
       description: `Compare & synthesize with ${lead.collaborator.label}`,
@@ -262,9 +278,18 @@ export function buildDirectTaskWorkflowPlan(input: {
         "In the user's language, reconcile sample findings with code paths. Prioritize supported issues and fixes, distinguish hypotheses and missing evidence, and give one concise report."
       ].join("\n") };
     } else if (development) {
-      synthesizeNode.description = "Merge isolated worktrees and verify";
-      synthesizeNode.instruction = { text: synthesizeNode.description };
-      synthesizeNode.exit.maxRetries = 0;
+      synthesizeNode.description = `Merge & integrate · ${lead.collaborator.label}`;
+      synthesizeNode.instruction = {
+        text: [
+          basePrompt,
+          "[Parallel Development Integration Repair]",
+          "All parallel worker changes have been merged into this isolated workspace. Resolve any merge conflicts, cross-module interface mismatches, or verification failures across the full workspace without reverting completed worker functionality. Do not commit.",
+          formatCollabPromptHint("integrator")
+        ].join("\n")
+      };
+      synthesizeNode.exit.maxRetries = Math.max(1, input.maxRetries);
+      synthesizeNode.exit.retryInstruction =
+        "Inspect the merged workspace, .forge/collab/ notes, and verification failures. Align cross-module interfaces and resolve all errors.";
     }
     return {
       directWorkflow: {

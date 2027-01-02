@@ -47,9 +47,10 @@ export function createNodeExecution({
     // Direct tasks keep the user turn in reviewFeedback, including its image references.
     let retryContext = direct ? null : currentNodeRun.reviewFeedback?.trim() || null;
     let repairSession: { executor: typeof input.executor; id: string } | undefined;
-    const budget = direct && input.node.type !== "development-merge" ? input.executor.tokenBudget : undefined;
-    async function checkBudget() {
+    const budget = direct ? input.executor.tokenBudget : undefined;
+    async function checkBudget(attemptNumber = 1) {
       if (!budget) return;
+      if (input.node.type === "development-merge" && attemptNumber === 1) return;
       const runs = await workflowRuns.listNodeRuns(input.workflowRun.id);
       const used = runs.reduce((sum, node) =>
         sum + (node.trace ?? []).reduce((n, item) => n + (item.usage?.total ?? 0), 0), 0);
@@ -82,8 +83,8 @@ export function createNodeExecution({
           }
         }
 
-        await checkBudget();
         const attempt = currentNodeRun.attemptCount + 1;
+        await checkBudget(attempt);
         const assignments = input.executorAssignments;
         const progressive = direct && input.node.id === "execute" && input.task.execution?.reviewAfterRepair &&
           input.node.exit.review === "none" && assignments.failureReviewer;

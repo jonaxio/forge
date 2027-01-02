@@ -1033,4 +1033,216 @@ nodes:
       await rm(root, { recursive: true, force: true });
     }
   }, 30000);
+
+  it("runs independent Local CLI tasks in parallel child worktrees for isolated requirements, shares .forge/collab, and merges before downstream tasks", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { existsSync } = await import("node:fs");
+    const { mkdtemp, readFile, realpath, rm, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+
+    const root = await realpath(await mkdtemp(join(tmpdir(), "forge-req-parallel-")));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q");
+    await writeFile(join(root, "base.ts"), "export const base = 1;\n");
+    git("add", "base.ts");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "init");
+
+    let activeParallel = 0;
+    let peakParallel = 0;
+    let releaseBarrier!: () => void;
+    const bothStarted = new Promise<void>(resolve => { releaseBarrier = resolve; });
+    const childWorktrees = new Set<string>();
+
+    const app = createPlanningApp({
+      requirementPlanner: async () => ({
+        kind: "tasks",
+        summary: "Parallel API and Web tasks followed by downstream integration",
+        steps: ["implement"],
+        items: [
+          { id: "api", title: "Build API", body: "Write api.ts", writes: ["api.ts"], sortOrder: 0 },
+          { id: "web", title: "Build Web", body: "Write web.ts", writes: ["web.ts"], sortOrder: 1 },
+          { id: "integrate", title: "Integrate", body: "Combine api.ts and web.ts into index.ts", dependsOn: ["api", "web"], sortOrder: 2 }
+        ]
+      }),
+      taskWorkflowNodeExecutor: async ({ task, workspacePath }) => {
+        if (task.title === "Build API" || task.title === "Build Web") {
+          childWorktrees.add(workspacePath!);
+          activeParallel += 1;
+          peakParallel = Math.max(peakParallel, activeParallel);
+          if (task.title === "Build API") {
+            await writeFile(join(workspacePath!, ".forge/collab/contracts.md"), "export const API_V = 2;\n");
+          }
+          if (peakParallel >= 2) releaseBarrier();
+          await bothStarted;
+          if (task.title === "Build API") {
+            await writeFile(join(workspacePath!, "api.ts"), "export const api = 2;\n");
+          } else {
+            const contract = await readFile(join(workspacePath!, ".forge/collab/contracts.md"), "utf8");
+            expect(contract).toContain("API_V");
+            await writeFile(join(workspacePath!, "web.ts"), "export const web = 2;\n");
+          }
+          activeParallel -= 1;
+          return `Finished ${task.title}`;
+        }
+        // Downstream task sees both merged outputs in the requirement integration worktree.
+        const apiContent = await readFile(join(workspacePath!, "api.ts"), "utf8");
+        const webContent = await readFile(join(workspacePath!, "web.ts"), "utf8");
+        expect(apiContent).toContain("api = 2");
+        expect(webContent).toContain("web = 2");
+        await writeFile(join(workspacePath!, "index.ts"), apiContent + webContent);
+        return "Integrated";
+      },
+      exitEvaluator: async () => ({ passed: true, summary: "ok", failedCriteria: [], feedback: "" }),
+      verifyCommandRunner: async ({ commands }) => commands.map(command => ({
+        command, durationMs: 1, exitCode: 0, passed: true, stdout: "ok", stderr: ""
+      }))
+    });
+
+    try {
+      await configureModel(app);
+      const project = await (await app.request("/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "TEST-parallel-req",
+          workspacePath: root,
+          defaultExecutorType: "local-cli",
+          defaultLocalCliPreset: "codex"
+        })
+      })).json();
+
+      const createdRes = await app.request("/api/requirements", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          title: "Parallel requirement",
+          body: "Build api and web in parallel then integrate",
+          workflowMode: "dynamic",
+          isolated: true
+        })
+      });
+      expect(createdRes.status).toBe(201);
+      const { requirement } = await createdRes.json();
+
+      expect((await app.request(`/api/requirements/${requirement.id}/auto-loop/start`, { method: "POST" })).status).toBe(200);
+
+      const { vi } = await import("vitest");
+      await vi.waitFor(async () => {
+        const allTasks = (await (await app.request("/api/tasks")).json()).tasks as Array<{ requirementId: string; status: string }>;
+        const reqTasks = allTasks.filter(t => t.requirementId === requirement.id);
+        expect(reqTasks).toHaveLength(3);
+        expect(reqTasks.every(t => t.status === "pending_acceptance")).toBe(true);
+      }, { timeout: 15000 });
+
+      expect(peakParallel).toBe(2);
+      expect(childWorktrees.size).toBe(2);
+      expect([...childWorktrees].some(path => existsSync(path))).toBe(false);
+
+      const diffRes = await app.request(`/api/requirements/${requirement.id}/workspace`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "diff" })
+      });
+      const diffBody = await diffRes.json();
+      expect(diffBody.diff).not.toContain(".forge/collab");
+
+      const applyRes = await app.request(`/api/requirements/${requirement.id}/workspace`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "apply", revision: diffBody.revision })
+      });
+      expect(applyRes.status).toBe(200);
+      expect(await readFile(join(root, "index.ts"), "utf8")).toBe("export const api = 2;\nexport const web = 2;\n");
+      expect(existsSync(join(root, ".forge", "collab"))).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("halts with waiting_human without corrupting requirement worktree when parallel tasks conflict on the same file", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtemp, readFile, realpath, rm, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+
+    const root = await realpath(await mkdtemp(join(tmpdir(), "forge-req-conflict-")));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q");
+    await writeFile(join(root, "shared.ts"), "export const mode = 'base';\n");
+    git("add", "shared.ts");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "init");
+
+    let arrived = 0;
+    let releaseBoth!: () => void;
+    const barrier = new Promise<void>(resolve => { releaseBoth = resolve; });
+
+    const app = createPlanningApp({
+      requirementPlanner: async () => ({
+        kind: "tasks",
+        summary: "Two parallel tasks unexpectedly editing the same file",
+        steps: ["implement"],
+        items: [
+          { id: "t1", title: "Task One", body: "Do first change", sortOrder: 0 },
+          { id: "t2", title: "Task Two", body: "Do second change", sortOrder: 1 }
+        ]
+      }),
+      taskWorkflowNodeExecutor: async ({ task, workspacePath }) => {
+        arrived += 1;
+        if (arrived >= 2) releaseBoth();
+        await barrier;
+        const val = task.title === "Task One" ? "one" : "two";
+        await writeFile(join(workspacePath!, "shared.ts"), `export const mode = '${val}';\n`);
+        return `Done ${val}`;
+      },
+      exitEvaluator: async () => ({ passed: true, summary: "ok", failedCriteria: [], feedback: "" })
+    });
+
+    try {
+      await configureModel(app);
+      const project = await (await app.request("/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "TEST-conflict-req",
+          workspacePath: root,
+          defaultExecutorType: "local-cli",
+          defaultLocalCliPreset: "codex"
+        })
+      })).json();
+
+      const createdRes = await app.request("/api/requirements", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          title: "Conflict requirement",
+          body: "Parallel edits causing conflict",
+          workflowMode: "dynamic",
+          isolated: true
+        })
+      });
+      const { requirement } = await createdRes.json();
+      expect((await app.request(`/api/requirements/${requirement.id}/auto-loop/start`, { method: "POST" })).status).toBe(200);
+
+      const { vi } = await import("vitest");
+      await vi.waitFor(async () => {
+        const allReqs = (await (await app.request("/api/requirements")).json()).requirements as Array<{ id: string; loopStatus: string }>;
+        const currentReq = allReqs.find(r => r.id === requirement.id);
+        const allTasks = (await (await app.request("/api/tasks")).json()).tasks as Array<{ id: string; requirementId: string; status: string }>;
+        const reqTasks = allTasks.filter(t => t.requirementId === requirement.id);
+        const failedTask = reqTasks.find(t => t.status === "failed");
+        const failedRuns = failedTask ? (await (await app.request(`/api/tasks/${failedTask.id}/workflow-runs`)).json()).workflowRuns : [];
+        expect(currentReq?.loopStatus).toBe("waiting_human");
+        expect(reqTasks.map(t => t.status).sort()).toEqual(["failed", "pending_acceptance"]);
+        expect(failedRuns[0]?.nodeRuns?.[0]?.errorMessage).toContain("shared.ts");
+      }, { timeout: 15000 });
+
+      // Main repo remains completely untouched.
+      expect(await readFile(join(root, "shared.ts"), "utf8")).toBe("export const mode = 'base';\n");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30000);
 });

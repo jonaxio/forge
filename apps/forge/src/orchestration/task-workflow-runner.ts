@@ -1,7 +1,18 @@
 import { canCancelWorkflowRun, getRunnableNodeRuns, type WorkflowNode } from "@forge/core";
 import type { NodeRun, Task } from "@forge/db";
 import { getErrorMessage } from "../shared/errors.js";
-import { createParallelWorkspaces } from "./parallel-workspaces.js";
+import {
+  cleanupSavedParallelRefs,
+  createParallelWorkspaces,
+  mergeSavedParallelWorkspaces,
+  parallelBaselineRef
+} from "./parallel-workspaces.js";
+import { execFile } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { initCollabDir } from "../workspace/collab-dir.js";
+import { workspaceTree } from "../workspace/task-workspace.js";
 import { createNodeExecution } from "./workflow-node-execution.js";
 import { createReviewActions } from "./workflow-review.js";
 import { reconcileFindings } from "./task-findings.js";
@@ -52,43 +63,168 @@ export function createTaskWorkflowRunner(options: TaskWorkflowRunnerInput) {
   const { onWorkflowEvent, tasks, workflowRuns } = options;
   const activeControllers = new Map<string, Set<AbortController>>();
   const development = new Map<string, Awaited<ReturnType<typeof createParallelWorkspaces>>>();
+  const mergedDevelopmentRuns = new Set<string>();
   const advanceLocks = new Map<string, Promise<unknown>>();
+  const exec = promisify(execFile);
   const { prepareRetry, applyReview } = createReviewActions(options);
   const executeNodeAndAdvance = createNodeExecution({
     ...options, activeControllers, advanceTaskWorkflowRun, emitWorkflowEvent, failTaskWorkflowRun,
     async taskNodeExecutor(input) {
-      if (input.workflowFile.id === "direct-task" && input.node.type === "development-merge") {
+      if (input.workflowFile.id === "direct-task" && input.node.type === "development-worker") {
         const group = development.get(input.workflowRun.id);
-        if (!group) throw new Error("Parallel workspaces unavailable. Restart the task.");
-        await group.merge(input.signal);
-        return input.nodeRuns.filter(run => input.node.dependsOn.includes(run.nodeId))
-          .map(run => `## ${run.nodeId}\n${run.output ?? ""}`).join("\n\n");
+        if (!group) throw new Error("Parallel worker workspace is unavailable. Restart the task.");
+        if (input.nodeRun.attemptCount > 1) {
+          await group.resetWorker(input.node.id);
+        }
+        const result = await options.taskNodeExecutor(input);
+        await group.captureWorker(input.node.id);
+        return result;
+      }
+      if (input.workflowFile.id === "direct-task" && input.node.type === "development-merge") {
+        const workspacePath = input.task.execution?.workspace?.path ?? input.workspacePath;
+        if (!workspacePath) throw new Error("Parallel development requires an isolated task workspace.");
+        const workerNodes = input.workflow.nodes.filter(node => node.type === "development-worker");
+        const assignments = input.executorAssignments ?? readExecutorAssignments(input.workflowRun);
+        const workerScopes = workerNodes.map(node => ({
+          nodeId: node.id,
+          paths: assignments[node.id]?.scope ?? []
+        }));
+        let alreadyMerged = mergedDevelopmentRuns.has(input.workflowRun.id);
+        if (!alreadyMerged && input.nodeRun.attemptCount > 1) {
+          alreadyMerged = true;
+        }
+        if (!alreadyMerged) {
+          const baseTree = await exec("git", ["rev-parse", "--verify", `${parallelBaselineRef(input.workflowRun.id)}^{tree}`], {
+            cwd: workspacePath,
+            timeout: 30_000
+          }).then(({ stdout }) => stdout.trim()).catch(() => null);
+          if (baseTree && (await workspaceTree(workspacePath)) !== baseTree && input.nodeRun.attemptCount > 0) {
+            // Check if this is a retry of a previously merged run (hasDirectPlan retry resets attemptCount to 1)
+            const hasSavedPreviousAttempt = (input.nodeRun.trace ?? []).some(item => /^attempt:/.test(item.id));
+            if (hasSavedPreviousAttempt) {
+              alreadyMerged = true;
+              mergedDevelopmentRuns.add(input.workflowRun.id);
+            }
+          }
+        }
+        if (!alreadyMerged) {
+          const outcome = await mergeSavedParallelWorkspaces(
+            workspacePath,
+            input.workflowRun.id,
+            workerScopes,
+            input.signal
+          );
+          mergedDevelopmentRuns.add(input.workflowRun.id);
+          if (outcome.clean) {
+            return input.nodeRuns.filter(run => input.node.dependsOn.includes(run.nodeId))
+              .map(run => `## ${run.nodeId}\n${run.output ?? ""}`).join("\n\n");
+          }
+          const conflictSummary = [
+            "# Merge Conflicts",
+            "",
+            "The following files had 3-way merge conflicts when combining parallel worker changes and now contain Git conflict markers:",
+            ...outcome.conflicts.map(file => `- ${file}`),
+            "",
+            "Resolve all conflict markers, align cross-module interfaces, and verify the workspace."
+          ].join("\n") + "\n";
+          await writeFile(join(workspacePath, ".forge", "collab", "merge-conflicts.md"), conflictSummary, "utf8").catch(() => undefined);
+          return options.taskNodeExecutor({
+            ...input,
+            retryContext: [input.retryContext, conflictSummary].filter(Boolean).join("\n\n"),
+            workspacePath
+          });
+        }
+        return options.taskNodeExecutor({ ...input, workspacePath });
       }
       return options.taskNodeExecutor(input);
     }
   });
 
   async function runDevelopmentBatch(inputs: ExecuteNodeAndAdvanceInput[]) {
-    const { task, workflowRun, node, nodeRun } = inputs[0]!;
+    const { task, workflowRun, node, nodeRun, workflow, executorAssignments } = inputs[0]!;
     const id = workflowRun.id;
+    let group: Awaited<ReturnType<typeof createParallelWorkspaces>> | undefined;
     try {
       if (!task.execution?.isolated || !task.execution.workspace) {
         throw new Error("Parallel development requires an isolated task workspace.");
       }
-      const group = await createParallelWorkspaces(task.execution.workspace.path, inputs.map(input => ({
-        nodeId: input.node.id, paths: input.executor.scope ?? []
-      })));
+      const rootWorkspacePath = task.execution.workspace.path;
+      const allWorkerNodes = workflow.nodes.filter(item => item.type === "development-worker");
+      const sharedCollabDir = await initCollabDir(rootWorkspacePath, {
+        title: task.title,
+        goal: task.body,
+        participants: allWorkerNodes.map(workerNode => {
+          const assigned = executorAssignments[workerNode.id];
+          return {
+            id: workerNode.id,
+            label: assigned?.executorLabel ?? workerNode.id,
+            role: assigned?.role,
+            scope: assigned?.scope
+          };
+        })
+      });
+      group = await createParallelWorkspaces(
+        rootWorkspacePath,
+        inputs.map(input => ({
+          nodeId: input.node.id,
+          paths: input.executor.scope ?? []
+        })),
+        {
+          allowSingleWorker: true,
+          runId: id,
+          sharedCollabDir
+        }
+      );
       development.set(id, group);
-      // The last worker recursively advances the merge and verification before returning.
-      await Promise.all(inputs.map(input => executeNodeAndAdvance({
-        ...input, workspacePath: group.pathFor(input.node.id)
+      // Run all parallel workers to completion without aborting healthy siblings on a single worker failure.
+      await Promise.allSettled(inputs.map(input => executeNodeAndAdvance({
+        ...input,
+        workspacePath: group!.pathFor(input.node.id)
       })));
+      const latestRun = await workflowRuns.getWorkflowRun(id);
+      if (latestRun?.status === "running") {
+        const latestNodes = await workflowRuns.listNodeRuns(id);
+        const failedWorker = latestNodes.find(
+          item => (item.status === "failed" || item.status === "blocked") &&
+            workflow.nodes.some(candidate => candidate.id === item.nodeId && candidate.type === "development-worker")
+        );
+        if (failedWorker) {
+          const failedDef = workflow.nodes.find(candidate => candidate.id === failedWorker.nodeId);
+          await failTaskWorkflowRun({
+            blocked: failedWorker.status === "blocked",
+            errorMessage: failedWorker.errorMessage ?? "Parallel development worker failed",
+            finalizeBatch: true,
+            node: failedDef,
+            nodeRun: failedWorker,
+            task,
+            verificationOutput: failedWorker.verificationOutput,
+            workflowRun: latestRun,
+            workflowRunId: id
+          });
+        }
+      }
     } catch (error) {
-      await failTaskWorkflowRun({ workflowRunId: id, node, nodeRun, task, errorMessage: getErrorMessage(error) });
+      await failTaskWorkflowRun({
+        errorMessage: getErrorMessage(error),
+        finalizeBatch: true,
+        node,
+        nodeRun,
+        task,
+        workflowRunId: id
+      });
     } finally {
-      const group = development.get(id);
-      development.delete(id);
+      if (development.get(id) === group) {
+        development.delete(id);
+      }
       await group?.cleanup().catch(() => console.warn("Failed to remove parallel worktrees for run", id));
+      const finalRun = await workflowRuns.getWorkflowRun(id).catch(() => null);
+      if (finalRun && (finalRun.status === "succeeded" || finalRun.status === "cancelled")) {
+        mergedDevelopmentRuns.delete(id);
+        if (task.execution?.workspace?.path) {
+          const workerIds = workflow.nodes.filter(item => item.type === "development-worker").map(item => item.id);
+          await cleanupSavedParallelRefs(task.execution.workspace.path, id, workerIds).catch(() => undefined);
+        }
+      }
     }
   }
 
@@ -143,18 +279,27 @@ export function createTaskWorkflowRunner(options: TaskWorkflowRunnerInput) {
         finishedAt,
         status: input.blocked ? "blocked" : "failed"
       });
+      const deferDevelopmentBatchFailure =
+        !input.finalizeBatch &&
+        run.workflowFileId === "direct-task" &&
+        input.node?.type === "development-worker" &&
+        development.has(run.id);
+      if (deferDevelopmentBatchFailure) {
+        // Let healthy sibling workers finish and persist their snapshots before finalizing the run.
+        return;
+      }
       const updatedWorkflowRun = await workflowRuns.updateWorkflowRunStatus({
         id: input.workflowRunId,
         status: "failed"
       });
       const analysis = run.workflowFileId === "direct-task" &&
         (input.node?.id === "parallel-evidence" || input.node?.id === "parallel-causes");
-      if (analysis || development.has(run.id) || (run.workflowFileId === "direct-task" && input.node?.type === "development-worker")) {
+      if (analysis) {
         for (const controller of activeControllers.get(run.id) ?? []) controller.abort();
         for (const other of await workflowRuns.listNodeRuns(run.id)) {
           if (other.status === "running" || other.status === "queued") {
             await workflowRuns.updateNodeRunStatus({ id: other.id, status: "skipped", finishedAt,
-              errorMessage: analysis ? "Parallel analysis stopped after a failure." : "Parallel development stopped after a failure." });
+              errorMessage: "Parallel analysis stopped after a failure." });
           }
         }
       }
@@ -215,6 +360,15 @@ export function createTaskWorkflowRunner(options: TaskWorkflowRunnerInput) {
           id: input.workflowRun.id,
           status: "succeeded"
         });
+        mergedDevelopmentRuns.delete(input.workflowRun.id);
+        if (input.workflowFile.id === "direct-task" && input.task.execution?.workspace?.path) {
+          const workerIds = input.workflow.nodes
+            .filter(node => node.type === "development-worker")
+            .map(node => node.id);
+          if (workerIds.length > 0) {
+            await cleanupSavedParallelRefs(input.task.execution.workspace.path, input.workflowRun.id, workerIds).catch(() => undefined);
+          }
+        }
         const updatedTask = await tasks.updateTaskStatus({
           id: input.task.id,
           status: "pending_acceptance"
@@ -228,6 +382,9 @@ export function createTaskWorkflowRunner(options: TaskWorkflowRunnerInput) {
       }
 
       if (outcome === "failed") {
+        if (development.has(input.workflowRun.id)) {
+          return { nodeRuns: currentNodeRuns, runInputs: [] as ExecuteNodeAndAdvanceInput[] };
+        }
         await workflowRuns.updateWorkflowRunStatus({
           id: input.workflowRun.id,
           status: "failed"
@@ -371,6 +528,7 @@ export function createTaskWorkflowRunner(options: TaskWorkflowRunnerInput) {
       for (const controller of activeControllers.get(input.workflowRunId) ?? []) {
         controller.abort();
       }
+      mergedDevelopmentRuns.delete(input.workflowRunId);
       const task = cancelled.task ?? await tasks.updateTaskStatus({
         id: input.taskId,
         status: "cancelled"

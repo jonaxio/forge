@@ -36,6 +36,7 @@ export type NodeExecutionResult =
 
 export type TaskWorkflowNodeExecutorInput = {
   executor?: ExecutorAssignment;
+  executorAssignments?: Record<string, ExecutorAssignment>;
   node: WorkflowNode;
   nodeRun: NodeRun;
   nodeRuns: NodeRun[];
@@ -148,6 +149,7 @@ export type ExecuteNodeAndAdvanceInput = TaskWorkflowNodeExecutorInput & {
 export type FailWorkflowRunInput = {
   blocked?: boolean;
   errorMessage?: string | null;
+  finalizeBatch?: boolean;
   node?: WorkflowNode;
   nodeRun: NodeRun;
   task?: Task;

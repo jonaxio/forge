@@ -20,6 +20,18 @@ import { type ExecutorResolver } from "./executors.js";
 import { type Services } from "../server/services.js";
 import { type WorkflowStarter } from "./workflow-start.js";
 import { listAvailableSkills, resolveEffectiveSkills } from "../workspace/skill-library.js";
+import { initCollabDir, linkCollabDir, unlinkCollabDir } from "../workspace/collab-dir.js";
+import { createTaskWorkspace, removeWorkspace } from "../workspace/task-workspace.js";
+
+function maxRequirementParallelTasks() {
+  const raw = Number(process.env.FORGE_MAX_PARALLEL_TASKS);
+  if (Number.isInteger(raw) && raw >= 1 && raw <= 8) return raw;
+  return 3;
+}
+
+function isTaskMergedIntoRequirement(task: Task) {
+  return !task.execution?.workspace || Boolean(task.execution.workspace.applied);
+}
 
 function prioritizeCriticalPaths(ready: Task[], tasks: Task[]) {
   const pending = tasks.filter(task => task.status === "init");
@@ -393,7 +405,10 @@ export function createRequirementLoop({
       return activeRequirement;
     }
 
-    const accepted = activeRequirement.workflowMode
+    const hasUnmergedChildTasks = reqTasks.some(
+      task => task.status === "pending_acceptance" && !isTaskMergedIntoRequirement(task)
+    );
+    const accepted = activeRequirement.workflowMode || hasUnmergedChildTasks
       ? { tasks: reqTasks, requirement: activeRequirement, closed: false }
       : await tasks.acceptDelivery({ requirementId, automatic: true });
     if (!accepted) {
@@ -437,18 +452,90 @@ export function createRequirementLoop({
       if (running.length || refreshedTasks.some(task => task.status === "failed")) return accepted.requirement;
       await requirements.updateRequirementLoop({ id: requirementId, loopStatus: "running" });
     }
-    const done = new Set(refreshedTasks.filter(task => task.status === "completed" ||
-      (activeRequirement.workflowMode && task.status === "pending_acceptance")).map(task => task.id));
+    const done = new Set(refreshedTasks.filter(task =>
+      (task.status === "completed" || (activeRequirement.workflowMode && task.status === "pending_acceptance")) &&
+      isTaskMergedIntoRequirement(task)
+    ).map(task => task.id));
     if (activeRequirement.workflowMode && done.size === refreshedTasks.length) {
       const waiting = await requirements.updateRequirementLoop({ id: requirementId, loopStatus: "stopped" });
       realtimeEvents.publish({ type: "requirement.updated", requirement: waiting });
       return waiting;
     }
     const ready = refreshedTasks.filter(task => task.status === "init" && task.dependsOn.every(id => done.has(id)));
-    if (!ready.length || running.length >= 2) return accepted.requirement;
+    if (!ready.length) {
+      if (!running.length && refreshedTasks.some(task => task.status === "failed")) {
+        const failedLoop = await requirements.updateRequirementLoop({ id: requirementId, loopStatus: "failed" });
+        realtimeEvents.publish({ type: "requirement.updated", requirement: failedLoop });
+        return failedLoop;
+      }
+      return accepted.requirement;
+    }
+    const maxParallel = maxRequirementParallelTasks();
+    if (running.length >= maxParallel) return accepted.requirement;
     const template = await getRequirementWorkflowFile(activeRequirement);
     const workflow = parseRunnableWorkflowDefinition(template.definition);
-    const safeWorkflow = workflow.nodes.every(node => !node.exit.verifyCommands?.length && node.exit.review !== "human");
+    const hasHumanReview = workflow.nodes.some(node => node.exit.review === "human" || Boolean(node.humanReview?.required));
+    const safeWorkflow = !hasHumanReview && workflow.nodes.every(node => !node.exit.verifyCommands?.length);
+
+    const runningUsesChildWorktrees = running.every(
+      task => Boolean(task.execution?.workspace && !task.execution.workspace.applied)
+    );
+    const canParallelizeIsolated =
+      Boolean(activeRequirement.isolated) &&
+      !hasHumanReview &&
+      runningUsesChildWorktrees &&
+      maxParallel > 1 &&
+      (running.length > 0 || ready.length > 1);
+
+    if (canParallelizeIsolated) {
+      const ensured = await ensureRequirementWorkspace(activeRequirement.id);
+      const parentWorkspacePath = ensured?.workspace?.path;
+      if (parentWorkspacePath) {
+        const slots = maxParallel - running.length;
+        const candidates = [...ready];
+        if (candidates.length > slots && (await executionSettings.getExecutionSettings()).dynamicStrategy) {
+          prioritizeCriticalPaths(candidates, refreshedTasks);
+        }
+        const batch = candidates.slice(0, slots);
+        const sharedCollabDir = await initCollabDir(parentWorkspacePath, {
+          title: activeRequirement.title,
+          goal: activeRequirement.body,
+          participants: [...running, ...batch].map(item => ({
+            id: item.id,
+            label: item.title,
+            role: item.body.slice(0, 160)
+          }))
+        });
+        for (const task of batch) {
+          const current = await requirements.getRequirement(requirementId);
+          if ((!current?.autoLoop && !current?.workflowMode) || current.loopStatus !== "running") return current;
+          const childWs = await createTaskWorkspace(parentWorkspacePath, "snapshot", "task-");
+          try {
+            await linkCollabDir(sharedCollabDir, childWs.path);
+            const updatedTask = await tasks.updateTask({
+              id: task.id,
+              execution: {
+                ...(task.execution ?? { strategy: "quick" as const, pending: [] }),
+                isolated: true,
+                workspace: childWs
+              }
+            });
+            await startTaskWorkflowExecution({
+              deferModelExecution: true,
+              task: updatedTask,
+              workflowFileId: activeRequirement.workflowFileId
+            });
+          } catch (error) {
+            await unlinkCollabDir(childWs.path).catch(() => undefined);
+            await removeWorkspace(childWs).catch(() => undefined);
+            throw error;
+          }
+        }
+        return accepted.requirement;
+      }
+    }
+
+    if (running.length >= 2) return accepted.requirement;
     if (running.length) {
       if (!safeWorkflow || running[0]!.executorType !== "model-api") return accepted.requirement;
       const active = (await workflowRuns.listLatestWorkflowRuns([running[0]!.id]))

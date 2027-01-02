@@ -11,6 +11,9 @@ import { getErrorMessage } from "../shared/errors.js";
 import { diagnostic } from "../shared/diagnostics.js";
 import { allocateContext } from "./context-budget.js";
 import { type TaskWorkflowExitEvaluator, type TaskWorkflowNodeExecutor, type TaskDependencyOutput } from "../orchestration/task-workflow-runner.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { COLLAB_REL_DIR, formatCollabPromptHint } from "../workspace/collab-dir.js";
 import { taskPatch } from "../workspace/task-workspace.js";
 import {
   buildEffectiveCliExtraArgs,
@@ -333,6 +336,13 @@ export async function executeTaskWorkflowNodeWithExecutor(
   });
 
   executionRequest.system += memory ? "\n\n" + memory : "";
+  if (
+    workspacePath &&
+    existsSync(join(workspacePath, ".forge", "collab", "README.md")) &&
+    !executionRequest.prompt.includes(COLLAB_REL_DIR)
+  ) {
+    executionRequest.system += "\n\n" + formatCollabPromptHint(task.id);
+  }
 
   if (executor?.executorType === "local-cli") {
     const presetId = (executor.localCliPreset ||

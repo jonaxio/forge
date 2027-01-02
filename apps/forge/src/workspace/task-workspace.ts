@@ -6,6 +6,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { Task, TaskExecution } from "@forge/db";
 import { diagnostic } from "../shared/diagnostics.js";
+import { isCollabPath } from "./collab-dir.js";
 
 type Workspace = NonNullable<TaskExecution["workspace"]>;
 const exec = promisify(execFile);
@@ -118,14 +119,22 @@ function parsePorcelainStatus(raw: string): { paths: string[]; needsFullStage: b
     if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) {
       return { paths: [], needsFullStage: true };
     }
-    if (filePath === ".gitignore" || filePath.endsWith("/.gitignore")) {
+    if (filePath === ".gitignore" || filePath.endsWith("/.gitignore") || filePath === ".forge" || filePath === ".forge/") {
       return { paths: [], needsFullStage: true };
+    }
+    if (isCollabPath(filePath)) {
+      if (x === "R" || x === "C" || y === "R" || y === "C") {
+        i += 1;
+      }
+      continue;
     }
     paths.push(filePath);
     if (x === "R" || x === "C" || y === "R" || y === "C") {
       const origPath = tokens[i + 1];
-      if (origPath) {
+      if (origPath && !isCollabPath(origPath)) {
         paths.push(origPath);
+        i += 1;
+      } else if (origPath) {
         i += 1;
       }
     }
@@ -155,13 +164,19 @@ async function stageWorkingTree(repoPath: string, index: string, populateIndex =
       // A newer index timestamp can hide same-size edits from Git's racy-clean check.
       await utimes(index, mtime, mtime);
       const parsed = parsePorcelainStatus(statusRaw);
+      if (!parsed.needsFullStage && parsed.paths.length === 0) {
+        if (!populateIndex) {
+          return (await git(repoPath, ["rev-parse", "HEAD^{tree}"])).trim();
+        }
+        return (await git(repoPath, ["write-tree"], index)).trim();
+      }
       if (!parsed.needsFullStage && parsed.paths.length > 0) {
         for (let offset = 0; offset < parsed.paths.length; offset += FAST_STAGE_CHUNK_SIZE) {
           const chunk = parsed.paths.slice(offset, offset + FAST_STAGE_CHUNK_SIZE);
           await git(repoPath, ["--literal-pathspecs", "add", "-A", "--", ...chunk], index);
         }
       } else {
-        await git(repoPath, ["add", "-A", "--", "."], index);
+        await git(repoPath, ["add", "-A", "--", ".", ":(exclude).forge/collab"], index);
       }
       return (await git(repoPath, ["write-tree"], index)).trim();
     } catch {
@@ -170,7 +185,7 @@ async function stageWorkingTree(repoPath: string, index: string, populateIndex =
     }
   }
   await git(repoPath, ["read-tree", "HEAD"], index);
-  await git(repoPath, ["add", "-A", "--", "."], index);
+  await git(repoPath, ["add", "-A", "--", ".", ":(exclude).forge/collab"], index);
   return (await git(repoPath, ["write-tree"], index)).trim();
 }
 
@@ -508,6 +523,73 @@ export async function rebaseWorkspace(ws: Workspace) {
     backup,
     changedBase: true
   };
+}
+
+export async function mergeChildWorkspace(
+  childWs: Pick<Workspace, "base" | "path" | "root">,
+  parentPath: string
+): Promise<{ changed: boolean; conflicts: string[]; tree: string }> {
+  const [childTree, baseTree, parentTree] = await Promise.all([
+    workspaceTree(childWs.path),
+    git(childWs.path, ["rev-parse", `${childWs.base}^{tree}`]).then((value) => value.trim()),
+    workspaceTree(parentPath)
+  ]);
+
+  if (childTree === baseTree) {
+    return { changed: false, conflicts: [], tree: parentTree };
+  }
+
+  let targetTree = childTree;
+  if (parentTree !== baseTree) {
+    const [parentCommit, childCommit] = await Promise.all([
+      snapshotCommit(parentPath, parentTree),
+      snapshotCommit(childWs.path, childTree)
+    ]);
+    try {
+      const result = await git(parentPath, [
+        "-c", "merge.renames=false", "merge-tree", "--write-tree",
+        "--name-only", "--no-messages", "-z", "--merge-base=" + childWs.base, parentCommit, childCommit
+      ]);
+      targetTree = result.split("\0")[0]!.trim();
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === 1 &&
+        "stdout" in error &&
+        typeof error.stdout === "string"
+      ) {
+        const files = [...new Set(error.stdout.split("\0").slice(1).filter(Boolean))];
+        if (files.length > 0) {
+          diagnostic("git.child_merge.conflict", { count: files.length });
+          return { changed: false, conflicts: files, tree: parentTree };
+        }
+      }
+      throw error;
+    }
+  }
+
+  if (targetTree === parentTree) {
+    return { changed: false, conflicts: [], tree: parentTree };
+  }
+
+  const temp = await mkdtemp(join(tmpdir(), "forge-child-merge-"));
+  try {
+    const patchFile = join(temp, "child.patch");
+    await git(parentPath, [
+      "diff", "--binary", "--no-ext-diff", "--no-textconv",
+      "--output=" + patchFile, parentTree, targetTree
+    ]);
+    const bytes = (await stat(patchFile)).size;
+    if (bytes > 0) {
+      await git(parentPath, ["apply", "--whitespace=nowarn", "--check", patchFile]);
+      await git(parentPath, ["apply", "--whitespace=nowarn", patchFile]);
+    }
+    diagnostic("git.child_merge.applied", { bytes, tree: targetTree.slice(0, 12) });
+    return { changed: bytes > 0, conflicts: [], tree: targetTree };
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
 }
 
 async function mergeTaskTree(ws: Workspace, target: string, tree: string) {
