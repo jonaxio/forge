@@ -174,6 +174,10 @@ export function TaskModeWorkspace({
   const [editAutomation, setEditAutomation] = useState<{ entry: AutomationEntry; nonce: number } | null>(null);
   const [duplicateAutomation, setDuplicateAutomation] = useState<{ entry: AutomationEntry; nonce: number } | null>(null);
   const [automationListNonce, setAutomationListNonce] = useState(0);
+  const taskStatuses = useMemo(
+    () => new Map(tasks.filter(task => !task.deletedAt).map(task => [task.id, task.status])),
+    [tasks]
+  );
   const labels = getMessages(locale).taskViews;
 
   useEffect(() => {
@@ -964,6 +968,7 @@ export function TaskModeWorkspace({
         automations={
           <Automations
             project={project}
+            taskStatuses={taskStatuses}
             locale={locale}
             templates={templates}
             version={automationVersion + (reconnectVersion ?? 0)}
@@ -1027,6 +1032,7 @@ export function TaskModeWorkspace({
                 key={selectedAutomationId}
                 project={project}
                 automationId={selectedAutomationId}
+                taskStatuses={taskStatuses}
                 locale={locale}
                 templates={templates}
                 version={automationVersion + (reconnectVersion ?? 0)}

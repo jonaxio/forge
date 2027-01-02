@@ -211,6 +211,11 @@ export function formatFailedAutomationSummary(run: AutomationRun, locale: Locale
     if (/^Server stopped during execution\. Preserved progress before restart:/i.test(run.result.summary.trim())) {
       return userError(run.result.summary, locale);
     }
+    if (run.result.taskId) {
+      return locale === "zh"
+        ? "Forge 服务重启导致原执行中断。"
+        : "Forge restarted and interrupted the original run.";
+    }
     if (run.result.sessionId) {
       return locale === "zh"
         ? "Forge 服务在执行期间重启，导致本轮中断。重启前的 CLI 会话与步骤记录已保留，可直接点击「继续对话」接着当前进度完成剩余工作。"

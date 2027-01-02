@@ -294,6 +294,74 @@ test("a running automation opens full-stage view from the sidebar and continues 
   assert.deepEqual(errors, []);
 });
 
+test("an interrupted automation reflects its continued task through acceptance and reload", async t => {
+  const workspacePath = await mkdtemp(join(tmpdir(), "forge-test-workspace-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  const automationRepository = createSqliteAutomationRepository();
+  const { open, context, project, errors } = await setupWorkspace(t, ["codex"], undefined,
+    async () => ({ stdout: "Finished the patrol" }), { automationRepository });
+  const path = `/api/projects/${project.id}`;
+  assert.ok((await context.request.patch(path, {
+    data: { workspacePath, defaultExecutorType: "local-cli", defaultLocalCliPreset: "codex" }
+  })).ok());
+  const id = "interrupted-patrol";
+  automationRepository.save({
+    id, projectId: project.id, enabled: false, nextAt: "2030-01-01T00:00:00Z",
+    config: { name: "Patrol", goal: "Check reports", intervalMinutes: 180, mode: "execute",
+      notify: "changes", modelConfigId: null, executorType: "local-cli", localCliPreset: "codex", authorizedWorkspace: workspacePath }
+  });
+  for (const runId of ["5", "6"]) {
+    const timestamp = `2026-12-31T18:0${runId}:00Z`;
+    automationRepository.start({
+      id: runId, automationId: id, startedAt: timestamp, finishedAt: timestamp, status: "failed", unread: false,
+      result: { summary: "Server stopped during execution. Check before retrying.", mode: "execute",
+        sessionId: "saved-session", interruptedByRestart: true, findings: [] }
+    });
+  }
+  const continued = await context.request.post(`${path}/automations`, { data: { op: "continue", id, runId: "6" } });
+  assert.ok(continued.ok());
+  const { taskId } = await continued.json();
+  const page = await open(`/tasks?project=${project.shortId ?? project.id}&automation=${id}&run=6`, 1400);
+  const stage = page.getByTestId("automation-stage-view");
+  const header = stage.locator(".automation-stage-run-head");
+  await header.getByText("Failed", { exact: true }).waitFor();
+  assert.ok((await context.request.post(`/api/tasks/${taskId}/run`, { data: { feedback: "Finish the patrol" } })).ok());
+  await header.getByText("Follow-up awaiting confirmation", { exact: true }).waitFor();
+  assert.ok((await context.request.post(`/api/tasks/${taskId}/acceptance`)).ok());
+  await header.getByText("Follow-up task completed", { exact: true }).waitFor();
+  assert.equal(await stage.getByTestId("automation-next-steps").count(), 0);
+  assert.equal(await stage.getByText(/click Continue conversation/i).count(), 0);
+  assert.equal(automationRepository.getRun("6").status, "failed");
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await header.getByRole("button", { name: "Copy report" }).click();
+  await header.getByText("Copied", { exact: true }).waitFor();
+  const report = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(report, /Follow-up task completed\s+Original run · Failed/);
+  assert.doesNotMatch(report, /retry|continue conversation/i);
+
+  await stage.getByRole("button", { name: "Manage all" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/Follow-up task completed ·/).waitFor();
+  await dialog.getByRole("button", { name: /Run history/ }).click();
+  await dialog.getByText("Follow-up task completed", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  await page.evaluate(() => localStorage.setItem("forge.locale", "zh"));
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.reload();
+  await header.getByText("后续任务已完成", { exact: true }).waitFor();
+  await stage.getByText("原执行 · 失败", { exact: true }).waitFor();
+  await stage.getByRole("button", { name: "打开完整对话" }).waitFor();
+  assert.ok(await stage.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await stage.getByRole("button", { name: "未完成", exact: true }).click();
+  await stage.getByTestId("automation-next-steps").waitFor();
+  assert.equal(await stage.getByRole("tab").count(), 1);
+  assert.equal(new URL(page.url()).searchParams.get("run"), "5");
+  assert.deepEqual(errors, []);
+});
+
 test("selecting an automation run marks only that report read and keeps it open", async t => {
   const automationRepository = createSqliteAutomationRepository();
   const { open, context, project, errors } = await setupWorkspace(t, [], undefined, undefined, { automationRepository });

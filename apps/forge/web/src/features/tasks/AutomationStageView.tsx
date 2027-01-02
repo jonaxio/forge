@@ -40,6 +40,7 @@ import {
 import { MarkdownMessage } from "../../shared/components/MarkdownMessage";
 import { SavedAutomationPermissions } from "./AutomationPermissions";
 import { filterVisibleTrace, TraceTimelineList } from "./TaskExecutionTrace";
+import { getStatusTone } from "./task-presentation";
 
 type RunFilter = "all" | "findings" | "incomplete" | "unread";
 
@@ -49,18 +50,36 @@ function linkedRun(automationId: string) {
   return query.get("automation") === automationId ? query.get("run") ?? "" : "";
 }
 
-export const automationStatusTone: Record<AutomationRun["status"], StatusBadgeTone> = {
+const automationStatusTone: Record<AutomationRun["status"], StatusBadgeTone> = {
   running: "info", succeeded: "success", failed: "danger", cancelled: "neutral",
   partial: "warning", blocked: "warning"
 };
 
-function incomplete(run: AutomationRun) {
-  return run.status === "failed" || run.status === "partial" || run.status === "blocked";
+export function automationRunOutcome(
+  run: AutomationRun,
+  taskStatuses: ReadonlyMap<string, Task["status"]>,
+  locale: Locale
+) {
+  const copy = getMessages(locale).taskViews;
+  const needsAction = run.status !== "running" && run.status !== "succeeded";
+  const linked = needsAction && run.result.taskId ? taskStatuses.get(run.result.taskId) : undefined;
+  const followUp = linked === "running" || linked === "pending_acceptance" || linked === "completed"
+    ? linked : undefined;
+  const status = copy.automationStatus[run.status];
+  return {
+    label: followUp ? copy.automationFollowUp[followUp] : status,
+    original: followUp ? copy.originalRun(status) : undefined,
+    tone: followUp ? getStatusTone(followUp) : automationStatusTone[run.status],
+    pulse: (followUp ?? run.status) === "running",
+    incomplete: needsAction && run.status !== "cancelled" && followUp !== "completed",
+    showNextSteps: needsAction && !followUp
+  };
 }
 
 type Props = {
   project: Project;
   automationId: string;
+  taskStatuses: ReadonlyMap<string, Task["status"]>;
   locale: Locale;
   templates: { id: string; name: string }[];
   version: number;
@@ -84,8 +103,16 @@ function formatElapsed(startedAt: string, finishedAt: string | null, nowMs: numb
   return `${hours}h ${String(mins % 60).padStart(2, "0")}m`;
 }
 
-function buildCopyMarkdown(item: AutomationEntry, run: AutomationRun, status: string): string {
-  const parts = [`# ${item.config.name} (${run.startedAt})`, status, run.result.summary];
+function buildCopyMarkdown(
+  item: AutomationEntry,
+  run: AutomationRun,
+  outcome: ReturnType<typeof automationRunOutcome>,
+  locale: Locale
+): string {
+  const parts = [
+    `# ${item.config.name} (${run.startedAt})`, outcome.label, outcome.original,
+    outcome.original ? formatAutomationRunSummary(run, locale) : run.result.summary
+  ];
   if (run.result.findings.length > 0) {
     parts.push(
       run.result.findings
@@ -619,6 +646,7 @@ export function shouldFetchAutomationRunDetail(input: {
 export function AutomationStageView({
   project,
   automationId,
+  taskStatuses,
   locale,
   templates,
   version,
@@ -711,13 +739,17 @@ export function AutomationStageView({
     return () => window.clearInterval(timer);
   }, [running]);
 
+  const outcomeFor = useCallback(
+    (run: AutomationRun) => automationRunOutcome(run, taskStatuses, locale),
+    [taskStatuses, locale]
+  );
   const filteredRuns = useMemo(() => {
     const all = item?.runs ?? [];
     if (runFilter === "findings") return all.filter((r) => r.result.findings.length > 0);
-    if (runFilter === "incomplete") return all.filter(incomplete);
+    if (runFilter === "incomplete") return all.filter(run => outcomeFor(run).incomplete);
     if (runFilter === "unread") return all.filter((r) => r.unread || r.id === selectedRunId);
     return all;
-  }, [item?.runs, runFilter, selectedRunId]);
+  }, [item?.runs, runFilter, selectedRunId, outcomeFor]);
 
   const activeRunSummary = useMemo(() => {
     const source = filteredRuns.length > 0 ? filteredRuns : (item?.runs ?? []);
@@ -841,8 +873,6 @@ export function AutomationStageView({
           ? "直接自动改"
           : "Auto-edit";
 
-  const statusText = (status: AutomationRun["status"]) => copy.automationStatus[status];
-
   function handleSelectRun(run: AutomationRun) {
     syncRunUrl(run.id, true);
     setSelectedRunId(run.id);
@@ -903,7 +933,7 @@ export function AutomationStageView({
   async function handleCopyReport(run: AutomationRun) {
     if (!item || typeof navigator === "undefined" || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(buildCopyMarkdown(item, run, statusText(run.status)));
+      await navigator.clipboard.writeText(buildCopyMarkdown(item, run, outcomeFor(run), locale));
       setCopiedRunId(run.id);
       window.setTimeout(() => {
         setCopiedRunId((prev) => (prev === run.id ? "" : prev));
@@ -958,7 +988,7 @@ export function AutomationStageView({
   const totalRuns = item.runs.length;
   const runNumberById = new Map(item.runs.map((r, index) => [r.id, totalRuns - index]));
   const hasFindings = item.runs.some((r) => r.result.findings.length > 0);
-  const hasIncomplete = item.runs.some(incomplete);
+  const hasIncomplete = runFilter === "incomplete" || item.runs.some(run => outcomeFor(run).incomplete);
   const activeRunNumber = activeRun ? (runNumberById.get(activeRun.id) ?? 0) : 0;
   const activeExecutor = activeRun
     ? parseExecutorDisplay(activeRun.result.executor, activeRun.result.collaborationMode)
@@ -974,9 +1004,7 @@ export function AutomationStageView({
       : (zh ? "耗时 " : "Duration ") + formatElapsed(activeRun.startedAt, activeRun.finishedAt, nowMs)
     : "";
   const legacyPeerWarning = formatLegacyPeerWarning(outdatedPeers, zh);
-  const showNextSteps = Boolean(
-    activeRun && activeRun.status !== "running" && activeRun.status !== "succeeded"
-  );
+  const activeOutcome = activeRun && outcomeFor(activeRun);
 
   return (
     <div className="automation-stage" data-testid="automation-stage-view">
@@ -1200,6 +1228,7 @@ export function AutomationStageView({
                 >
                   {filteredRuns.map((run) => {
                     const selected = activeRun?.id === run.id;
+                    const outcome = outcomeFor(run);
                     const num = runNumberById.get(run.id) ?? 0;
                     const findingsCount = run.result.findings.length;
                     return (
@@ -1211,15 +1240,15 @@ export function AutomationStageView({
                         role="tab"
                         title={
                           zh
-                            ? `第 ${num} 次执行 · ${time(run.startedAt)} · ${statusText(run.status)}${findingsCount > 0 ? ` · ${findingsCount} 条发现` : ""}${run.unread ? " · 未读" : ""}`
-                            : `Run #${num} · ${time(run.startedAt)} · ${statusText(run.status)}${findingsCount > 0 ? ` · ${findingsCount} finding${findingsCount === 1 ? "" : "s"}` : ""}${run.unread ? " · Unread" : ""}`
+                            ? `第 ${num} 次执行 · ${time(run.startedAt)} · ${outcome.label}${findingsCount > 0 ? ` · ${findingsCount} 条发现` : ""}${run.unread ? " · 未读" : ""}`
+                            : `Run #${num} · ${time(run.startedAt)} · ${outcome.label}${findingsCount > 0 ? ` · ${findingsCount} finding${findingsCount === 1 ? "" : "s"}` : ""}${run.unread ? " · Unread" : ""}`
                         }
                         variant="custom"
                       >
                         <StatusBeacon
                           size="sm"
-                          pulse={run.status === "running"}
-                          tone={automationStatusTone[run.status]}
+                          pulse={outcome.pulse}
+                          tone={outcome.tone}
                         />
                         <span className="automation-run-pill-num">#{num}</span>
                         <span>{time(run.startedAt)}</span>
@@ -1245,7 +1274,7 @@ export function AutomationStageView({
                 <div className="automation-empty">
                   <p>{zh ? "当前筛选条件下没有执行记录。" : "No runs match this filter."}</p>
                 </div>
-              ) : activeRun ? (
+              ) : activeRun && activeOutcome ? (
                 <article
                   key={activeRun.id}
                   className={`automation-stage-run${activeRun.status === "running" ? " is-running" : ""}`}
@@ -1253,11 +1282,8 @@ export function AutomationStageView({
                   <div className="automation-stage-run-head">
                     <div className="automation-stage-run-meta">
                       <div className="automation-card-title-row">
-                        <StatusBadge
-                          pulse={activeRun.status === "running"}
-                          tone={automationStatusTone[activeRun.status]}
-                        >
-                          {statusText(activeRun.status)}
+                        <StatusBadge pulse={activeOutcome.pulse} tone={activeOutcome.tone}>
+                          {activeOutcome.label}
                         </StatusBadge>
                         {activeRun.unread ? (
                           <StatusBadge showBeacon={false} tone="ember">
@@ -1350,7 +1376,7 @@ export function AutomationStageView({
                                   : "Copy report"}
                             </ForgeButton>
                           ) : null}
-                          {!showNextSteps ? (
+                          {!activeOutcome.showNextSteps ? (
                             <ForgeButton
                               size="sm"
                               trailingIcon={<WorkspaceIcon name="arrow" />}
@@ -1376,7 +1402,7 @@ export function AutomationStageView({
                     </div>
                   </div>
 
-                  {showNextSteps ? (
+                  {activeOutcome.showNextSteps ? (
                     <AutomationRunNextSteps
                       busy={busy}
                       continuing={continuingRunId === activeRun.id}
@@ -1402,11 +1428,11 @@ export function AutomationStageView({
                   ) : null}
 
                   <AutomationRunWarnings locale={locale} run={activeRun} />
-                  {activeRun.result.summary ? (
+                  {activeRun.result.summary || activeOutcome.original ? (
                     <section className="automation-run-section">
                       <div className="automation-run-section-head">
                         <span className="automation-run-section-label">
-                          {zh ? "执行摘要" : "Summary"}
+                          {activeOutcome.original ?? (zh ? "执行摘要" : "Summary")}
                         </span>
                       </div>
                       <div className="automation-report-prose">

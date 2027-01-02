@@ -182,6 +182,11 @@ export const en: Messages = {
       running: "Running", succeeded: "Succeeded", failed: "Failed",
       partial: "Partially completed", blocked: "Environment blocked", cancelled: "Stopped"
     },
+    automationFollowUp: {
+      running: "Follow-up task running", pending_acceptance: "Follow-up awaiting confirmation",
+      completed: "Follow-up task completed"
+    },
+    originalRun: status => `Original run · ${status}`,
     codexSandbox: "Codex execution permissions",
     sandboxNames: {
       "workspace-write": "Workspace only (offline)", "workspace-write-network": "Workspace access",

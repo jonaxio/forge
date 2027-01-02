@@ -182,6 +182,10 @@ export const zh: Messages = {
       running: "运行中", succeeded: "成功", failed: "失败",
       partial: "部分完成", blocked: "环境受阻", cancelled: "已停止"
     },
+    automationFollowUp: {
+      running: "后续任务执行中", pending_acceptance: "后续任务待确认", completed: "后续任务已完成"
+    },
+    originalRun: status => `原执行 · ${status}`,
     codexSandbox: "Codex 执行权限",
     sandboxNames: {
       "workspace-write": "仅工作区（离线）", "workspace-write-network": "工作区权限",

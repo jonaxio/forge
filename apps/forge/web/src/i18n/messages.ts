@@ -186,6 +186,8 @@ export type Messages = {
     newAutomation: string;
     runHistory: string;
     automationStatus: Record<AutomationRun["status"], string>;
+    automationFollowUp: Record<"running" | "pending_acceptance" | "completed", string>;
+    originalRun: (status: string) => string;
     codexSandbox: string;
     sandboxNames: Record<CodexSandbox, string>;
     sandboxDescription: Record<CodexAutomationSandbox, string>;

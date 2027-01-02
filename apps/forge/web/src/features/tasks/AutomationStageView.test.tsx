@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AutomationRun } from "@forge/sdk";
 import {
+  automationRunOutcome,
   AutomationRunNextSteps,
   AutomationRunWarnings,
   shouldFetchAutomationRunDetail
@@ -26,6 +27,35 @@ function makeRun(
     }
   };
 }
+
+describe("automationRunOutcome", () => {
+  const run = makeRun("failed", { taskId: "continued", interruptedByRestart: true });
+
+  it.each([
+    ["running", "后续任务执行中", "info"],
+    ["pending_acceptance", "后续任务待确认", "warning"],
+    ["completed", "后续任务已完成", "success"]
+  ] as const)("reflects a %s follow-up without changing the original result", (status, label, tone) => {
+    const outcome = automationRunOutcome(run, new Map([["continued", status]]), "zh");
+    expect(outcome).toMatchObject({
+      label, tone, original: "原执行 · 失败", pulse: status === "running",
+      incomplete: status !== "completed", showNextSteps: false
+    });
+    expect(run.status).toBe("failed");
+  });
+
+  it("keeps retry guidance until the linked task progresses and ignores finding-only tasks", () => {
+    for (const tasks of [new Map([["other", "completed"]] as const), new Map([["continued", "failed"]] as const)]) {
+      expect(automationRunOutcome(run, tasks, "en")).toMatchObject({
+        label: "Failed", tone: "danger", incomplete: true, showNextSteps: true
+      });
+    }
+    const findingOnly = makeRun("partial", {
+      findings: [{ key: "f", title: "Finding", action: "Review", targetId: "continued" }]
+    });
+    expect(automationRunOutcome(findingOnly, new Map([["continued", "completed"]]), "en").incomplete).toBe(true);
+  });
+});
 
 describe("AutomationRunNextSteps", () => {
   it("omits guidance for running and succeeded runs", () => {

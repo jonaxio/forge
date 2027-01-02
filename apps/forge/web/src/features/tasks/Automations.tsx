@@ -51,7 +51,7 @@ import {
 import { AutomationSchedulePicker, getBrowserTimeZone } from "./AutomationSchedulePicker";
 import { AutomationPermissions, SavedAutomationPermissions } from "./AutomationPermissions";
 import {
-  automationStatusTone,
+  automationRunOutcome,
   AutomationStepsBlock,
   AutomationTraceBlock,
   formatCollaborationBadge
@@ -135,6 +135,7 @@ const STARTER_PRESETS: readonly StarterPreset[] = [
 
 type Props = {
   project: Project;
+  taskStatuses: ReadonlyMap<string, Task["status"]>;
   locale: Locale;
   models: ModelChoice[];
   templates: { id: string; name: string }[];
@@ -151,6 +152,7 @@ type Props = {
 
 export function Automations({
   project,
+  taskStatuses,
   locale,
   models,
   templates,
@@ -214,6 +216,10 @@ export function Automations({
     current?.runs.filter(
       (r) => r.result.mode === "review" && r.result.findings.some((f) => !f.decision)
     ) ?? [];
+  const history = (pendingOnly && pending.length ? pending : current?.runs ?? []).map(run => {
+    const outcome = automationRunOutcome(run, taskStatuses, locale);
+    return { run, outcome, hint: outcome.showNextSteps && formatFailedAutomationHint(run, zh) };
+  });
 
   const time = (iso: string) =>
     new Date(iso).toLocaleString(zh ? "zh-CN" : "en-US", {
@@ -1378,10 +1384,7 @@ export function Automations({
                           Boolean(item.running) ||
                           item.runs.some((r) => r.status === "running");
                         const latestRun = item.runs[0];
-                        const latestTone = latestRun && automationStatusTone[latestRun.status];
-                        const latestLabel = latestRun
-                          ? `${copy.automationStatus[latestRun.status]} · ${time(latestRun.startedAt)}`
-                          : "";
+                        const latest = latestRun && automationRunOutcome(latestRun, taskStatuses, locale);
                         const cardStateClass = itemRunning
                           ? " is-running"
                           : item.unread > 0
@@ -1472,14 +1475,10 @@ export function Automations({
                                 </span>
                               ) : null}
                               <SavedAutomationPermissions locale={locale} sandbox={item.effectiveCodexSandbox} />
-                              {latestRun ? (
+                              {latest ? (
                                 <span className="automation-meta-item automation-meta-last-run">
-                                  <StatusBeacon
-                                    pulse={latestRun.status === "running"}
-                                    size="sm"
-                                    tone={latestTone}
-                                  />
-                                  <span>{latestLabel}</span>
+                                  <StatusBeacon pulse={latest.pulse} size="sm" tone={latest.tone} />
+                                  <span>{latest.label} · {time(latestRun.startedAt)}</span>
                                 </span>
                               ) : null}
                             </div>
@@ -1717,15 +1716,12 @@ export function Automations({
                     </div>
                   </div>
 
-                  {(pendingOnly && pending.length ? pending : current.runs).map((run) => (
+                  {history.map(({ run, outcome, hint }) => (
                     <article key={run.id} className="automation-card automation-run-card">
                       <div className="automation-stage-run-head">
                         <div className="automation-card-title-row">
-                          <StatusBadge
-                            pulse={run.status === "running"}
-                            tone={automationStatusTone[run.status]}
-                          >
-                            {copy.automationStatus[run.status]}
+                          <StatusBadge pulse={outcome.pulse} tone={outcome.tone}>
+                            {outcome.label}
                           </StatusBadge>
                           {run.unread ? (
                             <StatusBadge showBeacon={false} tone="ember">
@@ -1775,6 +1771,7 @@ export function Automations({
                           trace={run.result.trace}
                         />
                       )}
+                      {outcome.original ? <small>{outcome.original}</small> : null}
                       <p>
                         {formatAutomationRunSummary(run, locale)}
                       </p>
@@ -1800,9 +1797,7 @@ export function Automations({
                           </pre>
                         </ForgeDetails>
                       ) : null}
-                      {formatFailedAutomationHint(run, zh) ? (
-                        <small>{formatFailedAutomationHint(run, zh)}</small>
-                      ) : null}
+                      {hint ? <small>{hint}</small> : null}
                       {run.result.findings.map((f) => {
                         const decide = (decision: "task" | "requirement" | "dismiss") =>
                           submit({

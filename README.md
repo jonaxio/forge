@@ -296,9 +296,11 @@ The automation list and detail view show the permissions for the next run. Older
 
 Before each run Forge verifies the authorized directory, executor and conflicting CLI flags. The agent checks the goal's prerequisites inside its execution environment before acting, including connectivity, browser startup and write permissions. Full access is still subject to host permissions and available credentials.
 
-Reports use a JSON `status` of `succeeded`, `partial`, `blocked` or `failed` alongside `summary` and optional `findings`. Use `partial` for completed work with gaps and `blocked` when the environment prevents execution. Both trigger change notifications even without new findings. Continuing either as a direct Task preserves the report as a failed run so the Task stays unfinished. For runs with network or full access, the Task gets the report and trace in a fresh session to prevent inheriting the automation's permissions.
+Reports use a JSON `status` of `succeeded`, `partial`, `blocked` or `failed` alongside `summary` and optional `findings`. Use `partial` for completed work with gaps and `blocked` when the environment prevents execution. Both trigger change notifications even without new findings. Continuing a partial report creates a direct Task awaiting confirmation. Continuing a blocked or failed report creates a failed Task that you can retry. The Task keeps the report, trace and any saved CLI session and uses the Task's execution settings.
 
 Selecting a run in automation history marks its report as read and keeps it open, including when the Unread filter is active. Copy the address to reopen that report directly, or use the browser's Back and Forward buttons to revisit reports.
+
+When you continue an unfinished report as a Task, automation history shows when that Task is running, awaiting confirmation or completed. The original result and logs stay with the report. Completing the linked Task removes the report from **Incomplete**. A Task created for a single finding only tracks that finding.
 
 New automations and runs use separate numeric ID sequences in each workspace database, for example `/tasks?project=letsplay&automation=2&run=14`. Existing links keep their original IDs. The run ID spans all automations, so it can differ from the history number shown within one automation.
 
